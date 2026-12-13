@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title desc">
   <title id="title">How Reverie gets its data</title>
-  <desc id="desc">Three local sources feed three pages. macOS Now Playing feeds the music page. The claude and codex command-line tools feed the quota page. Local session logs priced with models.dev feed the cost page. Everything stays on the Mac; the only network call fetches lyrics and covers from NetEase.</desc>
+  <desc id="desc">Three local sources feed three pages. macOS Now Playing feeds the music page. The claude, codex and agy command-line tools, plus any usage APIs you switch on, feed the quota page. Local session logs priced with models.dev feed the cost page. Lyrics and covers come from NetEase; API keys stay in the macOS Keychain.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0E0F14"/>
@@ -29,13 +29,13 @@
       </g>
       <g transform="translate(64 156)">
         <rect width="380" height="64" rx="14" fill="#17181D" stroke="#FFFFFF" stroke-opacity="0.10"/>
-        <text x="20" y="28" font-weight="600">claude -p · codex app-server</text>
-        <text x="20" y="52" font-size="18" fill="#9C9CA3">get_usage · rateLimits/read · no tokens read</text>
+        <text x="20" y="28" font-weight="600">claude · codex · agy</text>
+        <text x="20" y="52" font-size="18" fill="#9C9CA3">+ optional usage APIs · keys in Keychain</text>
       </g>
       <g transform="translate(64 236)">
         <rect width="380" height="64" rx="14" fill="#17181D" stroke="#FFFFFF" stroke-opacity="0.10"/>
         <text x="20" y="28" font-weight="600">Local session logs</text>
-        <text x="20" y="52" font-size="18" fill="#9C9CA3">~/.claude/projects · ~/.codex/sessions</text>
+        <text x="20" y="52" font-size="18" fill="#9C9CA3">Claude Code · Codex · Antigravity</text>
       </g>
     </g>
 
@@ -52,7 +52,7 @@
         <rect width="296" height="64" rx="14" fill="#17181D" stroke="#FF5A36" stroke-opacity="0.55"/>
         <rect x="0" y="0" width="6" height="64" rx="3" fill="#FF5A36"/>
         <text x="24" y="28" font-weight="600">Music</text>
-        <text x="24" y="52" font-size="18" fill="#9C9CA3">cover · lyrics · controls · like</text>
+        <text x="24" y="52" font-size="18" fill="#9C9CA3">cover · lyrics · controls</text>
       </g>
       <g transform="translate(860 156)">
         <rect width="296" height="64" rx="14" fill="#17181D" stroke="#FF9500" stroke-opacity="0.55"/>

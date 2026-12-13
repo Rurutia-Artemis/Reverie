@@ -1,54 +1,82 @@
 import SwiftUI
 import AppKit
 
-/// 额度页：按来源分块，每块同心环 + 图例；底部重置时间线。最多 6 项，每个来源最多 4 项。
+/// 额度页（2304×528）：左栏标题与提示，右边每个来源一张卡片（圆环 + 图例 + 周期条）。每个来源最多 4 项（三个来源最多 12 项）。
 struct QuotaPage: View {
     let vm: QuotaVM
     let onSelectPage: (Int) -> Void
-
-    static let tileHeight: CGFloat = 452
-    static let contentWidth: CGFloat = 1168
+    var todayCost: Double? = nil
+    var onLogin: (String) -> Void = { _ in }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ZStack {
-                T.bg
-                RadialGradient(colors: [Color(hex: 0xFF6A3D, T.palette.glowWarm), .clear], center: UnitPoint(x: 0.22, y: 0.45), startRadius: 0, endRadius: 560)
-                RadialGradient(colors: [Color(hex: 0x2F7BFF, T.palette.glowCool), .clear], center: UnitPoint(x: 0.80, y: 0.45), startRadius: 0, endRadius: 480)
-            }
-            TopBar(active: 1, onSelect: onSelectPage) { header }
+            background
+            SideRail(now: vm.now) { railTop }
             content
+            HoverNav(active: 1, onSelect: onSelectPage)
         }
-        .frame(width: 1280, height: 720)
+        .frame(width: Stage.canvas.width, height: Stage.canvas.height)
     }
 
-    // MARK: 页头
+    private var background: some View {
+        ZStack {
+            T.bg
+            RadialGradient(colors: [Color(hex: 0xFF6A3D, T.palette.glowWarm), .clear], center: UnitPoint(x: 0.2, y: 1.0), startRadius: 0, endRadius: 700)
+            RadialGradient(colors: [Color(hex: 0x2F7BFF, T.palette.glowCool), .clear], center: UnitPoint(x: 0.55, y: 0.0), startRadius: 0, endRadius: 640)
+            RadialGradient(colors: [Color(hex: 0x7B5CFF, T.palette.glowCool), .clear], center: UnitPoint(x: 0.9, y: 1.0), startRadius: 0, endRadius: 700)
+        }
+    }
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
-            tx("额度", T.Size.pageTitle).foregroundStyle(T.text)
-            if let m = vm.updatedMinutes {
-                tx("更新于 " + TimeText.ago(m), T.Size.meta, bold: false).foregroundStyle(T.text2)
+    // MARK: 左栏
+
+    private var fastCount: Int { vm.cards.filter { $0.pace(now: vm.now)?.fast == true }.count }
+    /// 命令行没登录的来源（按名字排第一个）。
+    private var loginNeeded: String? {
+        vm.problems.keys.sorted().first { vm.problems[$0] == QuotaStore.shortText(.notLoggedIn) }
+    }
+    private var staleMinutes: Int? { vm.stale.values.max() }
+
+    @ViewBuilder private var railTop: some View {
+        tx("Usage", T.Size.pageTitle).foregroundStyle(T.text)
+        if let m = staleMinutes {
+            WarnLine(text: L("刷新失败", "Refresh failed")).padding(.top, 8)
+            tx(m < 0 ? L("更新时间未知", "Last update unknown") : L("已过期 " + TimeText.ago(m).replacingOccurrences(of: "前", with: ""), "Stale · " + TimeText.ago(m)), T.Size.meta, bold: false)
+                .foregroundStyle(T.text2).padding(.top, 2)
+        } else if let m = vm.updatedMinutes {
+            tx(L("更新于 ", "Updated ") + TimeText.ago(m), T.Size.meta, bold: false).foregroundStyle(T.text2).padding(.top, 8)
+        }
+        if staleMinutes == nil, fastCount > 0 {
+            WarnLine(text: L("\(fastCount) 项偏快", "\(fastCount) running fast")).padding(.top, 10)
+        }
+        RailDivider()
+        if let p = loginNeeded {
+            VStack(alignment: .leading, spacing: 2) {
+                tx(p, T.Size.meta).foregroundStyle(T.text).lineLimit(1)
+                tx(L("需要重新登录", "Sign in again"), T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1)
             }
-            if let alert {
-                HStack(spacing: 8) {
-                    Circle().fill(T.warn).frame(width: 10, height: 10)
-                    tx(alert, T.Size.meta, bold: false).foregroundStyle(T.warn).lineLimit(1)
+            Button { onLogin(p) } label: {
+                tx(L("重新登录", "Sign in"), T.Size.meta).foregroundStyle(Color(hex: 0x1A1206))
+                    .padding(.horizontal, 22).padding(.vertical, 8)
+                    .background(Capsule().fill(Color(hex: 0xFFC04D)))
+                    .contentShape(Rectangle().inset(by: -14))
+            }
+            .buttonStyle(PressStyle())
+            .padding(.top, 12)
+        } else if let todayCost {
+            Button { onSelectPage(Page.cost.rawValue) } label: {
+                HStack(alignment: .lastTextBaseline, spacing: 10) {
+                    tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2)
+                    num(Money.text(todayCost), T.Size.railValue2, weight: .bold).foregroundStyle(T.text)
+                    Image(systemName: "chevron.right").font(.system(size: 20, weight: .bold)).foregroundStyle(T.text3)
                 }
-                .padding(.leading, 8)
+                .frame(height: 48, alignment: .leading)
+                .contentShape(Rectangle().inset(by: -12))
             }
+            .buttonStyle(PressStyle())
         }
     }
 
-    /// 页头只放一条提醒：数据过期。
-    private var alert: String? {
-        if let (p, m) = vm.stale.sorted(by: { $0.value > $1.value }).first {
-            return m < 0 ? "\(p) 数据更新时间未知" : "\(p) 数据停在 \(TimeText.ago(m))"
-        }
-        return nil      // 「偏快」只在图例里标一次
-    }
-
-    // MARK: 内容
+    // MARK: 卡片
 
     @ViewBuilder private var content: some View {
         switch vm.status {
@@ -56,10 +84,18 @@ struct QuotaPage: View {
             message(icon: "exclamationmark.circle", text: reason)
         case .ok:
             if vm.cards.isEmpty {
-                message(icon: "slider.horizontal.3", text: "在设置里选择要显示的额度")
+                message(icon: "slider.horizontal.3", text: L("在设置里选择要显示的额度", "Choose which limits to show in Settings"))
             } else {
-                tiles.padding(.top, 104)
-                    .padding(.leading, 56)
+                let g = groups
+                let widths = QuotaLayout.widths(itemCounts: g.map(\.cards.count),
+                                                available: Double(Stage.cardsRight - Stage.cardsX), gap: Double(Stage.gap))
+                let inset = QuotaLayout.leadingInset(widths: widths, available: Double(Stage.cardsRight - Stage.cardsX), gap: Double(Stage.gap))
+                HStack(alignment: .top, spacing: Stage.gap) {
+                    ForEach(Array(g.enumerated()), id: \.offset) { i, group in
+                        ProviderTile(provider: group.provider, cards: group.cards, vm: vm, width: CGFloat(widths[i]))
+                    }
+                }
+                .padding(.leading, Stage.cardsX + CGFloat(inset)).padding(.top, Stage.cardTop)
             }
         }
     }
@@ -67,18 +103,10 @@ struct QuotaPage: View {
     private func message(icon: String, text: String) -> some View {
         VStack(spacing: 18) {
             Image(systemName: icon).font(.system(size: 44, weight: .semibold)).foregroundStyle(T.text2)
-            tx(text, T.Size.artist, bold: false).foregroundStyle(T.text.opacity(0.85)).multilineTextAlignment(.center).lineSpacing(10)
+            tx(text, T.Size.railLabel, bold: false).foregroundStyle(T.text.opacity(0.85)).multilineTextAlignment(.center).lineSpacing(10)
         }
-        .frame(width: 1280, height: 720)
-    }
-
-    /// 一个来源一列：上面是卡片，下面是它的周期进度条，宽度对齐。
-    private func column(_ g: (provider: String, cards: [QuotaCard]), layout: ProviderTile.Layout, width: CGFloat) -> some View {
-        VStack(spacing: 40) {   // 卡片和周期条之间多留一点，条子下沿离屏底约 56，和左边距一致
-            ProviderTile(provider: g.provider, cards: g.cards, layout: layout, vm: vm, width: width)
-            CycleBar(provider: g.provider, cards: g.cards, now: vm.now)
-        }
-        .frame(width: width)
+        .frame(width: Stage.cardsRight - Stage.cardsX, height: Stage.canvas.height)
+        .padding(.leading, Stage.cardsX)
     }
 
     private var groups: [(provider: String, cards: [QuotaCard])] {
@@ -88,120 +116,83 @@ struct QuotaPage: View {
         }
         return out.map { ($0.0, Array($0.1.prefix(4))) }
     }
-
-    @ViewBuilder private var tiles: some View {
-        let g = groups
-        if g.count == 1 {
-            column(g[0], layout: .wide(outer: 296), width: Self.contentWidth)
-        } else {
-            let a = g[0], b = g[1]
-            let big = a.cards.count >= b.cards.count ? 0 : 1
-            let small = g[1 - big]
-            if small.cards.count <= 2 && g[big].cards.count > small.cards.count {
-                HStack(alignment: .top, spacing: 20) {
-                    ForEach(0..<2, id: \.self) { i in
-                        if i == big {
-                            column(g[i], layout: .wide(outer: 272), width: 744)   // 给图例留够宽度：「周日 13:00 偏快」+ 大数字
-                        } else {
-                            column(g[i], layout: .narrow, width: 404)
-                        }
-                    }
-                }
-            } else {
-                let outer: CGFloat = max(a.cards.count, b.cards.count) <= 2 ? 230 : 170
-                HStack(alignment: .top, spacing: 20) {
-                    column(a, layout: .wide(outer: outer), width: 574)
-                    column(b, layout: .wide(outer: outer), width: 574)
-                }
-            }
-        }
-    }
 }
 
+/// 一个来源一张卡片：标题行、圆环与图例、底部周期条。
 struct ProviderTile: View {
-    enum Layout { case wide(outer: CGFloat), narrow }
     let provider: String
     let cards: [QuotaCard]
-    let layout: Layout
     let vm: QuotaVM
-    var width: CGFloat? = nil       // 卡片宽度定死，内容再宽也只能在里面压缩
+    let width: CGFloat
+    /// 网格积木复用时传积木的高、不自带底板（积木外层已有 Panel）；plan 传 .some(nil) 表示不显示套餐牌。默认值即原版。
+    var height: CGFloat = Stage.cardHeight
+    var framed: Bool = true
+    var plan: String?? = nil
 
     private var ringCards: [QuotaCard] { cards.filter(\.isRing) }
     private var staleMinutes: Int? { vm.stale[provider] }
-    /// 窄卡片只有一项：用大圆环铺满，重置时间写在圆环下面，标题行右边不再重复。
-    private var isHero: Bool {
-        if case .narrow = layout { return cards.count == 1 && ringCards.count == 1 }
-        return false
-    }
+    private var isHero: Bool { cards.count == 1 && ringCards.count == 1 }
 
     var body: some View {
-        content
-            .padding(28)
-            .frame(width: width, height: QuotaPage.tileHeight, alignment: .topLeading)
-            .background(Panel())
-            .saturation(staleMinutes == nil ? 1 : 0.35)
-            .opacity(staleMinutes == nil ? 1 : 0.8)
-    }
-
-    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            bodyForLayout
+            Spacer(minLength: 0)
+            bodyContent
+            Spacer(minLength: 0)
+            CycleBar(provider: provider, cards: cards, now: vm.now)
         }
+        .padding(28)
+        .frame(width: width, height: height, alignment: .topLeading)
+        .background { if framed { Panel() } }
+        .saturation(staleMinutes == nil ? 1 : 0.35)
+        .opacity(staleMinutes == nil ? 1 : 0.8)
     }
 
     private var header: some View {
-            HStack(alignment: .center) {
-                HStack(spacing: 12) {
-                    num(provider, T.Size.provider, weight: .heavy).foregroundStyle(T.text)
-                    if let plan = vm.plans[provider] { PlanBadge(text: plan, provider: provider) }
-                }
-                Spacer()
-                if let problem = vm.problems[provider] {
-                    tx(problem, T.Size.meta, bold: false).foregroundStyle(T.warn)
-                } else if let m = staleMinutes {
-                    tx(m < 0 ? "更新时间未知" : "数据停在 " + TimeText.ago(m), T.Size.meta, bold: false).foregroundStyle(T.warn)
-                } else if isHero {
-                    tx(cards[0].title, T.Size.meta, bold: false).foregroundStyle(T.text2)
-                } else if let note {
-                    tx(note, T.Size.meta, bold: false).foregroundStyle(T.text2)
-                }
+        HStack(alignment: .center, spacing: 12) {
+            num(provider, T.Size.provider, weight: .heavy).foregroundStyle(T.text)
+            if let plan = plan ?? vm.plans[provider] { PlanBadge(text: plan, provider: provider) }
+            Spacer(minLength: 8)
+            if let problem = vm.problems[provider] {
+                tx(problem, T.Size.meta, bold: false).foregroundStyle(T.warn).lineLimit(1)
+            } else if let m = staleMinutes {
+                tx(m < 0 ? L("更新时间未知", "Last update unknown") : L("数据停在 ", "Data from ") + TimeText.ago(m), T.Size.meta, bold: false).foregroundStyle(T.warn).lineLimit(1)
             }
+        }
+        .frame(height: 40)
     }
 
-    @ViewBuilder private var bodyForLayout: some View {
-            switch layout {
-            case .wide(let outer):
-                HStack(alignment: .center, spacing: 24) {   // 和标题行之间留 padding，别让圆环贴着 Max 小牌
-                    if !ringCards.isEmpty {
-                        rings(outer: outer, line: outer >= 260 ? 28 : (outer >= 220 ? 26 : 20), step: outer >= 260 ? 66 : (outer >= 220 ? 58 : 44))
-                            .frame(width: outer + 28, height: outer + 28)
-                    }
-                    VStack(spacing: cards.count > 3 ? 8 : 18) {
-                        ForEach(cards) { LegendRow(card: $0, now: vm.now, showUsed: vm.showUsed, compact: outer < 260 || cards.count > 3) }
-                    }
-                    .frame(maxWidth: 460)
-                }
-                .frame(maxHeight: .infinity)          // 行少时上下居中，不留半截空白
-                .padding(.top, 12)
-            case .narrow where cards.count == 1 && ringCards.count == 1:
-                QuotaHero(card: cards[0], now: vm.now, showUsed: vm.showUsed)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.top, 12)
-            case .narrow:
-                if !ringCards.isEmpty {
-                    HStack {
-                        Spacer()
-                        rings(outer: 160, line: 26, step: 62).frame(width: 176, height: 176)
-                        Spacer()
-                    }
-                    .padding(.top, 10)
-                }
-                VStack(spacing: 10) {
-                    ForEach(cards) { LegendRow(card: $0, now: vm.now, showUsed: vm.showUsed, compact: true) }
-                }
-                .padding(.top, 12)
+    @ViewBuilder private var bodyContent: some View {
+        if isHero {
+            // 只有一项：大圆环、数字在中间；右边一行写项目名和重置时间（给它留 236，带「偏快」小牌也放得下，卡窄时圆环让位）。
+            HStack(alignment: .center, spacing: 28) {
+                QuotaHero(card: cards[0], now: vm.now, showUsed: vm.showUsed, diameter: min(262, width - 56 - 28 - 236), line: 56)
+                HeroLegend(card: cards[0], now: vm.now)
             }
+            .frame(maxWidth: .infinity)
+        } else {
+            let m = QuotaLayout.rings(count: ringCards.count)
+            // 卡片窄时圆环按比例缩小，给图例留够 300：重置时间和「偏快」小牌不被截断；有余额项（Credits 等数字）再多留 60。
+            let hasBalance = cards.contains { !$0.isRing }
+            let k = CGFloat(min(1, max(0.7, (Double(width) - 56 - 28 - 300 - (hasBalance ? 60 : 0)) / (m.outer + m.line))))
+            // 圆环里的数字：平时是最外圈（每周）；别的项剩不到 10% 时和它轮换。图例里圆环项不再写数字。
+            let inner = CGFloat(m.outer - Double(ringCards.count - 1) * m.step - m.line) * k
+            HStack(alignment: .center, spacing: 28) {
+                if !ringCards.isEmpty {
+                    ZStack {
+                        rings(outer: CGFloat(m.outer) * k, line: CGFloat(m.line) * k, step: CGFloat(m.step) * k)
+                        RingCenter(main: ringOrder[0], lows: ringOrder.dropFirst().filter { ($0.remaining ?? 100) < 10 },
+                                   showUsed: vm.showUsed, width: inner - 16)
+                    }
+                    .frame(width: CGFloat(m.outer + m.line) * k, height: CGFloat(m.outer + m.line) * k)
+                }
+                VStack(alignment: .leading, spacing: cards.count > 2 ? 10 : 30) {
+                    ForEach(cards) { LegendRow(card: $0, now: vm.now, showUsed: vm.showUsed, showNumber: !$0.isRing) }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            .frame(maxWidth: .infinity)   // 圆环和图例整组在卡片里水平居中
+        }
     }
 
     private func rings(outer: CGFloat, line: CGFloat, step: CGFloat) -> some View {
@@ -221,7 +212,25 @@ struct ProviderTile: View {
         }
         return ringCards.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
     }
+}
 
-    /// 标题右边不再重复图例里已有的重置时间。
-    private var note: String? { nil }
+/// 单项卡片圆环右边的说明：项目名 + 重置时间（偏快时带小牌）。
+private struct HeroLegend: View {
+    let card: QuotaCard
+    let now: Date
+    var body: some View {
+        let (c1, c2) = QuotaColors.colors(for: card.id)
+        HStack(spacing: 16) {
+            Capsule().fill(LinearGradient(colors: [c1, c2], startPoint: .top, endPoint: .bottom)).frame(width: 6, height: 64)
+            VStack(alignment: .leading, spacing: 4) {
+                tx(card.title, T.Size.name).foregroundStyle(T.text).lineLimit(1)
+                HStack(spacing: 10) {
+                    tx(card.value == .missing ? L("暂无数据", "No data") : TimeText.reset(card.resetsAt, now: now), T.Size.meta, bold: false)
+                        .foregroundStyle(T.text2).lineLimit(1)
+                    if card.pace(now: now)?.fast == true { FastBadge() }
+                }
+            }
+        }
+        .fixedSize()
+    }
 }

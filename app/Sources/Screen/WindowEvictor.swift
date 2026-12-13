@@ -262,15 +262,15 @@ final class WindowEvictor {
         return list.compactMap { info in
             guard let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
                   pid != ownPID,
-                  let app = info[kCGWindowOwnerName as String] as? String,
-                  !Self.systemOwners.contains(app),
-                  !Self.systemBundleIDs.contains(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""),
                   let number = info[kCGWindowNumber as String] as? Int,
                   let layer = info[kCGWindowLayer as String] as? Int, (0...24).contains(layer),
                   let alpha = info[kCGWindowAlpha as String] as? Double, alpha > 0,
                   let raw = info[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: raw),
                   ScreenGeometry.isOnTarget(bounds, target: target) else { return nil }
+            guard let app = info[kCGWindowOwnerName as String] as? String,
+                  !Self.systemOwners.contains(app),
+                  !Self.systemBundleIDs.contains(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "") else { return nil }
             return Candidate(pid: pid, app: app, number: number, layer: layer, bounds: bounds)
         }
     }
@@ -449,7 +449,7 @@ final class WindowEvictor {
 
     private func log(_ candidate: Candidate, result: String) {
         precondition(Thread.isMainThread)
-        // 同一窗口结果没变就不重复写（让出期间每 0.5 秒扫一次）。
+        // 同一窗口结果没变就不重复写（每 0.5 秒扫一次，挪不走的窗口会反复命中）。
         guard lastLogged[candidate.key] != result else { return }
         lastLogged[candidate.key] = result
         if lastLogged.count > 200 { lastLogged.removeAll() }
@@ -458,21 +458,11 @@ final class WindowEvictor {
         let layer = candidate.layer
         Self.logQueue.async {
             do {
-                let directory = FileManager.default.homeDirectoryForCurrentUser
-                    .appendingPathComponent("Library/Logs/Reverie", isDirectory: true)
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let url = directory.appendingPathComponent("evictor.log")
-                if !FileManager.default.fileExists(atPath: url.path) {
-                    FileManager.default.createFile(atPath: url.path, contents: nil)
-                }
                 let record: [String: Any] = ["time": ISO8601DateFormatter().string(from: date),
                                             "app": app, "layer": layer, "result": result]
                 var data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
                 data.append(0x0A)
-                let file = try FileHandle(forWritingTo: url)
-                defer { try? file.close() }
-                try file.seekToEnd()
-                try file.write(contentsOf: data)
+                try ReverieLog.append(data, to: ReverieLog.file("evictor"))
             } catch {
                 NSLog("Reverie evictor log write failed: %@", error.localizedDescription)
             }

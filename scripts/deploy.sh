@@ -13,12 +13,13 @@ valid_state() {
 
 # The only definition of "restore to a state", shared by success and recovery.
 plan_restore_state() {
-    local state=$1 loaded disabled running
+    local state=$1 health=${2:-HEALTH_CHECK} loaded disabled running
     loaded=${state:7:1}; disabled=${state:18:1}; running=${state:28:1}
     if [[ $loaded == 1 ]]; then
-        printf '%s\n' ENABLE BOOTSTRAP HEALTH_CHECK
+        printf '%s\n' ENABLE BOOTSTRAP
+        if [[ $health == HEALTH_CHECK || $running == 1 ]]; then echo "$health"; fi
     elif [[ $running == 1 ]]; then
-        printf '%s\n' OPEN HEALTH_CHECK
+        printf '%s\n' OPEN "$health"
     fi
     if [[ $disabled == 1 ]]; then echo DISABLE; else echo ENABLE; fi
     if [[ $running == 0 ]]; then echo QUIT_APP; fi
@@ -30,7 +31,7 @@ plan_recovery() {
     local original=$1 actual_loaded=$2
     if [[ $actual_loaded == 1 ]]; then echo BOOTOUT; fi
     printf '%s\n' KILL_LEFTOVER REMOVE_NEW RESTORE_PREV
-    plan_restore_state "$original"
+    plan_restore_state "$original" WAIT_RUNNING
 }
 
 # Pure function: original state, success target, simulated failure point.
@@ -45,61 +46,30 @@ plan_deployment() {
         plan_recovery "$original" 0
         return
     fi
-    restore=$(plan_restore_state "$target")
-    while IFS= read -r action; do
-        printf '%s\n' "$action"
-        if [[ $action == HEALTH_CHECK && $failure == health ]]; then
-            echo CHECK_LOADED
-            plan_recovery "$original" "${target:7:1}"
-            return
-        fi
-    done <<< "$restore"
-    # Neither bootstrap nor open ran: test the new bundle temporarily, even disabled.
-    if [[ ${target:7:1} == 0 && ${target:28:1} == 0 ]]; then
-        printf '%s\n' OPEN HEALTH_CHECK
+    if [[ ${target:7:1} == 0 ]]; then
+        # Even a deliberately unloaded install is probed under launchd temporarily.
+        # Afterwards restore its original manual/stopped state, without enabling autostart.
+        printf '%s\n' ENABLE BOOTSTRAP HEALTH_CHECK
         if [[ $failure == health ]]; then
             echo CHECK_LOADED
-            plan_recovery "$original" 0
+            plan_recovery "$original" 1
             return
         fi
-        echo QUIT_APP
-        printf 'VERIFY_STATE %s\n' "$target"
+        printf '%s\n' CHECK_LOADED BOOTOUT KILL_LEFTOVER
+        plan_restore_state "$target" WAIT_RUNNING
+    else
+        restore=$(plan_restore_state "$target")
+        while IFS= read -r action; do
+            printf '%s\n' "$action"
+            if [[ $action == HEALTH_CHECK && $failure == health ]]; then
+                echo CHECK_LOADED
+                plan_recovery "$original" 1
+                return
+            fi
+        done <<< "$restore"
     fi
     printf '%s\n' DISARM_RECOVERY DELETE_PREV
 }
-
-candidate= plan_only=0 enable_autostart=0 supplied_state= failure=none
-while [[ $# -gt 0 ]]; do
-    case $1 in
-        --enable-autostart) enable_autostart=1; shift ;;
-        --plan-only) plan_only=1; shift ;;
-        --state) [[ $# -ge 2 ]] || usage; supplied_state=$2; shift 2 ;;
-        --fail-at) [[ $# -ge 2 ]] || usage; failure=$2; shift 2 ;;
-        -*) usage ;;
-        *) [[ -z $candidate ]] || usage; candidate=$1; shift ;;
-    esac
-done
-[[ -n $candidate ]] || usage
-case $failure in none|place|health) ;; *) usage ;; esac
-if [[ $plan_only == 1 ]]; then
-    valid_state "$supplied_state" || usage
-    target=$supplied_state
-    if [[ $enable_autostart == 1 ]]; then target=loaded=1,disabled=0,running=1; fi
-    plan_deployment "$supplied_state" "$target" "$failure"
-    exit 0
-fi
-# Synthetic states/failures cannot leak into real execution.
-[[ -z $supplied_state && $failure == none ]] || usage
-case ${REVERIE_DEPLOY_FAULT:-} in ''|place) ;; *) usage ;; esac
-
-script_dir=$(cd "$(dirname "$0")" && pwd)
-install=/Applications/Reverie.app
-previous=/Applications/Reverie.app.prev
-agent_plist="$HOME/Library/LaunchAgents/com.local.reverie.plist"
-user_id=$(id -u)
-domain="gui/$user_id"
-service="$domain/com.local.reverie"
-stage= original= actual_loaded=0 recovery_armed=0 current_step=SETUP
 
 is_running() { /usr/bin/pgrep -u "$user_id" -x Reverie >/dev/null; }
 
@@ -208,10 +178,11 @@ run_step() {
             done
             ;;
         OPEN) /usr/bin/open -a "$install" || return ;;
+        WAIT_RUNNING) wait_running 1 || return ;;
         HEALTH_CHECK)
             wait_running 1 || return
             sleep 2 || return
-            /usr/bin/swift "$script_dir/check-window.swift" --assert-covers-target || return
+            /usr/bin/swift "$script_dir/check-window.swift" --assert-healthy || return
             ;;
         QUIT_APP)
             # Sending quit to an absent application can launch it; guard the Apple Event.
@@ -285,6 +256,42 @@ on_exit() {
     if [[ -n $stage ]]; then /bin/rm -rf "$stage"; fi
     exit "$status"
 }
+
+# Sourcing exposes the planner/executor to side-effect-free recovery tests.
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
+
+candidate= plan_only=0 enable_autostart=0 supplied_state= failure=none
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --enable-autostart) enable_autostart=1; shift ;;
+        --plan-only) plan_only=1; shift ;;
+        --state) [[ $# -ge 2 ]] || usage; supplied_state=$2; shift 2 ;;
+        --fail-at) [[ $# -ge 2 ]] || usage; failure=$2; shift 2 ;;
+        -*) usage ;;
+        *) [[ -z $candidate ]] || usage; candidate=$1; shift ;;
+    esac
+done
+[[ -n $candidate ]] || usage
+case $failure in none|place|health) ;; *) usage ;; esac
+if [[ $plan_only == 1 ]]; then
+    valid_state "$supplied_state" || usage
+    target=$supplied_state
+    if [[ $enable_autostart == 1 ]]; then target=loaded=1,disabled=0,running=1; fi
+    plan_deployment "$supplied_state" "$target" "$failure"
+    exit 0
+fi
+# Synthetic states/failures cannot leak into real execution.
+[[ -z $supplied_state && $failure == none ]] || usage
+case ${REVERIE_DEPLOY_FAULT:-} in ''|place) ;; *) usage ;; esac
+
+script_dir=$(cd "$(dirname "$0")" && pwd)
+install=/Applications/Reverie.app
+previous=/Applications/Reverie.app.prev
+agent_plist="$HOME/Library/LaunchAgents/com.local.reverie.plist"
+user_id=$(id -u)
+domain="gui/$user_id"
+service="$domain/com.local.reverie"
+stage= original= actual_loaded=0 recovery_armed=0 current_step=SETUP
 
 # Before ARM_RECOVERY this trap only cleans staging. There are no system mutations.
 trap 'on_exit $?' EXIT

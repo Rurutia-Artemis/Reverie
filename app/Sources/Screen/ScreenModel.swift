@@ -33,16 +33,34 @@ enum TargetResolver {
     }
 }
 
-/// 副屏窗口的状态。只有 takeover 会上屏。
+/// 带鱼屏改版的一次性换屏：只在记住的旧屏已经不在、且非主屏里恰好有一块正好 2304×528（这版画布）、系统名是「USB 横向副屏」的屏时换到它。
+/// 记住的屏还在就不动；没有或有不止一块都不猜，交给原规则（隐藏）。别的尺寸、别的名字都不认。
+enum UltrawideMigration {
+    static let size = CGSize(width: 2304, height: 528)
+    static let name = "USB 横向副屏"
+    static func target(displays: [DisplayInfo], rememberedUUID: String?) -> DisplayInfo? {
+        guard let uuid = rememberedUUID, !uuid.isEmpty, !displays.contains(where: { $0.uuid == uuid }) else { return nil }
+        let bars = displays.filter { !$0.isPrimary && $0.frame.size == size && $0.name == name }
+        return bars.count == 1 ? bars[0] : nil
+    }
+}
+
+/// 副屏窗口的状态。副屏在就一直上屏，不因任何窗口或操作（显示桌面、挪不走的窗口）隐藏；只有副屏不在时隐藏。
 enum WindowMode: Equatable {
     case takeover(frame: CGRect)
-    case yielded(apps: [String])     // 副屏上有挪不动的窗口，Reverie 整个隐藏让它露出来
     case targetMissing
+
+    /// 只补充缺屏提示，不把远程服务状态带入窗口状态机。
+    func missingTargetStatus(remoteEnabled: Bool, remoteListening: Bool, remoteStatus: String) -> String? {
+        guard self == .targetMissing else { return nil }
+        if !remoteEnabled { return L("副屏未连接", "Second screen not connected") }
+        return L("副屏未连接，安卓推送", "Second screen not connected; Android push ") + (remoteListening ? L("运行中", "running") : remoteStatus)
+    }
 }
 
 enum WindowEvent: Equatable {
     case displaysChanged(target: DisplayInfo?)
-    case stuckChanged(apps: [String])     // 空数组 = 副屏干净
+    case stuckChanged(apps: [String])     // 空数组 = 副屏干净；有挪不走的窗口时只在菜单栏提示，Reverie 照样盖在上面
     case selfCheck(frameOK: Bool, visible: Bool)
     case repin
 }
@@ -50,7 +68,6 @@ enum WindowEvent: Equatable {
 enum WindowAction: Equatable {
     case show(frame: CGRect)     // 设屏蔽级、设边界、前置
     case hide
-    case rescan                  // 让驱逐器立刻重扫一次
     case status(String?)         // 菜单栏提示；nil 表示清掉
 }
 
@@ -66,34 +83,33 @@ struct WindowStateMachine {
             target = t
             return settle(force: true)
         case .stuckChanged(let apps):
+            let before = note
             stuck = apps
-            return settle(force: false)
+            if case .takeover = mode, note != before { return [.status(note)] }
+            return []
         case .selfCheck(let frameOK, let visible):
             if case .takeover(let f) = mode, !(frameOK && visible) { return [.show(frame: f)] }
             return []
         case .repin:
-            if case .yielded = mode { return [.rescan] }
             return settle(force: true)
         }
     }
 
+    /// 菜单栏提示：副屏上有挪不走的窗口（被 Reverie 盖住了）。
+    private var note: String? {
+        stuck.isEmpty ? nil : L("副屏上有挪不走的窗口，被盖住了：", "Windows that can't be moved off the screen are covered: ") + stuck.joined(separator: L("、", ", "))
+    }
+
     private mutating func settle(force: Bool) -> [WindowAction] {
-        let next: WindowMode
-        if let t = target {
-            next = stuck.isEmpty ? .takeover(frame: t.frame) : .yielded(apps: stuck)
-        } else {
-            next = .targetMissing
-        }
+        let next: WindowMode = target.map { .takeover(frame: $0.frame) } ?? .targetMissing
         guard force || next != mode else { return [] }
         let changed = next != mode
         mode = next
         switch next {
         case .targetMissing:
-            return changed || force ? [.hide, .status("副屏未连接")] : []
-        case .yielded(let apps):
-            return [.hide, .status("副屏上有无法移走的窗口：" + apps.joined(separator: "、"))]
+            return changed || force ? [.hide, .status(L("副屏未连接", "Second screen not connected"))] : []
         case .takeover(let f):
-            return [.show(frame: f), .status(nil)]
+            return [.show(frame: f), .status(note)]
         }
     }
 }

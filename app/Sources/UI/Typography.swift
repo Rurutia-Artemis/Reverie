@@ -2,28 +2,38 @@ import SwiftUI
 import AppKit
 import CoreText
 
-/// 两套字体方案：系统圆体（SF Pro Rounded + 圆体），阿里妈妈方圆体（可变字体，可调粗细与圆角）。
+/// 字体只用阿里妈妈方圆体（可变字体，可调粗细与圆角）；日文假名方圆体没有，单独用日文字体。
+/// 这个设置值还会发给安卓副屏，所以保留成枚举。
 enum FontScheme: String, CaseIterable, Identifiable {
-    case systemRounded
     case alimama
     var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .systemRounded: return "系统圆体（SF Pro Rounded + 圆体）"
-        case .alimama: return "阿里妈妈方圆体"
-        }
-    }
+    var title: String { L("阿里妈妈方圆体", "Alimama FangYuanTi") }
 }
 
 struct TypeSettings: Equatable {
-    var scheme: FontScheme = .systemRounded
+    var scheme: FontScheme = .alimama
     var weightAdjust: Double = 0      // 方圆体整体粗细，-3…+3，每档 50
     var bevel: Double = 60            // 方圆体圆角，1…100
-    var japanese: String = "Hiragino Sans"
+    var japanese: String = JapaneseFont.bundled
 }
 
 /// 渲染时读取的当前字体设置；SettingsStore 改动后同步到这里，并通过发布属性触发重绘。
 var typeSettings = TypeSettings()
+
+/// 内嵌的日文圆体（Rounded M+ 1c，和方圆体一样圆）：常规字用 Medium，粗字用 Bold。只注册给本进程。
+enum JapaneseFont {
+    static let bundled = "Rounded Mplus 1c"
+    static let isAvailable: Bool = {
+        var ok = false
+        for name in ["MPLUSRounded1c-Medium.ttf", "MPLUSRounded1c-Bold.ttf"] {
+            let paths = [Bundle.main.resourcePath.map { $0 + "/Fonts/" + name }, Config.projectDir + "/app/Resources/Fonts/" + name].compactMap { $0 }
+            if let p = paths.first(where: { FileManager.default.fileExists(atPath: $0) }) {
+                ok = CTFontManagerRegisterFontsForURL(URL(fileURLWithPath: p) as CFURL, .process, nil) || ok
+            }
+        }
+        return ok
+    }()
+}
 
 enum VariableFont {
     static let fileName = "AlimamaFangYuanTiVF-Thin.ttf"
@@ -72,20 +82,18 @@ private func scriptOf(_ ch: Character) -> Script {
 func schemeFont(_ script: Script, size: CGFloat, bold: Bool, weight: Font.Weight? = nil) -> Font {
     let s = typeSettings
     if script == .kana {
+        if s.japanese == JapaneseFont.bundled, JapaneseFont.isAvailable {
+            return .custom(bold ? "RoundedMplus1c-Bold" : "RoundedMplus1c-Medium", size: size)
+        }
         return .custom(s.japanese, size: size).weight(bold ? .bold : .regular)
     }
-    switch s.scheme {
-    case .systemRounded:
-        if script == .cjk { return .custom(bold ? "STYuanti-SC-Bold" : "STYuanti-SC-Regular", size: size) }
-        return .system(size: size, weight: weight ?? (bold ? .bold : .semibold), design: .rounded)
-    case .alimama:
-        var base: Double = bold ? 640 : 430
-        if weight == .heavy || weight == .black { base = 700 }
-        if let f = VariableFont.font(size: size, weight: base + s.weightAdjust * 50, bevel: s.bevel) { return f }
-        return schemeFontFallback(script, size: size, bold: bold)
-    }
+    var base: Double = bold ? 640 : 430
+    if weight == .heavy || weight == .black { base = 700 }
+    if let f = VariableFont.font(size: size, weight: base + s.weightAdjust * 50, bevel: s.bevel) { return f }
+    return schemeFontFallback(script, size: size, bold: bold)
 }
 
+/// 只有字体文件丢了才会走到这里（构建脚本会把方圆体打进包）。
 private func schemeFontFallback(_ script: Script, size: CGFloat, bold: Bool) -> Font {
     script == .cjk ? .custom(bold ? "STYuanti-SC-Bold" : "STYuanti-SC-Regular", size: size)
         : .system(size: size, weight: bold ? .bold : .semibold, design: .rounded)

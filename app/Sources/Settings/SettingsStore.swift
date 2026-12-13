@@ -1,28 +1,11 @@
 import SwiftUI
 import AppKit
 
-/// 设置存储接口：正式运行读写 UserDefaults；fixture 注入纯内存实现，不落盘。
-protocol SettingsBackend: AnyObject {
-    func object(forKey key: String) -> Any?
-    func set(_ value: Any?, forKey key: String)
-}
-
-final class UserDefaultsBackend: SettingsBackend {
-    private let d = UserDefaults.standard
-    func object(forKey key: String) -> Any? { d.object(forKey: key) }
-    func set(_ value: Any?, forKey key: String) { d.set(value, forKey: key) }
-}
-
-final class MemoryBackend: SettingsBackend {
-    private var store: [String: Any] = [:]
-    func object(forKey key: String) -> Any? { store[key] }
-    func set(_ value: Any?, forKey key: String) { store[key] = value }
-}
-
 enum Page: Int, CaseIterable {
     case music = 0, quota = 1, cost = 2
-    var next: Page { Page(rawValue: (rawValue + 1) % Page.allCases.count) ?? .music }
-    var previous: Page { Page(rawValue: (rawValue + Page.allCases.count - 1) % Page.allCases.count) ?? .music }
+    var boardRole: BoardPageRole {
+        switch self { case .music: .music; case .quota: .quota; case .cost: .cost }
+    }
 }
 
 final class SettingsStore: ObservableObject {
@@ -35,18 +18,36 @@ final class SettingsStore: ObservableObject {
     @Published var japaneseFont: String { didSet { b.set(japaneseFont, forKey: "japaneseFont"); syncType() } }
     @Published var textColor: Color { didSet { persistColor(); T.customText = textColor } }
     @Published var backdrop: Backdrop { didSet { b.set(backdrop.rawValue, forKey: "backdrop"); syncPalette() } }
-    /// 「自定义」背景的底色。
-    @Published var customBackdrop: Color { didSet { persist(customBackdrop, "customBg"); syncPalette() } }
     /// 系统当前是不是深色外观（不存盘，由 AppDelegate 跟着系统更新）；「跟随系统」用它。
     @Published var systemIsDark = true { didSet { syncPalette() } }
 
     // 页面
-    @Published var page: Page { didSet { b.set(page.rawValue, forKey: "currentPage") } }
+    @Published var page: Page { didSet { b.set(page.rawValue, forKey: "currentPage"); syncPalette() } }
+    @Published private(set) var board: BoardSettings {
+        didSet { syncPalette() }
+    }
+    @Published private(set) var boardPageID: String? {
+        didSet { b.set(boardPageID, forKey: "boardPageID"); syncPalette() }
+    }
+    @Published var boardTargetSize: CGSize? {
+        didSet { syncPalette() }
+    }
     @Published var lyricsMode: Bool { didSet { b.set(lyricsMode, forKey: "lyricsMode") } }
 
     // 音乐
     @Published var lyricsTranslation: Bool { didSet { b.set(lyricsTranslation, forKey: "lyricsTranslation") } }
+    /// 音乐页右边放歌词还是跟着音乐动的律动条（没歌词时总是律动条）。
+    @Published var musicRight: MusicRight { didSet { b.set(musicRight.rawValue, forKey: "musicRight") } }
+    /// 音乐页封面：贴满左侧，还是四周留边（改版前的样子）。
+    @Published var coverStyle: CoverStyle { didSet { b.set(coverStyle.rawValue, forKey: "coverStyle") } }
+    @Published var costStyle: CostStyle { didSet { b.set(costStyle.rawValue, forKey: "costStyle") } }
+    /// 界面语言（中文 / English），见 L10n.swift。
+    @Published var language: Lang { didSet { b.set(language.rawValue, forKey: "language"); Lang.current = language } }
     @Published var idleShowsQuota: Bool { didSet { b.set(idleShowsQuota, forKey: "idleShowsQuota") } }
+    /// 音乐页背景里封面色的浓淡。
+    @Published var coverTint: CoverTint { didSet { b.set(coverTint.rawValue, forKey: "coverTint"); CoverTint.current = coverTint } }
+    /// 音乐页歌名和进度条之间放什么。
+    @Published var musicMiddle: MusicMiddle { didSet { b.set(musicMiddle.rawValue, forKey: "musicMiddle") } }
 
     // 播放源（允许名单，空 = 所有应用）
     @Published var allowedSources: [String] { didSet { b.set(allowedSources, forKey: "allowedSources") } }
@@ -57,76 +58,271 @@ final class SettingsStore: ObservableObject {
     @Published var quotaTitles: [String: String] { didSet { b.set(quotaTitles, forKey: "quotaTitles") } }
     @Published var quotaShowUsed: Bool { didSet { b.set(quotaShowUsed, forKey: "quotaShowUsed") } }
     @Published var quotaRefreshMinutes: Int { didSet { b.set(quotaRefreshMinutes, forKey: "quotaRefreshMinutes") } }
+    @Published private(set) var enabledExtraProviders: [String] { didSet { b.set(enabledExtraProviders, forKey: "enabledExtraProviders") } }
+    private(set) var disabledExtraProviders: [String] { didSet { b.set(disabledExtraProviders, forKey: "disabledExtraProviders") } }
+    @Published var extraPlanLabels: [String: String] { didSet { b.set(extraPlanLabels, forKey: "extraPlanLabels") } }
 
     @Published var claudePlanLabel: String { didSet { b.set(claudePlanLabel, forKey: "claudePlanLabel") } }
     @Published var codexPlanLabel: String { didSet { b.set(codexPlanLabel, forKey: "codexPlanLabel") } }
+    /// Antigravity 的手选档位；留空时显示命令行返回的档位。
+    @Published var antigravityPlanLabel: String { didSet { b.set(antigravityPlanLabel, forKey: "antigravityPlanLabel") } }
 
     // 消费
     @Published var costPeriod: CostPeriod { didSet { b.set(costPeriod.rawValue, forKey: "costPeriod") } }
 
+    // 安卓副屏（仅新增键；token 明文永不落盘）
+    @Published var remoteEnabled: Bool { didSet { b.set(remoteEnabled, forKey: "remoteEnabled") } }
+    @Published var remotePairingCode: String { didSet { b.set(remotePairingCode, forKey: "remotePairingCode") } }
+    @Published var remoteDevices: [RemoteDevice] {
+        didSet { if let data = try? JSONEncoder().encode(remoteDevices) { b.set(data, forKey: "remoteDevices") } }
+    }
+
     // 副屏
     @Published var targetDisplayUUID: String? { didSet { b.set(targetDisplayUUID, forKey: "targetDisplayUUID") } }
+    /// 老安装升级到带鱼屏版后还没做过换屏判断。
+    private(set) var ultrawideMigrationPending = false
+    func finishUltrawideMigration() { ultrawideMigrationPending = false; b.set(true, forKey: "ultrawideMigrationDone") }
     @Published var evictorEnabled: Bool { didSet { b.set(evictorEnabled, forKey: "evictorEnabled") } }
 
-    /// 默认显示项与定稿设计一致：Claude 5 小时、每周、Fable 每周；Codex 5 小时、每周。
-    static let defaultQuota = ["claude.fiveHour", "claude.weekly", "claude.row.claude-weekly-scoped-fable", "codex.fiveHour", "codex.weekly"]
+    /// 默认显示项：Claude 5 小时、每周、Fable 每周；Codex 5 小时、每周；Antigravity 5 小时、每周。来源没有的项不占位，每个来源最多 4 项。
+    /// 带鱼屏改版前的默认显示项（没有 Antigravity），只用于老设置迁移。
+    static let legacyDefaultQuota = ["claude.fiveHour", "claude.weekly", "claude.row.claude-weekly-scoped-fable", "codex.fiveHour", "codex.weekly"]
+    static let defaultQuota = ["claude.fiveHour", "claude.weekly", "claude.row.claude-weekly-scoped-fable", "codex.fiveHour", "codex.weekly", "codex.credits", "codex.resets", "antigravity.fiveHour", "antigravity.weekly"]
 
     init(backend: SettingsBackend = UserDefaultsBackend()) {
         b = backend
         fontScheme = FontScheme(rawValue: b.object(forKey: "fontScheme") as? String ?? "") ?? .alimama
+        // 旧版的石墨、夜蓝、暖炭、自定义都是深色系，归到黑。
         backdrop = Backdrop(rawValue: b.object(forKey: "backdrop") as? String ?? "") ?? .night
-        customBackdrop = Color(.sRGB, red: b.object(forKey: "customBgR") as? Double ?? (0x1B / 255.0),
-                               green: b.object(forKey: "customBgG") as? Double ?? (0x2A / 255.0),
-                               blue: b.object(forKey: "customBgB") as? Double ?? (0x4A / 255.0))
         fontWeightAdjust = b.object(forKey: "fontWeightAdjust") as? Double ?? 0
         fontBevel = b.object(forKey: "fontBevel") as? Double ?? 60
-        japaneseFont = b.object(forKey: "japaneseFont") as? String ?? "Hiragino Sans"
+        japaneseFont = b.object(forKey: "japaneseFont") as? String ?? JapaneseFont.bundled
         let r = b.object(forKey: "textR") as? Double ?? (0xF5 / 255.0)
         let g = b.object(forKey: "textG") as? Double ?? (0xF5 / 255.0)
         let bl = b.object(forKey: "textB") as? Double ?? (0xF7 / 255.0)
         textColor = Color(.sRGB, red: r, green: g, blue: bl)
         page = Page(rawValue: b.object(forKey: "currentPage") as? Int ?? 0) ?? .music
+        board = BoardDocument.restore(from: b) ?? BoardSettings()
+        boardPageID = b.object(forKey: "boardPageID") as? String
         lyricsMode = b.object(forKey: "lyricsMode") as? Bool ?? false
         lyricsTranslation = b.object(forKey: "lyricsTranslation") as? Bool ?? false
+        musicRight = MusicRight(rawValue: b.object(forKey: "musicRight") as? String ?? "") ?? .lyrics
+        coverStyle = CoverStyle(rawValue: b.object(forKey: "coverStyle") as? String ?? "") ?? .fullBleed
+        costStyle = CostStyle(rawValue: b.object(forKey: "costStyle") as? String ?? "") ?? .ring
+        language = Lang(rawValue: b.object(forKey: "language") as? String ?? "") ?? .zh
         idleShowsQuota = b.object(forKey: "idleShowsQuota") as? Bool ?? false
+        coverTint = CoverTint(rawValue: b.object(forKey: "coverTint") as? String ?? "") ?? .normal
+        musicMiddle = MusicMiddle(rawValue: b.object(forKey: "musicMiddle") as? String ?? "") ?? .lyrics
         allowedSources = SourceFilterLogic.migrateAllowedSources(
             storedAllowed: b.object(forKey: "allowedSources") as? [String],
             legacyPinned: b.object(forKey: "pinnedSourceBundleID") as? String,
             legacyConfigured: b.object(forKey: "pinnedSourceConfigured") as? Bool ?? false,
             netease: SourceCatalog.neteaseBundleID, appleMusic: SourceFilterLogic.appleMusicBundleID)
         quotaSelected = b.object(forKey: "quotaItems") as? [String] ?? Self.defaultQuota
-        quotaSeen = b.object(forKey: "quotaSeenItems") as? [String] ?? Self.defaultQuota
+        // 老用户只存过显示项、没存过「见过」列表：按老默认值（没有 Antigravity）补，首次取到 Antigravity 才会自动补选。
+        quotaSeen = b.object(forKey: "quotaSeenItems") as? [String]
+            ?? (b.object(forKey: "quotaItems") == nil ? Self.defaultQuota : Self.legacyDefaultQuota)
         quotaTitles = b.object(forKey: "quotaTitles") as? [String: String] ?? [:]
         quotaShowUsed = b.object(forKey: "quotaShowUsed") as? Bool ?? false
         quotaRefreshMinutes = b.object(forKey: "quotaRefreshMinutes") as? Int ?? 5
+        let storedEnabled = b.object(forKey: "enabledExtraProviders") as? [String]
+        let disabled = Self.restoreDisabledProviders(from: b, storedEnabled: storedEnabled)
+        disabledExtraProviders = disabled
+        enabledExtraProviders = (storedEnabled ?? []).filter { !disabled.contains($0) }
+        extraPlanLabels = b.object(forKey: "extraPlanLabels") as? [String: String] ?? [:]
         costPeriod = CostPeriod(rawValue: b.object(forKey: "costPeriod") as? String ?? "") ?? .week
         claudePlanLabel = b.object(forKey: "claudePlanLabel") as? String ?? ""
         codexPlanLabel = b.object(forKey: "codexPlanLabel") as? String ?? ""
+        antigravityPlanLabel = b.object(forKey: "antigravityPlanLabel") as? String ?? ""
         targetDisplayUUID = b.object(forKey: "targetDisplayUUID") as? String
+        // 带鱼屏改版：老安装（记住过屏）升级后挂一个待迁移标记，由 AppDelegate 在认屏时按 UltrawideMigration 换一次。
         evictorEnabled = b.object(forKey: "evictorEnabled") as? Bool ?? true
+        // 安卓副屏已停用、设置里没有开关了：旧安装开着的局域网服务启动时关掉，免得留一个关不掉的端口。
+        remoteEnabled = false
+        if b.object(forKey: "remoteEnabled") as? Bool == true { b.set(false, forKey: "remoteEnabled") }
+        let savedCode = b.object(forKey: "remotePairingCode") as? String
+        remotePairingCode = savedCode.flatMap { RemoteAuth.validCode($0) ? $0 : nil } ?? RemoteAuth.pairingCode()
+        remoteDevices = (b.object(forKey: "remoteDevices") as? Data).flatMap { try? JSONDecoder().decode([RemoteDevice].self, from: $0) } ?? []
+        if savedCode != remotePairingCode { b.set(remotePairingCode, forKey: "remotePairingCode") }
+        ultrawideMigrationPending = b.object(forKey: "ultrawideMigrationDone") == nil && targetDisplayUUID != nil
+        // 2026-12-07 主人定：日文换成内嵌圆体、消费页默认看 7 天。只改一次，之后照用户自己的选择。
+        // 2026-12-07 主人定：Codex 加积分和重置两项（重置 0 次时不出现）。只补一次。
+        if b.object(forKey: "prefsCodexExtrasDone") == nil {
+            var sel = quotaSelected
+            for id in ["codex.credits", "codex.resets"] where !sel.contains(id) {
+                let after = sel.lastIndex(where: { $0.hasPrefix("codex.") }).map { $0 + 1 } ?? sel.count
+                sel.insert(id, at: after)
+            }
+            quotaSelected = sel; b.set(sel, forKey: "quotaItems")
+            b.set(true, forKey: "prefsCodexExtrasDone")
+        }
+        if b.object(forKey: "prefsRoundedJapaneseDone") == nil {
+            japaneseFont = JapaneseFont.bundled; b.set(japaneseFont, forKey: "japaneseFont")
+            // 默认 7 天只给没选过的人；已经选过「本月」的保留。
+            if CostPeriod(rawValue: b.object(forKey: "costPeriod") as? String ?? "") == nil { costPeriod = .week; b.set(costPeriod.rawValue, forKey: "costPeriod") }
+            b.set(true, forKey: "prefsRoundedJapaneseDone")
+        }
+        // 旧版额度积木各自填的铭牌文字迁到账号页，只在升级后第一次启动做：账号页空着就收下，相同就清掉，
+        // 冲突的留在积木里等用户自己采用。之后账号页清空也不再被旧值填回。
+        if b.object(forKey: "prefsPlanBadgesMigrated") == nil {
+            var migrated = board
+            if migrated.takeLegacyPlanBadges({ provider, text in
+                let current = planLabel(for: provider)
+                if current.isEmpty { storePlanLabel(text, for: provider, persist: true); return true }
+                return current == text
+            }), BoardDocument.save(migrated, to: b) { board = migrated }
+            b.set(true, forKey: "prefsPlanBadgesMigrated")
+        }
         T.customText = textColor
         syncType()
         syncPalette()
+        CoverTint.current = coverTint
+        Lang.current = language
+    }
+
+    var boardCanvas: BoardCanvas { BoardCanvas(screen: boardTargetSize ?? BoardCanvas.classicSize) }
+
+    func planLabel(for provider: QuotaProvider) -> String {
+        switch provider {
+        case .claude: claudePlanLabel
+        case .codex: codexPlanLabel
+        case .antigravity: antigravityPlanLabel
+        default: extraPlanLabels[provider.rawValue] ?? ""
+        }
+    }
+
+    /// `persist` 只给初始化用：那时 didSet 不触发，要自己写库。
+    func storePlanLabel(_ text: String, for provider: QuotaProvider, persist: Bool = false) {
+        switch provider {
+        case .claude: claudePlanLabel = text; if persist { b.set(text, forKey: "claudePlanLabel") }
+        case .codex: codexPlanLabel = text; if persist { b.set(text, forKey: "codexPlanLabel") }
+        case .antigravity: antigravityPlanLabel = text; if persist { b.set(text, forKey: "antigravityPlanLabel") }
+        default:
+            extraPlanLabels[provider.rawValue] = text.isEmpty ? nil : text
+            if persist { b.set(extraPlanLabels, forKey: "extraPlanLabels") }
+        }
+    }
+
+    /// 积木里留着的旧铭牌换到账号页，账号页原来的文字被替换。
+    func adoptLegacyPlanBadge(_ widget: BoardWidget) -> BoardWidget {
+        var edited = widget
+        guard let text = widget.config.legacyPlanBadge else { return widget }
+        storePlanLabel(text, for: widget.config.provider)
+        edited.config.planBadge = nil
+        edited.config.planBadgeProvider = nil
+        return edited
+    }
+    var activeBoard: BoardLayout { board.layout(for: boardCanvas.profile) }
+    var activeBoardPage: BoardPage { let layout = activeBoard; return layout.pages[boardIndex(in: layout)] }
+
+    func boardIndex(in layout: BoardLayout) -> Int {
+        layout.index(id: boardPageID, fallback: page.boardRole)
+    }
+
+    func selectBoardPage(_ index: Int, in layout: BoardLayout) {
+        guard layout.pages.indices.contains(index) else { return }
+        let selected = layout.pages[index]
+        if boardPageID != selected.id { boardPageID = selected.id }
+        if let legacy = Page.allCases.first(where: { $0.boardRole == selected.role }), page != legacy { page = legacy }
+    }
+
+    func selectBoardPage(role: BoardPageRole) {
+        let layout = activeBoard
+        if let index = layout.pages.firstIndex(where: { $0.role == role }) { selectBoardPage(index, in: layout) }
+    }
+
+    private func replaceBoard(_ value: BoardSettings) -> Bool {
+        guard value != board else { return true }
+        guard BoardDocument.save(value, to: b) else { return false }
+        board = value
+        return true
+    }
+
+    @discardableResult
+    func applyBoard(_ value: BoardSettings) -> Bool {
+        let profile = boardCanvas.profile
+        let introduced = boardProviders(in: value, profile: profile)
+            .subtracting(boardProviders(in: board, profile: profile))
+        guard replaceBoard(value) else { return false }
+        enableBoardProviders(QuotaProvider.allCases.filter { introduced.contains($0) })
+        return true
+    }
+
+    private func boardProviders(in value: BoardSettings, profile: BoardProfile) -> Set<QuotaProvider> {
+        let layouts = [value.layout(for: profile)] + value.savedLayouts
+        return Set(layouts.flatMap(\.pages).flatMap(\.widgets)
+            .filter { $0.kind == .quotaProvider }.map(\.config.provider))
+    }
+
+    private static func restoreDisabledProviders(from backend: SettingsBackend, storedEnabled: [String]?) -> [String] {
+        let key = "disabledExtraProviders"
+        if let stored = backend.object(forKey: key) { return stored as? [String] ?? [] }
+
+        let legacyKeys = ["boardLayout", "quotaItems", "quotaSeenItems", "extraPlanLabels", "currentPage"]
+        let isLegacyArchive = storedEnabled != nil || legacyKeys.contains { backend.object(forKey: $0) != nil }
+        guard isLegacyArchive else {
+            backend.set([String](), forKey: key)
+            return []
+        }
+
+        // 旧存档无法区分未启用和手动关闭，保留启用名单，其余不自动开启。
+        let enabledSet = Set(storedEnabled ?? [])
+        let disabled = QuotaProvider.allCases
+            .filter { !QuotaProvider.cliProviders.contains($0) && !enabledSet.contains($0.rawValue) }
+            .map(\.rawValue)
+        backend.set(disabled, forKey: key)
+        return disabled
+    }
+
+    @discardableResult
+    func saveBoard(_ layout: BoardLayout?, for profile: BoardProfile) -> Bool {
+        var value = board
+        value.save(layout, for: profile)
+        return replaceBoard(value)
+    }
+
+    func selectBoardPreset(_ preset: BoardPreset) {
+        guard board.preset != preset else { return }
+        var value = board
+        value.preset = preset
+        guard replaceBoard(value) else { return }
+        if preset == .allInOne { enableBoardProviders([.deepseek]) }
+    }
+
+    /// 账号页的明确选择优先于版式自动启用；先记决定，再发布正在启用的名单。
+    func setExtraProviderEnabled(_ enabled: Bool, for provider: QuotaProvider) {
+        guard !QuotaProvider.cliProviders.contains(provider) else { return }
+        let id = provider.rawValue
+        if enabled {
+            if disabledExtraProviders.contains(id) { disabledExtraProviders.removeAll { $0 == id } }
+            if !enabledExtraProviders.contains(id) { enabledExtraProviders.append(id) }
+        } else {
+            if !disabledExtraProviders.contains(id) { disabledExtraProviders.append(id) }
+            if enabledExtraProviders.contains(id) { enabledExtraProviders.removeAll { $0 == id } }
+        }
+    }
+
+    private func enableBoardProviders(_ providers: [QuotaProvider]) {
+        var enabled = enabledExtraProviders
+        for provider in providers where !QuotaProvider.cliProviders.contains(provider)
+            && !disabledExtraProviders.contains(provider.rawValue) && !enabled.contains(provider.rawValue) {
+            enabled.append(provider.rawValue)
+        }
+        if enabled != enabledExtraProviders { enabledExtraProviders = enabled }
     }
 
     private func syncPalette() {
-        T.palette = backdrop.resolved(systemIsDark: systemIsDark, custom: customBackdrop)
+        let base = backdrop.resolved(systemIsDark: systemIsDark)
+        T.palette = activeBoardPage.hasMusic ? base.forMusic : base
     }
 
     /// 字体、配色、文字颜色一变，副屏整棵视图重建（这些值是全局的，SwiftUI 看不出变化）。
     var renderKey: String {
-        "\(T.palette.name)|\(fontScheme.rawValue)|\(fontWeightAdjust)|\(fontBevel)|\(japaneseFont)|\(textColor.description)"
+        "\(T.palette.name)|\(language.rawValue)|\(coverTint.rawValue)|\(fontScheme.rawValue)|\(fontWeightAdjust)|\(fontBevel)|\(japaneseFont)|\(textColor.description)"
     }
 
     private func syncType() {
         typeSettings = TypeSettings(scheme: fontScheme, weightAdjust: fontWeightAdjust, bevel: fontBevel, japanese: japaneseFont)
-    }
-
-    private func persist(_ c: Color, _ key: String) {
-        let n = NSColor(c).usingColorSpace(.sRGB) ?? .black
-        b.set(Double(n.redComponent), forKey: key + "R")
-        b.set(Double(n.greenComponent), forKey: key + "G")
-        b.set(Double(n.blueComponent), forKey: key + "B")
     }
 
     private func persistColor() {
@@ -137,6 +333,21 @@ final class SettingsStore: ObservableObject {
     }
 }
 
+enum MusicRight: String, CaseIterable, Identifiable {
+    case lyrics, visualizer
+    var id: String { rawValue }
+    var title: String { self == .lyrics ? L("滚动歌词", "Lyrics") : L("真实频谱", "Live spectrum") }
+}
+
+/// 消费页样式：总环（默认）/ 排行 / 趋势。
+enum CostStyle: String, CaseIterable, Identifiable {
+    case ring, rank, trend
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .ring: L("总环", "Ring"); case .rank: L("排行", "Ranking"); case .trend: L("趋势", "Trend") }
+    }
+}
+
 enum FontChoices {
-    static let japanese = ["Hiragino Sans", "Hiragino Mincho ProN", "YuGothic", "Klee"]
+    static let japanese = [JapaneseFont.bundled, "Hiragino Sans", "Hiragino Mincho ProN", "YuGothic", "Klee"]
 }

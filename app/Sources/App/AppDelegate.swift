@@ -5,6 +5,7 @@ import ApplicationServices
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let settings = SettingsStore()
+    private var remote: RemoteStateBridge?
     lazy var music = NowPlayingStore(allowed: settings.allowedSources)
     let quota = QuotaStore()
     let cost = CostStore()
@@ -16,11 +17,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var evictor: WindowEvictor?
     private var statusItem: NSStatusItem?
     private let settingsWindow = SettingsWindowController()
-    private var hotKey: HotKey?
+    private let fence = CursorFence()
+    private var hotKeys: [HotKey] = []
+    private let spectrum = AudioSpectrum(bars: 44)
     private var observers: [NSObjectProtocol] = []
     private var monitors: [Any] = []
     private var bag = Set<AnyCancellable>()
     private var selfCheck: Timer?
+    private var memoryTimer: Timer?
+    private var memoryNote: String?
+    private var memoryLoggedAt = Date.distantPast
+    private var memoryLogged = false
     private var swipeX: CGFloat = 0
     private var sigterm: DispatchSourceSignal?
     private var appearanceObservation: NSKeyValueObservation?
@@ -46,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         panel = SubscreenPanel()
-        panel.contentView = FirstMouseHostingView(rootView: RootView(settings: settings, music: music, quota: quota, cost: cost,
+        panel.contentView = FirstMouseHostingView(rootView: RootView(settings: settings, music: music, quota: quota, cost: cost, spectrum: spectrum,
                                                                      openSettings: { [weak self] in self?.openSettings() },
                                                                      quit: { NSApp.terminate(nil) },
                                                                      chrome: chrome))
@@ -64,6 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         music.start()
         quota.onItemsSeen = { [weak self] items in self?.mergeSeen(items) }
         quota.setInterval(minutes: settings.quotaRefreshMinutes)
+        quota.setExtraProviders(settings.enabledExtraProviders)
+        quota.extraPlanLabels = settings.extraPlanLabels
         quota.start()
         cost.start(period: settings.costPeriod)
 
@@ -75,36 +84,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshTarget()
 
         selfCheck = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.runSelfCheck() }
-        hotKey = HotKey(keyCode: HotKey.defaultKeyCode, modifiers: HotKey.defaultModifiers) { [weak self] in self?.togglePage() }
+        hotKeys = [
+            HotKey(key: HotKey.previousPageKey, modifier: HotKey.modifier, id: 2) { [weak self] in self?.turnPage(-1) },
+            HotKey(key: HotKey.nextPageKey, modifier: HotKey.modifier, id: 3) { [weak self] in self?.turnPage(1) },
+        ].compactMap { $0 }
 
         // 「跟随系统」背景：系统切深色 / 浅色时跟着换。
         settings.systemIsDark = Self.systemIsDark()
         appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             DispatchQueue.main.async { self?.settings.systemIsDark = Self.systemIsDark() }
         }
+        // 律动条只在真的显示时才听：音乐页、在放歌、右边是律动条（或这首没歌词）。
+        Publishers.Merge3(
+            music.$state.map { _ in () },
+            music.$lyrics.map { _ in () },
+            settings.objectWillChange.map { _ in () }
+        )
+        .receive(on: RunLoop.main)
+        .map { [weak self] _ in self?.spectrumSource() }
+        .removeDuplicates()
+        .sink { [weak self] bundle in self?.spectrum.listen(to: bundle) }
+        .store(in: &bag)
         settings.$allowedSources.dropFirst().sink { [weak self] in self?.music.setAllowed($0) }.store(in: &bag)
         quota.$snapshot.receive(on: RunLoop.main).sink { [weak self] _ in self?.updateStatusIcon() }.store(in: &bag)
         settings.$quotaRefreshMinutes.dropFirst().sink { [weak self] m in self?.quota.setInterval(minutes: m) }.store(in: &bag)
+        settings.$enabledExtraProviders.dropFirst().sink { [weak self] in self?.quota.setExtraProviders($0) }.store(in: &bag)
+        settings.$extraPlanLabels.dropFirst().sink { [weak self] in self?.quota.extraPlanLabels = $0 }.store(in: &bag)
         // 没在放歌时自动翻到额度页（设置里打开才生效）；又开始放歌时翻回来，只翻回自己翻过去的那次。
         music.$state.map { $0 == .idle }.removeDuplicates()
             .debounce(for: .seconds(8), scheduler: RunLoop.main)
             .sink { [weak self] idle in self?.idleChanged(idle) }.store(in: &bag)
         // 翻到额度页时数据旧了就马上取一次。
-        settings.$page.sink { [weak self] p in
-            if p == .quota { self?.quota.refreshIfOld() }
-            if p == .cost { self?.cost.rescanIfOld() }
-        }.store(in: &bag)
+        settings.objectWillChange.receive(on: RunLoop.main)
+            .compactMap { [weak self] _ in self?.settings.activeBoardPage }
+            .removeDuplicates()
+            .sink { [weak self] page in
+                if page.widgets.contains(where: { $0.kind == .quotaProvider }) { self?.quota.refreshIfOld() }
+                if page.widgets.contains(where: { $0.kind == .costOverview || $0.kind == .costDetail }) { self?.cost.rescanIfOld() }
+            }.store(in: &bag)
+        settings.$coverTint.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.music.rebuildBackdrop() } }.store(in: &bag)
         settings.$costPeriod.dropFirst().sink { [weak self] p in self?.cost.setPeriod(p) }.store(in: &bag)
-        quota.planOverrides = [.claude: settings.claudePlanLabel, .codex: settings.codexPlanLabel]
+        quota.planOverrides = [.claude: settings.claudePlanLabel, .codex: settings.codexPlanLabel, .antigravity: settings.antigravityPlanLabel]
+        settings.$antigravityPlanLabel.dropFirst().sink { [weak self] v in self?.quota.planOverrides[.antigravity] = v }.store(in: &bag)
         settings.$claudePlanLabel.dropFirst().sink { [weak self] v in self?.quota.planOverrides[.claude] = v }.store(in: &bag)
         settings.$codexPlanLabel.dropFirst().sink { [weak self] v in self?.quota.planOverrides[.codex] = v }.store(in: &bag)
-        // 关掉「接管副屏」= 只观察不挪：副屏上有别的窗口时让出，不会把它盖住。
+        // 换语言：额度项名字是取数时写进去的，马上重取一次换成新语言。
+        settings.$language.dropFirst().sink { [weak self] lang in self?.quota.languageChanged(lang) }.store(in: &bag)
+        // 关掉「接管副屏」= 只观察不挪：副屏上有别的窗口时不挪它，Reverie 照样盖在上面。
         settings.$evictorEnabled.dropFirst().sink { [weak self] on in self?.evictor?.movesWindows = on }.store(in: &bag)
         settings.$targetDisplayUUID.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.refreshTarget() } }.store(in: &bag)
+        remote = RemoteStateBridge(settings: settings, music: music, quota: quota, cost: cost)
+        app.remoteServer = remote?.server
         if env["REVERIE_SETTINGS"] != nil { openSettings() }
+        let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.checkMemory() }
+        RunLoop.main.add(t, forMode: .common)       // 菜单开着时也照样量
+        memoryTimer = t
+    }
+
+    /// 内存看门狗（MemoryWatch）：每小时记一行占用；偏高时记日志并在菜单栏提示；
+    /// 超过上限就正常收尾后以非零码退出，由 launchd 重新拉起，绝不让它吃光整台机器的内存。
+    private func checkMemory() {
+        guard let mb = MemoryWatch.footprintMB() else { return }
+        let scan = cost.scanInFlight ? "（消费正在统计）" : ""
+        let now = Date()
+        if now.timeIntervalSince(memoryLoggedAt) >= 3600 {
+            memoryLoggedAt = now
+            MemoryWatch.log("占用 \(mb) MB\(scan)")
+        }
+        switch MemoryWatch.verdict(mb: mb) {
+        case .ok:
+            if memoryNote != nil { MemoryWatch.log("回落到 \(mb) MB"); memoryNote = nil; updateStatusIcon() }
+        case .high:
+            if memoryNote == nil { memoryLogged = MemoryWatch.log("偏高 \(mb) MB\(scan)") }
+            memoryNote = L("Reverie 内存偏高：\(mb) MB", "Reverie memory high: \(mb) MB") + (memoryLogged ? L("（已记日志）", " (logged)") : L("（日志写不进去）", " (log write failed)"))
+            updateStatusIcon()
+        case .restart:
+            MemoryWatch.log("超过 \(MemoryWatch.restartMB) MB（\(mb) MB）\(scan)，自动重启")
+            restartForMemory()
+        }
+    }
+
+    /// launchd 拉起的：非零退出由 launchd 重启。手动打开的：先叫一个延时 2 秒的 open 再退出（等单实例锁放开）。
+    private func restartForMemory() {
+        applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+        if !MemoryWatch.managedByLaunchd(ProcessInfo.processInfo.environment) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", "sleep 2; /usr/bin/open -n \"$0\"", Bundle.main.bundlePath]
+            try? p.run()
+        }
+        exit(MemoryWatch.restartExitCode)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        remote?.stop()
         music.stop()
         quota.stop()
         cost.stop()
@@ -122,8 +195,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.orderFrontRegardless()
             case .hide:
                 panel.orderOut(nil)
-            case .rescan:
-                evictor?.scanNow()
             case .status(let s):
                 app.status = s
                 updateStatusIcon()
@@ -134,12 +205,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshTarget() {
         let displays = Displays.all()
         app.displays = displays
+        if settings.ultrawideMigrationPending {
+            if displays.contains(where: { $0.uuid == settings.targetDisplayUUID }) {
+                settings.finishUltrawideMigration()             // 记住的屏还在：不动
+            } else if let bar = UltrawideMigration.target(displays: displays, rememberedUUID: settings.targetDisplayUUID) {
+                settings.targetDisplayUUID = bar.uuid           // 旧屏不在、恰好一块横条屏：换过去并记住
+                settings.finishUltrawideMigration()
+            }
+        }
         let t = TargetResolver.resolve(displays: displays, preferredUUID: settings.targetDisplayUUID, preferredName: Config.targetScreenName)
         if settings.targetDisplayUUID == nil, let t { settings.targetDisplayUUID = t.uuid }   // 首次运行记住这块屏
         target = t
+        if t == nil { spectrum.listen(to: nil) }
+        if settings.boardTargetSize != t?.frame.size { settings.boardTargetSize = t?.frame.size }
         app.targetName = t?.name
         send(.displaysChanged(target: t))
         edgeGuard.refresh()
+        refreshFence()
+    }
+
+    /// 鼠标锁一直开着：光标进不了副屏（翻页、换主题都走菜单栏）。目标屏不在时不锁；没有「辅助功能」授权锁不上，菜单里会提示。
+    private func refreshFence() {
+        fence.update(displayID: target?.id)
     }
 
     private func scheduleReposition() {
@@ -152,7 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard case .takeover(let f) = machine.mode else { return }
         send(.selfCheck(frameOK: panel.frame == f, visible: panel.isVisible && panel.occlusionState.contains(.visible)))
         let trusted = AXIsProcessTrusted()
-        if trusted != app.axTrusted { app.axTrusted = trusted; updateStatusIcon() }
+        if trusted != app.axTrusted { app.axTrusted = trusted; updateStatusIcon(); refreshFence() }   // 授权后不用重新开关，锁就生效
     }
 
     private func installObservers() {
@@ -168,9 +255,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if e.phase == .began { self.swipeX = 0 }
             self.swipeX += e.scrollingDeltaX
             if abs(self.swipeX) > 80 {
-                let next: Page = self.swipeX < 0 ? self.settings.page.next : self.settings.page.previous
+                self.turnPage(self.swipeX < 0 ? 1 : -1, animated: true)
                 self.swipeX = 0
-                if next != self.settings.page { withAnimation(.easeOut(duration: 0.25)) { self.settings.page = next } }
             }
             if e.phase == .ended || e.phase == .cancelled { self.swipeX = 0 }
             return e
@@ -192,14 +278,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         evictor = ev
     }
 
+    private func spectrumSource() -> String? {
+        guard target != nil, case .track(let track) = music.state, track.playing else { return nil }
+        let page = settings.activeBoardPage
+        let follow = settings.musicRight == .visualizer || music.lyrics.isEmpty
+        let needsSpectrum = page.widgets.contains { widget in
+            guard widget.kind == .musicLyrics else { return false }
+            return widget.config.displayMode == .spectrum || (widget.config.displayMode == .followGlobal && follow)
+        }
+        return needsSpectrum ? track.sourceBundleID : nil
+    }
+
     private func idleChanged(_ idle: Bool) {
-        guard settings.idleShowsQuota else { autoSwitchedToQuota = false; return }
-        if idle, settings.page == .music {
+        guard settings.idleShowsQuota, settings.activeBoard.pages.contains(where: { $0.role == .quota }) else {
+            autoSwitchedToQuota = false
+            return
+        }
+        let role = settings.activeBoardPage.role
+        if idle, role == .music {
             autoSwitchedToQuota = true
-            withAnimation(.easeOut(duration: 0.25)) { settings.page = .quota }
+            withAnimation(.easeOut(duration: 0.25)) { settings.selectBoardPage(role: .quota) }
         } else if !idle, autoSwitchedToQuota {
             autoSwitchedToQuota = false
-            if settings.page == .quota { withAnimation(.easeOut(duration: 0.25)) { settings.page = .music } }
+            if role == .quota { withAnimation(.easeOut(duration: 0.25)) { settings.selectBoardPage(role: .music) } }
         }
     }
 
@@ -229,11 +330,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: 页面
 
-    private func togglePage() {
-        withAnimation(.easeOut(duration: 0.25)) { settings.page = settings.page.next }
-    }
 
     private func mergeSeen(_ items: [QuotaItem]) {
+        let selected = QuotaSelection.autoSelectingNewProviders(settings.quotaSelected, seen: settings.quotaSeen, items: items)
+        if selected != settings.quotaSelected { settings.quotaSelected = selected }
         let seen = QuotaSelection.mergeSeen(settings.quotaSeen, with: items)
         if seen != settings.quotaSeen { settings.quotaSeen = seen }
         var titles = settings.quotaTitles
@@ -253,7 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateStatusIcon() {
-        let alert = app.status != nil || !app.axTrusted || quota.needsLogin(.claude) || quota.needsLogin(.codex)
+        let alert = app.status != nil || memoryNote != nil || !app.axTrusted || quota.needsLogin(.claude) || quota.needsLogin(.codex)
         let img = alert ? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Reverie") : Self.menuBarGlyph
         img?.isTemplate = true
         statusItem?.button?.image = img
@@ -261,42 +361,90 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        if let s = app.status {
+        if let s = machine.mode.missingTargetStatus(remoteEnabled: settings.remoteEnabled,
+                                                    remoteListening: remote?.server.port != nil,
+                                                    remoteStatus: remote?.server.status ?? L("正在启动…", "starting…")) ?? app.status {
             let i = NSMenuItem(title: s, action: nil, keyEquivalent: ""); i.isEnabled = false; menu.addItem(i)
         }
+        if let m = memoryNote {
+            let i = NSMenuItem(title: m, action: nil, keyEquivalent: ""); i.isEnabled = false; menu.addItem(i)
+        }
         if !AXIsProcessTrusted() {
-            menu.addItem(withTitle: "打开「辅助功能」授权…", action: #selector(openAccessibility), keyEquivalent: "").target = self
+            menu.addItem(withTitle: L("打开「辅助功能」授权…", "Open Accessibility Settings…"), action: #selector(openAccessibility), keyEquivalent: "").target = self
         }
         if quota.needsLogin(.claude) {
-            menu.addItem(withTitle: "Claude Code 需要重新登录…", action: #selector(loginClaude), keyEquivalent: "").target = self
+            menu.addItem(withTitle: L("Claude Code 需要重新登录…", "Claude Code: sign in again…"), action: #selector(loginClaude), keyEquivalent: "").target = self
+        }
+        if quota.needsLogin(.antigravity) {
+            menu.addItem(withTitle: L("Antigravity 需要重新登录…", "Antigravity: sign in again…"), action: #selector(loginAntigravity), keyEquivalent: "").target = self
+        }
+        if target != nil && !fence.isActive {
+            let i = NSMenuItem(title: L("鼠标锁没生效：需要「辅助功能」授权", "Cursor lock inactive: needs Accessibility permission"), action: nil, keyEquivalent: ""); i.isEnabled = false; menu.addItem(i)
         }
         if quota.needsLogin(.codex) {
-            menu.addItem(withTitle: "Codex 需要重新登录…", action: #selector(loginCodex), keyEquivalent: "").target = self
+            menu.addItem(withTitle: L("Codex 需要重新登录…", "Codex: sign in again…"), action: #selector(loginCodex), keyEquivalent: "").target = self
         }
         if menu.items.count > 0 { menu.addItem(.separator()) }
-        let musicItem = menu.addItem(withTitle: "音乐", action: #selector(showMusic), keyEquivalent: "")
-        musicItem.target = self; musicItem.state = settings.page == .music ? .on : .off
-        let quotaItem = menu.addItem(withTitle: "额度", action: #selector(showQuota), keyEquivalent: "")
-        quotaItem.target = self; quotaItem.state = settings.page == .quota ? .on : .off
-        let costItem = menu.addItem(withTitle: "消费", action: #selector(showCost), keyEquivalent: "")
-        costItem.target = self; costItem.state = settings.page == .cost ? .on : .off
-        let lyrics = menu.addItem(withTitle: "歌词模式", action: #selector(toggleLyrics), keyEquivalent: "")
-        lyrics.target = self; lyrics.state = settings.lyricsMode ? .on : .off
+        let layout = settings.activeBoard
+        let current = settings.boardIndex(in: layout)
+        for (index, page) in layout.pages.enumerated() {
+            let item = menu.addItem(withTitle: page.title(at: index), action: #selector(pickBoardPage(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = page.id
+            item.state = index == current ? .on : .off
+        }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "重新固定到副屏", action: #selector(repin), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(choiceMenu(L("主题", "Theme"), Backdrop.allCases.map { ($0.title, $0.rawValue) }, current: settings.backdrop.rawValue,
+                                action: #selector(pickTheme(_:))))
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 Reverie", action: #selector(quit), keyEquivalent: "q").target = self
+        menu.addItem(withTitle: L("编辑副屏版式…", "Edit Layout…"), action: #selector(openBoardStudio), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("设置…", "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: L("重新固定到副屏", "Re-pin to second screen"), action: #selector(repin), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: L("退出 Reverie", "Quit Reverie"), action: #selector(quit), keyEquivalent: "q").target = self
     }
 
-    @objc private func showMusic() { withAnimation { settings.page = .music } }
-    @objc private func showQuota() { withAnimation { settings.page = .quota } }
-    @objc private func showCost() { withAnimation { settings.page = .cost } }
-    @objc private func toggleLyrics() { settings.lyricsMode.toggle() }
+    private func turnPage(_ step: Int, animated: Bool = false) {
+        if settingsWindow.isKey, app.settingsPane == .studio, let turn = app.turnStudioPage {
+            turn(step)
+            return
+        }
+        let layout = settings.activeBoard
+        let next = layout.turned(from: settings.boardIndex(in: layout), by: step)
+        if animated {
+            withAnimation(.easeOut(duration: 0.25)) { settings.selectBoardPage(next, in: layout) }
+        } else {
+            settings.selectBoardPage(next, in: layout)
+        }
+    }
+
+    /// 菜单里的单选子菜单（主题）。
+    private func choiceMenu(_ title: String, _ options: [(String, String)], current: String, action: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        for (name, value) in options {
+            let i = sub.addItem(withTitle: name, action: action, keyEquivalent: "")
+            i.target = self; i.representedObject = value; i.state = value == current ? .on : .off
+        }
+        item.submenu = sub
+        return item
+    }
+
+    @objc private func pickTheme(_ sender: NSMenuItem) {
+        if let v = sender.representedObject as? String, let b = Backdrop(rawValue: v) { settings.backdrop = b }
+    }
+    @objc private func pickBoardPage(_ sender: NSMenuItem) {
+        let layout = settings.activeBoard
+        if let id = sender.representedObject as? String, let index = layout.pages.firstIndex(where: { $0.id == id }) {
+            withAnimation { settings.selectBoardPage(index, in: layout) }
+        }
+    }
     @objc private func repin() { refreshTarget(); send(.repin) }
     @objc private func openSettings() { settingsWindow.show(settings: settings, app: app, quota: quota, cost: cost) }
+    @objc private func openBoardStudio() { settingsWindow.show(settings: settings, app: app, quota: quota, cost: cost, pane: .studio) }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func loginClaude() { if LoginLauncher.open(.claude) { quota.refreshSoon() } }
+    @objc private func loginAntigravity() { if LoginLauncher.open(.antigravity) { quota.refreshSoon() } }
     @objc private func loginCodex() { if LoginLauncher.open(.codex) { quota.refreshSoon() } }
     @objc private func openAccessibility() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
@@ -309,24 +457,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: 实时快照（调试用：不拿锁、不起 stream、不上屏）
 
     private func liveSnapshot(to out: String, env: [String: String]) {
-        if let t = env["REVERIE_THEME"].flatMap(Backdrop.init(rawValue:)) { T.palette = t.resolved(systemIsDark: true, custom: Color(hex: UInt32(env["REVERIE_CUSTOM"] ?? "", radix: 16) ?? 0x1B2A4A)) }   // 不写设置
-        if env["REVERIE_PAGE"] == "quota" { settings.page = .quota }
-        if env["REVERIE_PAGE"] == "music" { settings.page = .music }
-        if env["REVERIE_PAGE"] == "cost" { settings.page = .cost }
-        if env["REVERIE_LYRICS"] != nil { settings.lyricsMode = true }
+        let size = BoardCanvas.snapshotSize(env["REVERIE_SNAPSHOT_SIZE"])
+        settings.boardTargetSize = size
+        if let role = env["REVERIE_PAGE"].flatMap(BoardPageRole.init(rawValue:)) { settings.selectBoardPage(role: role) }
+        if let l = env["REVERIE_LANG"].flatMap(Lang.init(rawValue:)) { Lang.current = l }     // 不写设置
+        if let t = env["REVERIE_THEME"].flatMap(Backdrop.init(rawValue:)) {     // 不写设置
+            let p = t.resolved(systemIsDark: true)
+            T.palette = settings.page == .music ? p.forMusic : p
+        }
         music.start(liveStream: false)
         quota.start()
         cost.start(period: settings.costPeriod)
-        // 消费页第一次要扫完本机记录才有数，最多等 3 分钟。
-        let deadline = Date().addingTimeInterval(180)
+        // 消费页（和额度页左栏的「今天 $xx」）第一次要扫完本机记录才有数；额度页要等三个命令行都回来。最多等 15 分钟。
+        let deadline = Date().addingTimeInterval(900)
         @MainActor func render() {
-            if settings.page == .cost, cost.summary == nil, Date() < deadline {
+            let waitCost = settings.page != .music && cost.summary == nil
+            let waitQuota = settings.page == .quota && quota.snapshot == nil
+            if waitCost || waitQuota, Date() < deadline {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { render() }
                 return
             }
-            // REVERIE_SNAPSHOT_SIZE=1920x1080 按别的分辨率出图，看缩放和留边。
-            let parts = (env["REVERIE_SNAPSHOT_SIZE"] ?? "1280x720").split(separator: "x").compactMap { Double($0) }
-            let size = parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : CGSize(width: 1280, height: 720)
             let r = ImageRenderer(content: RootView(settings: settings, music: music, quota: quota, cost: cost, fixedNow: Date())
                 .frame(width: size.width, height: size.height))
             r.scale = 2

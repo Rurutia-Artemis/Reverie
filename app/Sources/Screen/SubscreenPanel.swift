@@ -4,7 +4,7 @@ import AppKit
 /// 副屏面板：无边框、非激活（点它不抢主屏焦点），屏蔽级盖住副屏的菜单栏。
 final class SubscreenPanel: NSPanel {
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 720),
+        super.init(contentRect: NSRect(origin: .zero, size: Stage.canvas),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
@@ -75,10 +75,12 @@ final class HoverZoneView: NSView {
         super.updateTrackingAreas()
         if let area { removeTrackingArea(area) }
         // 画布右上角 520 × 140（视图坐标原点在左下），按画布缩放和居中换算到面板坐标。
-        let s = min(bounds.width / 1280, bounds.height / 720)
-        let cw = 1280 * s, ch = 720 * s
+        let canvas = BoardCanvas(screen: bounds.size).size
+        let W = canvas.width, H = canvas.height
+        let s = min(bounds.width / W, bounds.height / H)
+        let cw = W * s, ch = H * s
         let ox = (bounds.width - cw) / 2, oy = (bounds.height - ch) / 2
-        let rect = NSRect(x: ox + cw - 520 * s, y: oy + ch - 140 * s, width: 520 * s, height: 140 * s)
+        let rect = NSRect(x: ox + cw - min(cw, 760 * s), y: oy + ch - 140 * s, width: min(cw, 760 * s), height: 140 * s)
         let a = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
         addTrackingArea(a)
         area = a

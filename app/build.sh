@@ -19,9 +19,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>Reverie</string>
   <key>CFBundleShortVersionString</key><string>0.1</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSAppleEventsUsageDescription</key><string>Reverie 需要读取和切换 Apple Music 当前歌曲的喜欢状态。</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Reverie 只听正在放歌的网易云或 Apple Music，让律动条跟着音乐动；不录音、不保存。</string>
   <key>LSUIElement</key><true/>
 </dict>
 </plist>
@@ -34,7 +34,7 @@ export SWIFT_MODULE_CACHE_PATH="$PWD/.build/swift-module-cache"
 SOURCES=()
 while IFS= read -r f; do SOURCES+=("$f"); done < <(find Sources -name '*.swift' | sort)
 swiftc -O -parse-as-library \
-  -framework SwiftUI -framework AppKit \
+  -framework SwiftUI -framework AppKit -lsqlite3 \
   "${SOURCES[@]}" \
   -o "$APP/Contents/MacOS/$BIN"
 
@@ -53,7 +53,11 @@ cp -R ../mediaremote-adapter/build/MediaRemoteAdapter.framework "$RES/build/"
 # 身份要稳定：换了签名，「辅助功能」等授权就会失效。找不到证书就临时签名（只适合试用，每次重编都要重新授权）。
 xattr -cr "$APP" 2>/dev/null || true
 IDENT="${REVERIE_SIGN_IDENTITY:-Reverie Local}"
-if ! security find-identity -p codesigning 2>/dev/null | grep -q "$IDENT"; then
+# 本机专用签名钥匙串（空口令、只放这张自签证书）：登录钥匙串里的证书会丢、还会弹授权框卡住 codesign。
+SIGN_KC="${REVERIE_SIGN_KEYCHAIN:-$HOME/.config/reverie-codesign/reverie-sign.keychain-db}"
+KC_ARGS=()
+if [ -f "$SIGN_KC" ] && security unlock-keychain -p "" "$SIGN_KC" 2>/dev/null; then KC_ARGS=(--keychain "$SIGN_KC"); fi
+if ! security find-identity -p codesigning ${KC_ARGS:+"$SIGN_KC"} 2>/dev/null | grep -q "$IDENT"; then
   if [ "${REVERIE_ALLOW_ADHOC:-1}" = "1" ]; then
     echo "警告：找不到证书 $IDENT，改用临时签名；正式使用请先运行 scripts/make-cert.sh" >&2
     codesign --force --deep --sign - "$APP"
@@ -63,7 +67,7 @@ if ! security find-identity -p codesigning 2>/dev/null | grep -q "$IDENT"; then
   fi
   echo "签名失败：找不到证书 $IDENT" >&2; rm -rf "$APP"; exit 1
 fi
-codesign --force --deep --sign "$IDENT" "$APP" 2>/dev/null & SIGN_PID=$!
+codesign --force --deep ${KC_ARGS[@]+"${KC_ARGS[@]}"} --sign "$IDENT" "$APP" 2>/dev/null & SIGN_PID=$!
 ( sleep 20; kill "$SIGN_PID" 2>/dev/null ) 2>/dev/null & WATCH_PID=$!; disown "$WATCH_PID"
 if ! wait "$SIGN_PID"; then
   kill "$WATCH_PID" 2>/dev/null; echo "签名失败：codesign 出错或超时" >&2; rm -rf "$APP"; exit 1

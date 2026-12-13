@@ -8,20 +8,34 @@
 
 一个 macOS 菜单栏小程序，把一块小副屏变成「正在播放」面板和 AI 用量面板。
 
-<p align="center"><img src="docs/screenshots/music.png" width="49%" alt="音乐页：封面、歌名、进度和播放控制"> <img src="docs/screenshots/quota.png" width="49%" alt="额度页：Claude 与 Codex 的额度圆环和订阅档位"></p>
-<p align="center"><img src="docs/screenshots/lyrics.png" width="49%" alt="歌词模式：封面旁边五行同步歌词"> <img src="docs/screenshots/cost.png" width="49%" alt="消费页：各模型按 API 价格折算的花费和按天柱状图"></p>
+<p align="center"><img src="docs/screenshots/music.png" width="100%" alt="音乐页：封面、歌名、进度、播放控制和同步歌词"></p>
+<p align="center"><img src="docs/screenshots/quota.zh.png" width="100%" alt="额度页：Claude、Codex、Antigravity 的额度圆环和订阅档位"></p>
+<p align="center"><img src="docs/screenshots/cost.zh.png" width="100%" alt="消费页：总环和三家各模型花费、按天柱状图"></p>
 
-**三页**，鼠标移到副屏右上角点按钮、两指横滑、⌃⌥⌘R 或菜单栏图标都能切：
+**三页**，用 ⌥↑ / ⌥↓ 或菜单栏图标切（鼠标锁着进不了副屏）：
 
-- **音乐** — 封面、歌名、歌词（网易云音乐 / Apple Music）、进度，上一首 / 播放 / 下一首 / 红心。背景是封面模糊后铺开的，每首歌都换一种颜色。
-- **额度** — Claude Code 和 Codex 的额度（5 小时、每周、按模型如 Fable）、订阅档位、周期进度和「用得偏快」提醒。直接问本机的 `claude` 和 `codex` 命令行，不经过第三方服务。
-- **消费** — 本机 Claude Code 和 Codex 的用量**按 API 价格折算**要花多少钱，按模型拆开，近 7 天或本月，每天一根柱。（订阅用户付的是固定月费，这只是参考数，不是账单。）
+- **音乐** — 封面、歌名、同步歌词（可带翻译）、进度，上一首 / 播放 / 下一首。支持网易云音乐、Apple Music、Spotify、QQ 音乐，认哪几个由你勾。背景是封面模糊后铺开的，每首歌都换一种颜色。可选显示正在播放那个 App 的真实频谱。
+- **额度** — Claude Code、Codex、Antigravity 的额度（5 小时、每周、按模型如 Fable、Codex 余额）、订阅档位、周期进度和「用得偏快」提醒。直接问本机的 `claude`、`codex`、`agy` 命令行。另有 21 家额度 / 余额接口（DeepSeek、Kimi、智谱 GLM、MiniMax、OpenRouter 等）填自己的密钥就能开。
+- **消费** — 本机 Claude Code、Codex、Antigravity 的用量**按 API 价格折算**要花多少钱，按模型拆开，近 7 天或本月；总环、排行、趋势三种样式。（订阅用户付的是固定月费，这只是参考数，不是账单。）
 
-按 5 寸 1280×720 的屏设计，1280×720 的画布会等比缩放到任何尺寸的屏（比例不同就留边）。文字最小 24 px、热区最小 72 px，隔着桌子也看得清。
+主题：黑、白、奶黄、淡粉，或跟随系统。界面中文 / English 可切。
+
+## 什么尺寸的屏都行，版式自己摆
+
+按 2304×528 的带鱼副屏设计。换成别的屏（16:9、4:3、竖屏……）时，页面排在磁吸格子上，你可以在主屏的**版式工作台**里自己摆：拖动积木、拉边改大小、点空格上的「＋」加一块。预览就是副屏本身，按真实尺寸画。
+
+<p align="center"><img src="docs/screenshots/studio.zh.png" width="80%" alt="设置里的版式工作台：额度页实时预览和带缩略图的积木盒"></p>
+<p align="center"><img src="docs/screenshots/grid.zh.png" width="60%" alt="16:9 屏上的额度页，淡粉主题"></p>
+
+## 数据从哪来
+
+<p align="center">
+  <img src="./assets/readme/workflow.svg" width="100%" alt="三个本机来源对应三页：macOS 正在播放 → 音乐；claude、codex、agy 命令行和可选额度接口 → 额度；本机会话记录按 models.dev 价格折算 → 消费">
+</p>
 
 ## 安装
 
-需要：macOS 14+、Xcode Command Line Tools、`cmake`；额度和消费页还需要已登录的 [Claude Code](https://claude.com/claude-code) 和 / 或 [Codex CLI](https://github.com/openai/codex)。
+从源码编译。需要：macOS 14+（真实频谱要 14.2+，编译要 14.2 以上的 SDK）、Xcode Command Line Tools、`cmake`；额度和消费页还需要已登录的 [Claude Code](https://claude.com/claude-code)、[Codex CLI](https://github.com/openai/codex) 和 / 或 Antigravity（`agy`）。
 
 ```bash
 git clone https://github.com/Rurutia-Artemis/Reverie.git
@@ -29,17 +43,22 @@ cd Reverie
 bash scripts/setup.sh        # 拉取并编译 mediaremote-adapter（固定到指定提交）
 bash scripts/make-cert.sh    # 只做一次：自签一个「Reverie Local」代码签名证书
 bash app/build.sh            # 产出 app/Reverie.app
-bash scripts/deploy.sh app/Reverie.app --enable-autostart   # 装到「应用程序」并开机自启
+bash scripts/install.sh app/Reverie.app --enable-autostart  # 首次安装：装到「应用程序」并开机自启
 ```
 
-为什么要证书：macOS 把「辅助功能」「自动化」授权绑在签名身份上。签名身份稳定，重编也不用重新授权；没有证书时 `build.sh` 会退回临时签名，每次编完都得重新点授权。
+以后更新：重新编译后跑 `bash scripts/deploy.sh app/Reverie.app`，它会换上新版、检查副屏窗口，检查不过自动退回旧版。
 
-第一次运行会自动选最小的那块非主屏并记住，可以在 设置 → 副屏 里改。
+为什么要证书：macOS 把「辅助功能」授权绑在签名身份上。签名身份稳定，重编也不用重新授权；没有证书时 `build.sh` 会退回临时签名，每次编完都得重新点授权。
+
+第一次运行会自动选最小的那块非主屏并记住，可以在 设置 → 屏幕与通用 里改。
+
+> [!TIP]
+> 想改点什么——换个积木、改个颜色、接一个新的数据来源？让 AI 编程助手来改。看 **[用 AI 助手改造 Reverie](docs/customize-with-ai.zh-CN.md)**。
 
 ## 会请求的授权
 
-- **辅助功能** — 把落到副屏的其它窗口挪回主屏；通过网易云菜单点红心。
-- **自动化 → 音乐** — 读取 / 切换 Apple Music 的「喜欢」。
+- **辅助功能** — 把落到副屏的其它窗口挪回主屏，并防止光标进入副屏。
+- **系统录音** — 只有打开真实频谱才要；只听正在播放的那个 App，不录音、不存盘。
 - **登录项** — 开了开机自启才会有。
 
 ## 隐私
@@ -47,25 +66,28 @@ bash scripts/deploy.sh app/Reverie.app --enable-autostart   # 装到「应用程
 全部在本机运行。
 
 - 正在播放的信息来自 macOS MediaRemote，经 [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) 读取。
-- 歌词和高清封面按「歌名 + 歌手」向网易云公开接口取，这是唯一的联网。
-- 额度靠起 `claude -p`（控制请求 `get_usage`，不发提问、不耗额度）和 `codex app-server`（`account/rateLimits/read`）读取。Reverie 不读也不存令牌。Claude 的订阅倍数（例如「20x」）用 `/usr/bin/security` 读 Claude Code 自己存的凭证项，只保留档位字段。
-- 消费由 `~/.claude/projects/**/*.jsonl` 和 `~/.codex/sessions/**/*.jsonl` 算出，价格来自 [models.dev](https://models.dev)；增量缓存在 `~/Library/Application Support/Reverie/`。
+- 歌词和高清封面按「歌名 + 歌手」向网易云公开接口取。
+- 额度靠起 `claude -p`（控制请求 `get_usage`，不发提问、不耗额度）、`codex app-server`（`account/rateLimits/read`）和 `agy usage --json` 读取。Reverie 不使用也不保存它们的令牌。为了拿 Claude 的订阅倍数，会用 `/usr/bin/security` 读 Claude Code 存在钥匙串里的凭证项，只取档位字段，里面的令牌不使用、不缓存、不写日志；档位铭牌也可以在 设置 → 账号 里手选。
+- 可选的额度接口用你填的密钥调各家自己的接口；密钥只存在 macOS 钥匙串，不进设置、版式或日志。
+- 消费由 `~/.claude/projects/**/*.jsonl`、`~/.codex/sessions/**/*.jsonl`、`~/.codex/archived_sessions/**/*.jsonl` 和 Antigravity 本机会话库（只读）算出，价格来自 [models.dev](https://models.dev)；增量缓存在 `~/Library/Application Support/Reverie/`。
 
 ## 开发
 
 ```bash
-bash app/test.sh                                              # 纯逻辑单元测试
+bash app/test.sh                                              # 单元测试
 REVERIE_FIXTURE=quota-design REVERIE_SNAPSHOT=/tmp/x.png app/Reverie.app/Contents/MacOS/Reverie   # 固定数据出图，逐字节可复现
 REVERIE_SNAPSHOT=/tmp/x.png REVERIE_PAGE=cost REVERIE_SNAPSHOT_SIZE=1920x1080 app/Reverie.app/Contents/MacOS/Reverie   # 实时数据按任意分辨率出图
 swift scripts/check-window.swift                              # 副屏上现在有哪些窗口
 ```
 
-架构和约定的细节见 `CLAUDE.md`；字号颜色常量在 `app/Sources/UI/Theme.swift`。
+项目规矩在 `AGENTS.md`，模块地图在 `docs/模块地图.md`，样式规范在 `docs/design.md`；字号颜色常量在 `app/Sources/UI/Theme.swift`。
 
 ## 致谢
 
 - [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) — macOS 15.4+ 上读「正在播放」
 - [CodexBar](https://github.com/steipete/CodexBar) — 命令行探测方式和价格表的参考
-- 字体：阿里妈妈方圆体（Alimama FangYuanTi VF），版权归淘宝（中国）软件有限公司，按其免费商用许可内嵌
+- 字体：阿里妈妈方圆体（Alimama FangYuanTi VF），版权归淘宝（中国）软件有限公司，按其免费商用许可内嵌；日文假名用 M PLUS Rounded 1c（SIL Open Font License）
+
+与 Anthropic、OpenAI、Google、网易及上面提到的各家服务均无关联；各名称是其所有者的商标。
 
 许可证：MIT。

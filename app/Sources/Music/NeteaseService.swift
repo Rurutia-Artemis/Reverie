@@ -1,10 +1,9 @@
 import SwiftUI
 import AppKit
 
-/// 网易云公开接口：按「歌名 + 歌手」匹配歌曲，拿 1024px 封面与带时间轴的歌词；
-/// 以及从网易云本地 SQLite 缓存读「我喜欢的音乐」。
+/// 网易云公开接口：按「歌名 + 歌手」匹配歌曲，拿 1024px 封面与带时间轴的歌词。
 enum NeteaseService {
-    struct Match { let id: Int; let picURL: URL? }
+    struct Match { let id: Int; let picURL: URL?; var year: Int? = nil; var trackNo: Int? = nil }
 
     private static func request(_ url: URL) -> URLRequest {
         var req = URLRequest(url: url)
@@ -34,7 +33,11 @@ enum NeteaseService {
             guard let id = best["id"] as? Int else { completion(nil); return }
             var pic = ((best["al"] as? [String: Any]) ?? (best["album"] as? [String: Any]))?["picUrl"] as? String
             if let p = pic, p.hasPrefix("http://") { pic = "https://" + p.dropFirst(7) }
-            completion(Match(id: id, picURL: pic.flatMap { URL(string: $0 + "?param=1024y1024") }))
+            // 发行年份（publishTime 毫秒）与专辑里的曲序（no），拿不到就不显示。
+            let ms = best["publishTime"] as? Double ?? (best["publishTime"] as? Int).map(Double.init)
+            let year = ms.flatMap { $0 > 0 ? Calendar(identifier: .gregorian).component(.year, from: Date(timeIntervalSince1970: $0 / 1000)) : nil }
+            let no = (best["no"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+            completion(Match(id: id, picURL: pic.flatMap { URL(string: $0 + "?param=1024y1024") }, year: year, trackNo: no))
         }.resume()
     }
 
@@ -53,43 +56,6 @@ enum NeteaseService {
             let tlrc = (obj["tlyric"] as? [String: Any])?["lyric"] as? String
             completion(buildLyrics(lrc: lrc, translation: tlrc).map { LyricLine(time: $0.time, text: $0.text, translation: $0.translation) })
         }.resume()
-    }
-
-    /// 「我喜欢的音乐」的歌曲 id（网易云本地明文缓存，无需登录）。读不到返回 nil。
-    static func likedSongIDs() -> Set<String>? {
-        // 新版网易云（3.1 起，不在沙盒里）存在 Application Support；旧版在 Containers，旧文件卸载后也会留着。
-        // 两处都有时取最近改过的那份，否则会读到停更的旧收藏。
-        let fm = FileManager.default
-        let candidates = [
-            NSHomeDirectory() + "/Library/Application Support/com.netease.163music/Documents/storage/sqlite_storage.sqlite3",
-            NSHomeDirectory() + "/Library/Containers/com.netease.163music/Data/Documents/storage/sqlite_storage.sqlite3",
-        ]
-        func modified(_ path: String) -> Date {
-            (try? fm.attributesOfItem(atPath: path)[.modificationDate] as? Date) ?? .distantPast
-        }
-        guard let base = candidates.filter({ fm.fileExists(atPath: $0) }).max(by: { modified($0) < modified($1) }) else { return nil }
-        let tmp = NSTemporaryDirectory() + "reverie_ne_store.sqlite3"
-        for ext in ["", "-wal", "-shm"] {
-            try? fm.removeItem(atPath: tmp + ext)
-            try? fm.copyItem(atPath: base + ext, toPath: tmp + ext)
-        }
-        func q(_ sql: String) -> String {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-            p.arguments = [tmp, sql]
-            let pipe = Pipe(); p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
-            do { try p.run() } catch { return "" }
-            let d = pipe.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
-            return String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        }
-        let pid = q("SELECT id FROM historyPlaylists WHERE jsonStr LIKE '%喜欢的音乐\"%' LIMIT 1;")
-        guard !pid.isEmpty, pid.allSatisfy(\.isNumber) else { return nil }
-        let json = q("SELECT jsonStr FROM playlistTrackIds WHERE id='\(pid)';")
-        guard let data = json.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let arr = obj["trackIds"] as? [[String: Any]] else { return nil }
-        let ids = Set(arr.compactMap { ($0["id"] as? String) ?? ($0["id"] as? Int).map(String.init) })
-        return ids.isEmpty ? nil : ids
     }
 }
 
@@ -118,10 +84,12 @@ enum AlbumPaletteExtractor {
         func color(_ k: (w: Double, h: Double, s: Double, b: Double), sat: Double, bri: Double) -> Color {
             Color(hue: k.h / k.w, saturation: min(1, max(0.35, k.s / k.w * sat)), brightness: bri)
         }
-        let second = ranked.dropFirst().first { abs($0.offset - ranked[0].offset) >= 2 }?.element ?? top
+        let secondHit = ranked.dropFirst().first { abs($0.offset - ranked[0].offset) >= 2 && $0.element.w > top.w * 0.15 }?.element
+        let second = secondHit ?? top
         return AlbumPalette(glow: color(top, sat: 1.1, bri: 0.95),
                             glow2: color(second, sat: 0.9, bri: 0.5),
                             progressStart: color(top, sat: 1.0, bri: 1.0),
-                            progressEnd: color(top, sat: 0.45, bri: 1.0))
+                            progressEnd: color(top, sat: 0.45, bri: 1.0),
+                            accent2: secondHit.map { color($0, sat: 1.0, bri: 1.0) })
     }
 }

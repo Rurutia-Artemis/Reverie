@@ -6,3 +6,5 @@ design/directions/.build/
 mediaremote-adapter/
 nowplaying_test
 docs/roundtable/*/exec/*.log
+.codex-build/
+usb-driver/build/

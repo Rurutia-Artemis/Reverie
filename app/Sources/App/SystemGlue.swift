@@ -21,7 +21,23 @@ final class HotKey {
     private static var installed = false
     private let id: UInt32
 
-    init?(keyCode: UInt32, modifiers: UInt32, id: UInt32 = 1, handler: @escaping () -> Void) {
+    /// 只能挑一个修饰键：快捷键一律「一个修饰键 + 一个键」，按着不费劲（主人定的，多键组合在这里写不出来）。
+    enum Modifier {
+        case option, control, command
+        var carbon: UInt32 {
+            switch self {
+            case .option: return UInt32(optionKey)
+            case .control: return UInt32(controlKey)
+            case .command: return UInt32(cmdKey)
+            }
+        }
+    }
+
+    convenience init?(key: UInt32, modifier: Modifier, id: UInt32, handler: @escaping () -> Void) {
+        self.init(keyCode: key, modifiers: modifier.carbon, id: id, handler: handler)
+    }
+
+    private init?(keyCode: UInt32, modifiers: UInt32, id: UInt32, handler: @escaping () -> Void) {
         self.id = id
         if !Self.installed {
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -45,9 +61,11 @@ final class HotKey {
         Self.handlers[id] = nil
     }
 
-    /// 默认 ⌃⌥⌘R：切换音乐 / 额度。
-    static let defaultKeyCode = UInt32(kVK_ANSI_R)
-    static let defaultModifiers = UInt32(controlKey | optionKey | cmdKey)
+    /// 快捷键：只留翻页，⌥↑ 上一页，⌥↓ 下一页（主人定，其余切换都在菜单栏）。
+    /// 挑 ⌥ 的原因：⌃↑ / ⌃↓ 被调度中心占着，⌃← / ⌃→ 是切桌面，⌘↑ / ⌘↓ 是访达上一级和编辑器到顶到底。
+    static let modifier = Modifier.option
+    static let previousPageKey = UInt32(kVK_UpArrow)
+    static let nextPageKey = UInt32(kVK_DownArrow)
 }
 
 /// 开机自启：LaunchAgent com.local.reverie。关 = disable（当前进程不退出），开 = enable 并在未加载时 bootstrap。

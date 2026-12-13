@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// 定时（默认 5 分钟，设置里可改）直接问本机的 Claude Code 和 Codex 命令行要额度；翻到额度页时离上次超过 1 分钟也马上取一次。
+/// 并发刷新本机命令行和已启用的联网来源；翻到额度页时离上次超过 1 分钟也马上取一次。
 /// 某个来源这次没取到时保留它上一次的数据，只记下原因；超过 3 个周期（至少 15 分钟）没更新，页面标过期。
 final class QuotaStore: ObservableObject {
     @Published private(set) var snapshot: QuotaSnapshot?
@@ -10,15 +10,66 @@ final class QuotaStore: ObservableObject {
     var onItemsSeen: (([QuotaItem]) -> Void)?
     /// 设置里手填的档位标签（例如「Max 20x」），非空时盖过自动取到的。
     var planOverrides: [QuotaProvider: String] = [:]
+    var extraPlanLabels: [String: String] = [:]
 
     private(set) var interval: TimeInterval = 300
     var staleAfter: TimeInterval { max(900, interval * 3) }
 
     private var timer: Timer?
-    private var inFlight = false
-    private var lastAttempt: Date?
+    private var refreshState = QuotaRefreshState()
+    private var language = Lang.current
+    private var lastAttempt: [QuotaProvider: Date] = [:]
     private var lastLogged: [QuotaProvider: QuotaProblem?] = [:]
-    private let queue = DispatchQueue(label: "reverie.quota", qos: .utility)
+    private var enabledExtras: [QuotaProvider] = []
+    private let queue = DispatchQueue(label: "reverie.quota", qos: .utility, attributes: .concurrent)
+    private let keys: ProviderKeys
+
+    init(keys: ProviderKeys = ProviderKeys(), snapshot: QuotaSnapshot? = nil) {
+        self.keys = keys
+        self.snapshot = snapshot
+    }
+
+    func setExtraProviders(_ ids: [String]) {
+        let selected = Set(ids)
+        let next = ExtraProviderCatalog.all.map(\.id).filter { selected.contains($0.rawValue) }
+        guard enabledExtras != next else { return }
+        let removed = Set(enabledExtras).subtracting(next)
+        let added = Set(next).subtracting(enabledExtras)
+        enabledExtras = next
+        for provider in removed {
+            refreshState.invalidate(provider)
+            lastAttempt[provider] = nil
+            lastLogged[provider] = nil
+        }
+        if !removed.isEmpty { snapshot = snapshot?.excluding(removed) }
+        if timer != nil { refresh(added) }
+    }
+
+    func extraCredential(for provider: QuotaProvider) throws -> ProviderCredential? {
+        try keys.credential(for: provider)
+    }
+
+    func saveExtraCredential(_ credential: ProviderCredential, for provider: QuotaProvider) throws {
+        try keys.update(credential, for: provider)
+        credentialChanged(provider)
+    }
+
+    func clearExtraCredential(for provider: QuotaProvider) throws {
+        try keys.remove(for: provider)
+        credentialChanged(provider)
+    }
+
+    private func credentialChanged(_ provider: QuotaProvider) {
+        guard enabledExtras.contains(provider) else { return }
+        refreshState.invalidate(provider)
+        snapshot = snapshot?.excluding([provider])
+        refresh([provider])
+    }
+
+    func languageChanged(_ next: Lang) {
+        language = next
+        refresh(activeProviders, replayIfBusy: true)
+    }
 
     func start() {
         refresh()
@@ -40,7 +91,10 @@ final class QuotaStore: ObservableObject {
     /// 刚打开登录窗口：之后几分钟里多取几次，登录完成后尽快显示。
     func refreshSoon() {
         for delay in [20.0, 45, 90, 180] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.refresh() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                // 用户可能在第一次尝试之后才完成登录。
+                self?.refreshNow()
+            }
         }
     }
 
@@ -48,58 +102,121 @@ final class QuotaStore: ObservableObject {
         timer?.invalidate(); timer = nil
     }
 
+    private var activeProviders: [QuotaProvider] { QuotaProvider.cliProviders + enabledExtras }
+
     func refreshIfOld() {
-        if let t = lastAttempt, Date().timeIntervalSince(t) < 60 { return }
-        refresh()
+        let now = Date()
+        refresh(activeProviders.filter { lastAttempt[$0].map { now.timeIntervalSince($0) >= 60 } ?? true })
     }
 
-    func refresh() {
-        guard !inFlight else { return }
-        inFlight = true
-        lastAttempt = Date()
+    func refresh() { refresh(activeProviders) }
+
+    func refreshNow() {
+        UsageProbe.invalidateTierCaches()
+        refresh(activeProviders, replayIfBusy: true)
+    }
+
+    private func refresh<S: Sequence>(_ providers: S, replayIfBusy: Bool = false) where S.Element == QuotaProvider {
+        for provider in providers { refresh(provider, language: language, replayIfBusy: replayIfBusy) }
+    }
+
+    private func refresh(_ provider: QuotaProvider, language: Lang, replayIfBusy: Bool = false) {
+        guard let ticket = refreshState.begin(provider, language: language, replayIfBusy: replayIfBusy) else { return }
+        lastAttempt[provider] = Date()
+        let keys = keys
         queue.async { [weak self] in
-            var claude = UsageProbe.claude()
-            if case .items(let items, let plan?) = claude, QuotaParse.tierSuffix(plan) == nil, let x = QuotaParse.tierSuffix(UsageProbe.claudeTier()) {
-                claude = .items(items, plan: plan + " " + x)
-            }
-            let codex = UsageProbe.codex()
+            let result = Lang.$parsing.withValue(language) { Self.fetch(provider, keys: keys) }
             let now = Date()
             DispatchQueue.main.async {
                 guard let self else { return }
-                let base = self.snapshot ?? QuotaSnapshot(items: [], generatedAt: nil, updatedAt: [:])
-                let next = base.merging(.claude, claude, at: now).merging(.codex, codex, at: now)
-                self.snapshot = next
-                self.inFlight = false
-                self.logChanges(next.problems)
-                if !next.items.isEmpty { self.onItemsSeen?(next.items) }
+                let outcome = self.refreshState.finish(provider, ticket: ticket)
+                guard outcome.accepted else { return }
+                if let replay = outcome.replay { self.refresh(provider, language: replay) }
+                else { self.merge(provider, result, at: now) }
             }
+        }
+    }
+
+    private static func fetch(_ provider: QuotaProvider, keys: ProviderKeys) -> QuotaFetchResult {
+        switch provider {
+        case .claude: return UsageProbe.claude()
+        case .codex: return UsageProbe.codex()
+        case .antigravity:
+            let usage = UsageProbe.antigravity()
+            if case .items(let items, nil) = usage {
+                return UsageProbe.antigravityTier().applying(to: items)
+            }
+            return usage
+        default:
+            do {
+                return ExtraProviderFetcher().fetch(provider, credential: try keys.credential(for: provider))
+            } catch {
+                return .problem(.extraCredential(.keychain))
+            }
+        }
+    }
+
+    private func merge(_ provider: QuotaProvider, _ result: QuotaFetchResult, at now: Date) {
+        let base = snapshot ?? QuotaSnapshot(items: [], generatedAt: nil, updatedAt: [:])
+        var next = base.merging(provider, result, at: now)
+        // 默认顺序不取决于命令行完成先后；同一来源保留服务返回的窗口顺序。
+        let order = QuotaProvider.cliProviders + enabledExtras
+        let items = Dictionary(grouping: next.items, by: \.provider)
+        next.items = order.flatMap { items[$0] ?? [] }
+        snapshot = next
+        logChange(next.problems[provider], for: provider)
+        switch result {
+        case .items(let fresh, _), .itemsWithoutPlan(let fresh):
+            if !fresh.isEmpty { onItemsSeen?(fresh) }
+        case .problem: break
         }
     }
 
     // MARK: 界面数据
 
-    static func providerName(_ p: QuotaProvider) -> String { p == .claude ? "Claude" : "Codex" }
+    /// 账号页「档位铭牌」选了「不显示」时存的值。
+    static let hiddenPlan = "-"
+
+    /// 账号页手选的铭牌盖过自动识别；空着用自动；「不显示」去掉铭牌。
+    static func apply(_ label: String, for p: QuotaProvider, to plans: inout [String: String], hidden: inout Set<String>) {
+        let text = label.trimmingCharacters(in: .whitespaces)
+        let name = providerName(p)
+        if text == hiddenPlan { plans[name] = nil; hidden.insert(name) } else if !text.isEmpty { plans[name] = text }
+    }
+
+    static func providerName(_ p: QuotaProvider) -> String {
+        p == .claude ? "Claude" : p.displayName
+    }
+    /// 显示项 id 的前缀就是来源（claude. / codex. / antigravity.）。
+    static func provider(ofItem id: String) -> QuotaProvider {
+        QuotaProvider(rawValue: id.split(separator: ".").first.map(String.init) ?? "") ?? .codex
+    }
 
     func vm(selected: [String], titles: [String: String], showUsed: Bool, now: Date) -> QuotaVM {
         var vm = QuotaVM()
         vm.now = now
         vm.showUsed = showUsed
         guard let snap = snapshot else {
-            vm.status = .unavailable("正在读取额度…")
+            vm.status = .unavailable(L("正在读取额度…", "Reading limits…"))
             return vm
         }
         if snap.items.isEmpty, !snap.problems.isEmpty {
-            vm.status = .unavailable(QuotaProvider.allCases.compactMap { p in snap.problems[p].map { Self.fullText($0, p) } }
+            vm.status = .unavailable((QuotaProvider.cliProviders + enabledExtras).compactMap { p in snap.problems[p].map { Self.fullText($0, p) } }
                 .joined(separator: "\n"))
             return vm
         }
-        let perProvider = Dictionary(grouping: selected, by: { $0.split(separator: ".").first.map(String.init) ?? "" })
-        let capped = selected.filter { id in
+        let active = selected.filter { id in
+            let provider = Self.provider(ofItem: id)
+            return QuotaProvider.cliProviders.contains(provider) || enabledExtras.contains(provider)
+        }
+        let perProvider = Dictionary(grouping: active, by: QuotaSelection.provider)
+        let capped = active.filter { id in
             let p = id.split(separator: ".").first.map(String.init) ?? ""
             return (perProvider[p]?.firstIndex(of: id) ?? 0) < 4
         }
-        vm.cards = QuotaSelection.slots(selected: Array(capped.prefix(QuotaSelection.maxItems)), items: snap.items).compactMap { slot in
-            let provider: QuotaProvider = slot.id.hasPrefix("claude.") ? .claude : .codex
+        // 上限按真正显示出来的卡数算：来源没有的项（例如 Codex 现在没有 5 小时）不占名额。
+        vm.cards = QuotaSelection.slots(selected: capped, items: snap.items).compactMap { slot in
+            let provider = Self.provider(ofItem: slot.id)
             guard let item = slot.item else {
                 // 来源已经回答过、只是没有这一项（例如 Codex Pro 没有 5 小时窗口）就不占位；还没取到过才留空卡位。
                 if snap.updatedAt[provider] != nil { return nil }
@@ -123,79 +240,79 @@ final class QuotaStore: ObservableObject {
             }
         }
         for (p, plan) in snap.plans { vm.plans[Self.providerName(p)] = plan }
-        for (p, plan) in planOverrides where !plan.trimmingCharacters(in: .whitespaces).isEmpty { vm.plans[Self.providerName(p)] = plan }
-        if let g = snap.generatedAt { vm.updatedMinutes = max(0, Int(now.timeIntervalSince(g) / 60)) }
+        for (p, plan) in planOverrides { Self.apply(plan, for: p, to: &vm.plans, hidden: &vm.hiddenPlans) }
+        for p in enabledExtras {
+            if let plan = extraPlanLabels[p.rawValue] { Self.apply(plan, for: p, to: &vm.plans, hidden: &vm.hiddenPlans) }
+        }
+        if let g = snap.generatedAt { vm.updatedMinutes = QuotaNumbers.minutes(now.timeIntervalSince(g)) }
         return vm
     }
 
     /// 设置窗口里的一行状态。
     func statusText(_ p: QuotaProvider, now: Date = Date()) -> String {
-        guard let snap = snapshot else { return inFlight ? "正在读取…" : "还没读取" }
+        guard let snap = snapshot else { return refreshState.inFlight.contains(p) ? L("正在读取…", "Reading…") : L("还没读取", "Not read yet") }
         if let problem = snap.problems[p] {
             switch problem {
-            case .cliMissing: return "没有找到 \(p == .claude ? "claude" : "codex") 命令行"
-            case .notLoggedIn: return "命令行没有登录"
-            case .failed(let m): return "最近一次没取到（\(m)）"
+            case .cliMissing: return L("没有找到 \(p.cli) 命令行", "\(p.cli) command line not found")
+            case .notLoggedIn: return L("命令行没有登录", "Command line not signed in")
+            case .extraCredential(let reason): return reason.message
+            case .failed(let m): return L("最近一次没取到（\(m)）", "Last read failed (\(m))")
             }
         }
-        guard let t = snap.updatedAt[p] else { return "还没读取" }
-        return "已登录 · " + TimeText.ago(max(0, Int(now.timeIntervalSince(t) / 60))) + "更新"
+        guard let t = snap.updatedAt[p] else { return L("还没读取", "Not read yet") }
+        let ago = TimeText.ago(QuotaNumbers.minutes(now.timeIntervalSince(t)) ?? -1)
+        return L("已登录 · " + ago + "更新", "Signed in · updated " + ago)
     }
 
     func needsLogin(_ p: QuotaProvider) -> Bool { snapshot?.problems[p] == .notLoggedIn }
 
     static func shortText(_ p: QuotaProblem) -> String {
         switch p {
-        case .cliMissing: return "没找到命令行"
-        case .notLoggedIn: return "命令行未登录"
-        case .failed: return "最近没取到数据"
+        case .cliMissing: return L("没找到命令行", "CLI not found")
+        case .notLoggedIn: return L("命令行未登录", "Not signed in")
+        case .extraCredential(let reason): return reason.message
+        case .failed: return L("最近没取到数据", "No recent data")
         }
     }
 
     static func fullText(_ p: QuotaProblem, _ provider: QuotaProvider) -> String {
-        let cli = provider == .claude ? "claude" : "codex"
-        let name = provider == .claude ? "Claude Code" : "Codex"
+        let cli = provider.cli
+        let name = provider.displayName
         switch p {
-        case .cliMissing: return "没有找到 \(name) 命令行（\(cli)）"
-        case .notLoggedIn: return "\(name) 命令行没有登录，在终端运行 " + (provider == .claude ? "claude auth login" : "codex login")
-        case .failed: return "\(name) 额度暂时没取到，稍后自动重试"
+        case .cliMissing: return L("没有找到 \(name) 命令行（\(cli)）", "\(name) command line not found (\(cli))")
+        case .notLoggedIn: return L("\(name) 命令行没有登录，在终端运行 ", "\(name) is not signed in. Run in Terminal: ") + (provider.cli + (provider.loginArgs.isEmpty ? "" : " " + provider.loginArgs))
+        case .extraCredential(let reason): return "\(name) · \(reason.message)"
+        case .failed: return L("\(name) 额度暂时没取到，稍后自动重试", "Couldn't read \(name) limits; retrying soon")
         }
     }
 
     /// 来源的问题有变化时写一行到 ~/Library/Logs/Reverie/quota.log（原文，方便排查）。
-    private func logChanges(_ problems: [QuotaProvider: QuotaProblem]) {
-        for p in QuotaProvider.allCases {
-            let now = problems[p]
-            if let last = lastLogged[p], last == now { continue }
-            lastLogged[p] = .some(now)
-            let text: String
-            switch now {
-            case nil: text = "ok"
-            case .cliMissing?: text = "cli missing"
-            case .notLoggedIn?: text = "not logged in"
-            case .failed(let m)?: text = "failed: " + m
-            }
-            Self.log("\(p.rawValue) \(text)")
+    private func logChange(_ problem: QuotaProblem?, for provider: QuotaProvider) {
+        if let last = lastLogged[provider], last == problem { return }
+        lastLogged[provider] = .some(problem)
+        let text: String
+        switch problem {
+        case nil: text = "ok"
+        case .cliMissing?: text = "cli missing"
+        case .notLoggedIn?: text = "not logged in"
+        case .extraCredential(let reason)?: text = "credential: " + reason.rawValue
+        case .failed(let message)?: text = "failed: " + message
         }
+        Self.log("\(provider.rawValue) \(text)")
     }
 
     private static func log(_ e: String) {
-        let dir = NSHomeDirectory() + "/Library/Logs/Reverie"
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let line = ISO8601DateFormatter().string(from: Date()) + " " + e + "\n"
-        let path = dir + "/quota.log"
-        if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
-        else { try? line.write(toFile: path, atomically: true, encoding: .utf8) }
+        try? ReverieLog.append(e, to: ReverieLog.file("quota"))
     }
 
     static func fallbackTitle(_ id: String) -> String {
-        if id.hasSuffix(".fiveHour") { return "5 小时" }
-        if id.hasSuffix(".weekly") { return "每周" }
-        if id == "codex.codeReview" { return "代码审查" }
+        if id.hasSuffix(".fiveHour") { return L("5 小时", "5 hours") }
+        if id.hasSuffix(".weekly") { return L("每周", "Weekly") }
+        if id == "codex.codeReview" { return L("代码审查", "Code review") }
         if id == "codex.credits" { return "Credits" }
         if id.hasPrefix("claude.row.claude-weekly-scoped-") {
             let name = String(id.dropFirst("claude.row.claude-weekly-scoped-".count))
-            return name.prefix(1).uppercased() + name.dropFirst() + " 每周"
+            return name.prefix(1).uppercased() + name.dropFirst() + L(" 每周", " weekly")
         }
         return String(id.split(separator: ".").last ?? "")
     }

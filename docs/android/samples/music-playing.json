@@ -1,0 +1,323 @@
+[
+  {
+    "coverTint": "normal",
+    "fontBevel": 60,
+    "fontScheme": "alimama",
+    "fontWeightAdjust": 0,
+    "idleShowsQuota": false,
+    "japaneseFont": "Hiragino Sans",
+    "lyricsMode": false,
+    "lyricsTranslation": false,
+    "musicMiddle": "lyrics",
+    "palette": {
+      "albumGlow": 1,
+      "colors": {
+        "bg": "#07080AFF",
+        "bottomShade": "#00000059",
+        "capsuleBottom": "#111216FF",
+        "capsuleTop": "#1B1C22FF",
+        "ink": "#FFFFFFFF",
+        "like": "#FF375FFF",
+        "panelBottom": "#0E0F12FF",
+        "panelTop": "#17181DFF",
+        "playFill": "#FFFFFFFF",
+        "playIcon": "#111114FF",
+        "text": "#F5F5F7FF",
+        "text2": "#9C9CA3FF",
+        "text3": "#6B6B72FF",
+        "textOnCover": "#F5F5F7AD",
+        "warn": "#FFC04DFF"
+      },
+      "glowCool": 0.14,
+      "glowWarm": 0.14,
+      "inkScale": 1,
+      "isLight": false,
+      "name": "night",
+      "panelShadow": 0,
+      "shadow": 1
+    },
+    "type": "appearance",
+    "v": 1
+  },
+  {
+    "album": "Slow Tide",
+    "albumYear": 2024,
+    "artist": "林间 Lin Jian",
+    "duration": 246,
+    "elapsed": 94,
+    "elapsedAt": 1792739122.267373,
+    "liked": true,
+    "palette": {
+      "accent2": "#3FA9B8FF",
+      "glow": "#FF8A5BFF",
+      "glow2": "#2E6E7AFF",
+      "progressEnd": "#F7C99BFF",
+      "progressStart": "#FF8A5BFF"
+    },
+    "phase": "track",
+    "playbackRate": 1,
+    "playing": true,
+    "sourceDot": "#E83A3AFF",
+    "sourceName": "网易云音乐",
+    "title": "海边的第七个夏天",
+    "trackKey": "WyJmaXh0dXJlIiwibXVzaWMtcGxheWluZyJd",
+    "trackNo": 3,
+    "type": "music",
+    "v": 1
+  },
+  {
+    "lines": [
+      {
+        "t": 60,
+        "text": "潮水退去的时候"
+      },
+      {
+        "t": 72,
+        "text": "我还站在原来的地方"
+      },
+      {
+        "t": 88,
+        "text": "风把第七个夏天吹得很远"
+      },
+      {
+        "t": 101,
+        "text": "远到听不见你的回答"
+      },
+      {
+        "t": 115,
+        "text": "只剩下海和灯塔"
+      }
+    ],
+    "trackKey": "WyJmaXh0dXJlIiwibXVzaWMtcGxheWluZyJd",
+    "type": "lyrics",
+    "v": 1
+  },
+  {
+    "trackKey": "WyJmaXh0dXJlIiwibXVzaWMtcGxheWluZyJd",
+    "type": "artwork",
+    "v": 1
+  },
+  {
+    "cards": [
+      {
+        "colors": [
+          "#FF9500FF",
+          "#FFC862FF"
+        ],
+        "id": "claude.fiveHour",
+        "kind": "percent",
+        "provider": "Claude",
+        "resetsAt": 1790304120,
+        "title": "5 小时",
+        "used": 25,
+        "windowMinutes": 300
+      },
+      {
+        "colors": [
+          "#FF5A36FF",
+          "#FF9A6EFF"
+        ],
+        "id": "claude.weekly",
+        "kind": "percent",
+        "provider": "Claude",
+        "resetsAt": 1790481600,
+        "title": "每周",
+        "used": 40,
+        "windowMinutes": 10080
+      },
+      {
+        "colors": [
+          "#FF2D6FFF",
+          "#FF7AA2FF"
+        ],
+        "id": "claude.row.fable",
+        "kind": "percent",
+        "provider": "Claude",
+        "resetsAt": 1790481600,
+        "title": "Fable 每周",
+        "used": 78,
+        "windowMinutes": 10080
+      },
+      {
+        "colors": [
+          "#2F7BFFFF",
+          "#64D2FFFF"
+        ],
+        "id": "codex.weekly",
+        "kind": "percent",
+        "provider": "Codex",
+        "resetsAt": 1790611800,
+        "title": "每周",
+        "used": 31,
+        "windowMinutes": 10080
+      },
+      {
+        "colors": [
+          "#1FCF94FF",
+          "#7CF2C8FF"
+        ],
+        "id": "codex.fiveHour",
+        "kind": "missing",
+        "provider": "Codex",
+        "title": "5 小时"
+      }
+    ],
+    "now": 1790298000,
+    "plans": {
+      "Claude": "Max 20x",
+      "Codex": "Pro"
+    },
+    "problems": {},
+    "providerUpdatedAt": {
+      "Claude": 1790297880,
+      "Codex": 1790297880
+    },
+    "showUsed": false,
+    "stale": {},
+    "staleAfter": 900,
+    "status": "ok",
+    "type": "quota",
+    "updatedAt": 1790297880,
+    "updatedMinutes": 2,
+    "v": 1
+  },
+  {
+    "dayLabels": [
+      "周六",
+      "周日",
+      "周一",
+      "周二",
+      "周三",
+      "周四",
+      "今天"
+    ],
+    "days": [
+      20260919,
+      20260920,
+      20260921,
+      20260922,
+      20260923,
+      20260924,
+      20260925
+    ],
+    "now": 1790298000,
+    "period": "week",
+    "providers": [
+      {
+        "daily": [
+          48,
+          61,
+          52,
+          70,
+          66,
+          74,
+          41.3
+        ],
+        "models": [
+          {
+            "colors": [
+              "#FF5A36FF",
+              "#FF9A6EFF"
+            ],
+            "id": "opus55",
+            "name": "Opus 5.5",
+            "tokens": 41200000,
+            "usd": 186.4
+          },
+          {
+            "colors": [
+              "#FF9500FF",
+              "#FFC862FF"
+            ],
+            "id": "sonnet5",
+            "name": "Sonnet 5",
+            "tokens": 58900000,
+            "usd": 92.7
+          },
+          {
+            "colors": [
+              "#E0785AFF",
+              "#F4B299FF"
+            ],
+            "id": "opus5",
+            "name": "Opus 5",
+            "tokens": 21600000,
+            "usd": 78.3
+          },
+          {
+            "colors": [
+              "#FF2D6FFF",
+              "#FF7AA2FF"
+            ],
+            "id": "fable51",
+            "name": "Fable 5.1",
+            "tokens": 12400000,
+            "usd": 54.9
+          }
+        ],
+        "name": "Claude",
+        "total": 412.3
+      },
+      {
+        "daily": [
+          9,
+          16,
+          12,
+          18,
+          14,
+          17,
+          10.3
+        ],
+        "models": [
+          {
+            "colors": [
+              "#2F7BFFFF",
+              "#64D2FFFF"
+            ],
+            "id": "astra",
+            "name": "GPT-6 Astra",
+            "tokens": 24300000,
+            "usd": 61.2
+          },
+          {
+            "colors": [
+              "#5E5CE6FF",
+              "#A5A3FFFF"
+            ],
+            "id": "luna56",
+            "name": "GPT-5.6 Luna",
+            "tokens": 9100000,
+            "usd": 17.8
+          },
+          {
+            "colors": [
+              "#1FCF94FF",
+              "#7CF2C8FF"
+            ],
+            "id": "luna6",
+            "name": "GPT-6 Luna",
+            "tokens": 5200000,
+            "usd": 10.4
+          },
+          {
+            "colors": [
+              "#14B8C8FF",
+              "#7EE8F0FF"
+            ],
+            "id": "other",
+            "name": "其他",
+            "tokens": 3800000,
+            "usd": 6.9
+          }
+        ],
+        "name": "Codex",
+        "total": 96.30000000000001
+      }
+    ],
+    "scanning": false,
+    "type": "cost",
+    "updatedAt": 1790297880,
+    "updatedMinutes": 2,
+    "v": 1
+  }
+]

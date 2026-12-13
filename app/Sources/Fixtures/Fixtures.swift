@@ -4,6 +4,25 @@ import AppKit
 /// 确定性快照用的固定数据：固定时钟、程序画的封面、内存里的设置。
 /// fixture 模式不联网、不读网易云数据库、不问 Claude Code / Codex 命令行、不请求权限、不启动适配器与驱逐器、不上屏。
 enum FixtureScene: String, CaseIterable {
+    case layoutStudio = "layout-studio"
+    case settingsStudio = "settings-studio"
+    case settingsAppearance = "settings-appearance"
+    case settingsAccounts = "settings-accounts"
+    case settingsMusic = "settings-music"
+    case settingsQuota = "settings-quota"
+    case settingsScreen = "settings-screen"
+
+    var settingsPane: SettingsPane? {
+        switch self {
+        case .layoutStudio, .settingsStudio: .studio
+        case .settingsAppearance: .appearance
+        case .settingsAccounts: .account
+        case .settingsMusic: .music
+        case .settingsQuota: .quota
+        case .settingsScreen: .screen
+        default: nil
+        }
+    }
     case musicPlaying = "music-playing"
     case musicPaused = "music-paused"
     case musicIdle = "music-idle"
@@ -11,6 +30,8 @@ enum FixtureScene: String, CaseIterable {
     case musicTranslation = "music-translation"
     case musicTranslationLyrics = "music-translation-lyrics"
     case musicOther = "music-other"
+    case musicNoLyrics = "music-nolyrics"
+    case quotaCN = "quota-cn"
     case quotaDesign = "quota-design"
     case quotaLive = "quota-live"
     case quotaBusy = "quota-busy"
@@ -21,15 +42,25 @@ enum FixtureScene: String, CaseIterable {
     case quotaMissing = "quota-missing"
     case quotaStale = "quota-stale"
     case quotaUnavailable = "quota-unavailable"
+    case quotaCodex2 = "quota-codex2"
+    case quotaAlert = "quota-alert"
+    case quotaLow = "quota-low"
+    case quotaFull = "quota-full"
     case costDesign = "cost-design"
+    case costMonth = "cost-month"
+    case costZero = "cost-zero"
 }
 
 enum Fixtures {
+    /// REVERIE_COVER=framed 出留边封面的图。
+    /// REVERIE_COST_STYLE=ring|rank|trend 出各消费样式的图。
+    static var costStyle: CostStyle { ProcessInfo.processInfo.environment["REVERIE_COST_STYLE"].flatMap(CostStyle.init(rawValue:)) ?? .ring }
+    static var coverStyle: CoverStyle { ProcessInfo.processInfo.environment["REVERIE_COVER"].flatMap(CoverStyle.init(rawValue:)) ?? .fullBleed }
     /// 2026-09-25 周五 10:00 JST
     static let now = Date(timeIntervalSince1970: 1_790_298_000)
 
     static let palette = AlbumPalette(glow: Color(hex: 0xFF8A5B), glow2: Color(hex: 0x2E6E7A),
-                                      progressStart: Color(hex: 0xFF8A5B), progressEnd: Color(hex: 0xF7C99B))
+                                      progressStart: Color(hex: 0xFF8A5B), progressEnd: Color(hex: 0xF7C99B), accent2: Color(hex: 0x3FA9B8))
 
     static let lyrics: [LyricLine] = [
         LyricLine(time: 60, text: "潮水退去的时候"),
@@ -67,19 +98,21 @@ enum Fixtures {
         vm.title = env["REVERIE_TITLE"] ?? "海边的第七个夏天"
         vm.artist = env["REVERIE_ARTIST"] ?? "林间 Lin Jian"
         vm.album = "Slow Tide"
-        vm.sourceName = "网易云音乐"
+        vm.albumYear = 2024
+        vm.trackNo = 3
+        vm.sourceName = L("网易云音乐", "NetEase Cloud Music")
         vm.sourceDot = Color(hex: 0xE83A3A)
         vm.elapsed = 94
         vm.duration = 246
         vm.playing = scene != .musicPaused
-        vm.liked = true
         // REVERIE_COVER=图片路径 时用真实封面出图（查封面取色和背景）。
         let art = env["REVERIE_COVER"].flatMap { NSImage(contentsOfFile: $0) } ?? cover
+        if let t = env["REVERIE_TINT"].flatMap(CoverTint.init(rawValue:)) { CoverTint.current = t }   // 出图时指定封面色浓淡
         vm.artwork = art
         vm.backdrop = art.flatMap(CoverBackdrop.make)
-        if let a = art, env["REVERIE_COVER"] != nil { vm.palette = AlbumPaletteExtractor.extract(a) ?? palette }
         vm.palette = palette
-        vm.lyrics = scene == .musicTranslation || scene == .musicTranslationLyrics ? translated : lyrics
+        if let a = art, env["REVERIE_COVER"] != nil { vm.palette = AlbumPaletteExtractor.extract(a) ?? palette }
+        vm.lyrics = scene == .musicTranslation || scene == .musicTranslationLyrics ? translated : (scene == .musicNoLyrics ? [] : lyrics)
         vm.currentLine = 2
         return vm
     }
@@ -88,24 +121,29 @@ enum Fixtures {
         QuotaCard(id: id, provider: provider, title: title,
                   value: .percent(used: used, windowMinutes: window, resetsAt: now.addingTimeInterval(minutes * 60)))
     }
-    static let claude5h = pct("claude.fiveHour", "Claude", "5 小时", used: 25, window: 300, resetIn: 102)
-    static let claudeWeek = pct("claude.weekly", "Claude", "每周", used: 40, window: 10080, resetIn: 3060)
-    static let claudeFable = pct("claude.row.fable", "Claude", "Fable 每周", used: 78, window: 10080, resetIn: 3060)
-    static let codexWeek = pct("codex.weekly", "Codex", "每周", used: 31, window: 10080, resetIn: 5230)
-    static let codex5h = pct("codex.fiveHour", "Codex", "5 小时", used: 52, window: 300, resetIn: 185)
-    static let codex5hMissing = QuotaCard(id: "codex.fiveHour", provider: "Codex", title: "5 小时", value: .missing)
-    static let codexReview = QuotaCard(id: "codex.codeReview", provider: "Codex", title: "代码审查", value: .percent(used: 35, windowMinutes: nil, resetsAt: nil))
-    static let codexCredits = QuotaCard(id: "codex.credits", provider: "Codex", title: "Credits", value: .balance(amount: 0, unit: "credits"))
+    static let claude5h = pct("claude.fiveHour", "Claude", L("5 小时", "5 hours"), used: 25, window: 300, resetIn: 102)
+    static let claudeWeek = pct("claude.weekly", "Claude", L("每周", "Weekly"), used: 40, window: 10080, resetIn: 3060)
+    static let claudeFable = pct("claude.row.fable", "Claude", L("Fable 每周", "Fable weekly"), used: 78, window: 10080, resetIn: 3060)
+    static let codexWeek = pct("codex.weekly", "Codex", L("每周", "Weekly"), used: 31, window: 10080, resetIn: 5230)
+    static let codex5h = pct("codex.fiveHour", "Codex", L("5 小时", "5 hours"), used: 52, window: 300, resetIn: 185)
+    static let codex5hMissing = QuotaCard(id: "codex.fiveHour", provider: "Codex", title: L("5 小时", "5 hours"), value: .missing)
+    static let codexReview = QuotaCard(id: "codex.codeReview", provider: "Codex", title: L("代码审查", "Code review"), value: .percent(used: 35, windowMinutes: nil, resetsAt: nil))
+    static let codex5hFast = pct("codex.fiveHour", "Codex", L("5 小时", "5 hours"), used: 52, window: 300, resetIn: 185)
+    static let ag5h = pct("antigravity.fiveHour", "Antigravity", L("5 小时", "5 hours"), used: 18, window: 300, resetIn: 130)
+    static let agWeek = pct("antigravity.weekly", "Antigravity", L("每周", "Weekly"), used: 46, window: 10080, resetIn: 4020)
+    static let codexCredits = QuotaCard(id: "codex.credits", provider: "Codex", title: "Credits", value: .balance(amount: 61386, unit: L("余额", "Balance")))
+    static let codexResets = QuotaCard(id: "codex.resets", provider: "Codex", title: L("重置", "Resets"), value: .balance(amount: 1, unit: L("可用次数", "Available")))
 
     /// 消费页设计稿用的示意数字（不是真实花费）。
-    static func cost() -> CostVM {
+    static func cost(month: Bool = false) -> CostVM {
         var vm = CostVM()
         vm.now = now
         vm.updatedMinutes = 2
-        vm.period = .week
-        // REVERIE_COST_SCALE=3.6 把示意金额整体放大，用来看各档颜色。
+        vm.period = month ? .month : .week
+        vm.weekChange = 0.12
+        // REVERIE_COST_SCALE=30 把示意金额整体放大，用来看大金额会不会挤。
         let k = ProcessInfo.processInfo.environment["REVERIE_COST_SCALE"].flatMap(Double.init) ?? 1
-        vm.dayLabels = ["周六", "周日", "周一", "周二", "周三", "周四", "今天"]
+        vm.dayLabels = CostVM.labels(for: Array(20260919...20260925), period: .week)
         vm.providers = [
             .init(name: "Claude", models: [
                 .init(id: "opus55", name: "Opus 5.5", usd: 186.4 * k, tokens: 41_200_000, colors: (Color(hex: 0xFF5A36), Color(hex: 0xFF9A6E))),
@@ -117,9 +155,25 @@ enum Fixtures {
                 .init(id: "astra", name: "GPT-6 Astra", usd: 61.2 * k, tokens: 24_300_000, colors: (Color(hex: 0x2F7BFF), Color(hex: 0x64D2FF))),
                 .init(id: "luna56", name: "GPT-5.6 Luna", usd: 17.8 * k, tokens: 9_100_000, colors: (Color(hex: 0x5E5CE6), Color(hex: 0xA5A3FF))),
                 .init(id: "luna6", name: "GPT-6 Luna", usd: 10.4 * k, tokens: 5_200_000, colors: (Color(hex: 0x1FCF94), Color(hex: 0x7CF2C8))),
-                .init(id: "other", name: "其他", usd: 6.9 * k, tokens: 3_800_000, colors: (Color(hex: 0x14B8C8), Color(hex: 0x7EE8F0))),
+                .init(id: "other", name: L("其他", "Other"), usd: 6.9 * k, tokens: 3_800_000, colors: (Color(hex: 0x14B8C8), Color(hex: 0x7EE8F0))),
             ], daily: [9 * k, 16 * k, 12 * k, 18 * k, 14 * k, 17 * k, 10.3 * k]),
+            .init(name: "Antigravity", models: [
+                .init(id: "neon", name: "Gemini 4 Neon", usd: 12.6 * k, tokens: 26_100_000, colors: (Color(hex: 0x7B5CFF), Color(hex: 0xB59CFF))),
+                .init(id: "flashlite", name: "Gemini 3.5 Flash Lite", usd: 0.4 * k, tokens: 900_000, colors: (Color(hex: 0xC15CF0), Color(hex: 0xE6A6FF))),
+            ], daily: [0.4 * k, 0.8 * k, 0.6 * k, 1.0 * k, 4.2 * k, 3.4 * k, 2.6 * k]),
         ]
+        if month {
+            // 本月 1–25 日（REVERIE_COST_DAYS=3 看月初）：金额按 7 天的比例放大，每天的起伏是固定的示意数。
+            let n = min(25, max(1, ProcessInfo.processInfo.environment["REVERIE_COST_DAYS"].flatMap(Int.init) ?? 25))
+            vm.dayLabels = CostVM.labels(for: Array(20260901...(20260900 + n)), period: .month)
+            let wave: [Double] = Array([0.35, 0.5, 0.42, 0.6, 0.3, 0.25, 0.55, 0.62, 0.48, 0.7, 0.66, 0.4, 0.32, 0.58, 0.74, 0.69, 0.52, 0.81, 0.77, 0.44, 0.38, 0.72, 0.86, 0.9, 0.45].prefix(n))
+            vm.providers = vm.providers.map { p in
+                let f = p.name == "Claude" ? 3.67 : 3.47
+                let top = p.name == "Claude" ? 92.0 : 23.0
+                return .init(name: p.name, models: p.models.map { .init(id: $0.id, name: $0.name, usd: $0.usd * f, tokens: Int(Double($0.tokens) * f), colors: $0.colors) },
+                             daily: wave.enumerated().map { i, w in i == wave.count - 1 ? p.daily.last ?? 0 : w * top * k })
+            }
+        }
         return vm
     }
 
@@ -127,26 +181,48 @@ enum Fixtures {
         var vm = QuotaVM()
         vm.now = now
         vm.updatedMinutes = 2
-        vm.plans = ["Claude": "Max 20x", "Codex": "Pro"]
+        vm.plans = ["Claude": "Ultra", "Codex": "Pro", "Antigravity": "Ultra"]
+        let design = [claudeWeek, claudeFable, codexWeek, ag5h, agWeek]
         switch scene {
+        case .quotaCN:
+            let deepseek = QuotaCard(id: "deepseek.balance", provider: QuotaStore.providerName(.deepseek),
+                                     title: L("账户余额", "Account balance"), value: .balance(amount: 128.5, unit: "CNY"))
+            vm.cards = [deepseek,
+                        pct("zai.weekly", QuotaStore.providerName(.zai), L("每周", "Weekly"), used: 28, window: 10080, resetIn: 3630),
+                        pct("kimi.weekly", QuotaStore.providerName(.kimi), L("每周", "Weekly"), used: 41, window: 10080, resetIn: 3200),
+                        pct("kimi.fiveHour", QuotaStore.providerName(.kimi), L("5 小时", "5 hours"), used: 54, window: 300, resetIn: 158),
+                        pct("alibaba.weekly", QuotaStore.providerName(.alibaba), L("每周", "Weekly"), used: 19, window: 10080, resetIn: 4100),
+                        pct("alibaba.fiveHour", QuotaStore.providerName(.alibaba), L("5 小时", "5 hours"), used: 32, window: 300, resetIn: 165)]
+            vm.plans = [QuotaStore.providerName(.zai): "GLM Coding", QuotaStore.providerName(.kimi): "Pro",
+                        QuotaStore.providerName(.alibaba): L("编程套餐", "Coding Plan")]
         case .quota1: vm.cards = [claudeWeek]
         case .quotaLive: vm.cards = [claude5h, claudeWeek, claudeFable, codexWeek]   // 2026-09-25 实际：Codex Pro 只有每周
         case .quotaBusy:    // 2026-09-27 实际：刚重置完一周，每周和 Fable 都偏快，两行都带小牌
-            vm.cards = [pct("claude.fiveHour", "Claude", "5 小时", used: 71, window: 300, resetIn: 91),
-                        pct("claude.weekly", "Claude", "每周", used: 13, window: 10080, resetIn: 9900),
-                        pct("claude.row.claude-weekly-scoped-fable", "Claude", "Fable 每周", used: 20, window: 10080, resetIn: 9900),
-                        pct("codex.weekly", "Codex", "每周", used: 5, window: 10080, resetIn: 9840)]
+            vm.cards = [pct("claude.fiveHour", "Claude", L("5 小时", "5 hours"), used: 71, window: 300, resetIn: 91),
+                        pct("claude.weekly", "Claude", L("每周", "Weekly"), used: 13, window: 10080, resetIn: 9900),
+                        pct("claude.row.claude-weekly-scoped-fable", "Claude", L("Fable 每周", "Fable weekly"), used: 20, window: 10080, resetIn: 9900),
+                        pct("codex.weekly", "Codex", L("每周", "Weekly"), used: 5, window: 10080, resetIn: 9840)]
         case .quota4: vm.cards = [claude5h, claudeWeek, codexWeek, codexCredits]
         case .quota6: vm.cards = [claude5h, claudeWeek, claudeFable, codexWeek, codex5h, codexReview]
         case .quota0: vm.cards = []
         case .quotaMissing:
             vm.cards = [claude5h, codex5hMissing]
-            vm.problems = ["Codex": "命令行未登录"]
+            vm.problems = ["Codex": L("命令行未登录", "Not signed in")]
         case .quotaStale:
             vm.cards = [claude5h, claudeWeek, claudeFable, codexWeek, codex5hMissing]
             vm.stale = ["Claude": 570]
-        case .quotaUnavailable: vm.status = .unavailable("Claude Code 命令行没有登录，在终端运行 claude auth login\nCodex 额度暂时没取到，稍后自动重试")
-        default: vm.cards = [claude5h, claudeWeek, claudeFable, codexWeek, codex5hMissing]
+        case .quotaUnavailable: vm.status = .unavailable(L("Claude Code 命令行没有登录，在终端运行 claude auth login\nCodex 额度暂时没取到，稍后自动重试", "Claude Code is not signed in. Run in Terminal: claude auth login\nCouldn't read Codex limits; retrying soon"))
+        case .quotaCodex2: vm.cards = [claudeWeek, claudeFable, codexWeek, codex5hFast, ag5h, agWeek]
+        case .quotaFull:    // 不设总数上限：三个来源 8 项，含 Codex 积分和重置
+            vm.cards = [claude5h, claudeWeek, claudeFable, codexWeek, codexCredits, codexResets, ag5h, agWeek]
+        case .quotaLow:     // 5 小时、Fable 每周都剩不到 10%：圆环中间每 10 秒和每周轮换
+            vm.cards = [claudeWeek, pct("claude.row.fable", "Claude", L("Fable 每周", "Fable weekly"), used: 93, window: 10080, resetIn: 3060), codexWeek,
+                        pct("antigravity.fiveHour", "Antigravity", L("5 小时", "5 hours"), used: 94, window: 300, resetIn: 130), agWeek]
+        case .quotaAlert:
+            vm.cards = [claudeWeek, claudeFable, codexWeek, ag5h, agWeek]
+            vm.stale = ["Claude": 15, "Antigravity": 15]
+            vm.problems = ["Codex": L("命令行未登录", "Not signed in")]
+        default: vm.cards = design.flatMap { $0.id == "codex.weekly" ? [$0, codexCredits] : [$0] }   // 主人现在的样子：Codex 每周 + 积分
         }
         return vm
     }
@@ -190,28 +266,176 @@ struct FixtureCoverArt: View {
 
 enum FixtureRenderer {
     /// 渲染一个场景到 PNG（2x），返回是否成功。
-    @MainActor static func render(_ scene: FixtureScene, to path: String, scale: CGFloat = 2) -> Bool {
-        let view: AnyView
-        switch scene {
-        case .musicPlaying, .musicPaused, .musicIdle, .musicOther:
-            view = AnyView(MusicPage(vm: Fixtures.music(scene), lyricsMode: false, actions: MusicActions(), onSelectPage: { _ in }))
-        case .musicLyrics:
-            view = AnyView(MusicPage(vm: Fixtures.music(scene), lyricsMode: true, actions: MusicActions(), onSelectPage: { _ in }))
-        case .musicTranslation:
-            view = AnyView(MusicPage(vm: Fixtures.music(scene), lyricsMode: false, actions: MusicActions(), onSelectPage: { _ in }, showTranslation: true))
-        case .musicTranslationLyrics:
-            view = AnyView(MusicPage(vm: Fixtures.music(scene), lyricsMode: true, actions: MusicActions(), onSelectPage: { _ in }, showTranslation: true))
-        case .costDesign:
-            view = AnyView(CostPage(vm: Fixtures.cost(), onSelectPage: { _ in }))
-        default:
-            view = AnyView(QuotaPage(vm: Fixtures.quota(scene), onSelectPage: { _ in }))
+    @MainActor static func render(_ scene: FixtureScene, to path: String, size: CGSize = Stage.canvas,
+                                  preset: BoardPreset = .auto, scale: CGFloat = 2) -> Bool {
+        if let pane = scene.settingsPane { return renderSettings(pane, to: path, scale: scale) }
+        let canvas = BoardCanvas(screen: size)
+        let layout = BoardLayout.official(preset, profile: canvas.profile)
+        let role: BoardPageRole
+        if scene.rawValue.hasPrefix("music-") { role = .music }
+        else if scene.rawValue.hasPrefix("cost-") { role = .cost }
+        else { role = .quota }
+        let index = layout.index(id: nil, fallback: role)
+        var page = layout.pages[index]
+        // REVERIE_GRID_CLASSIC=1：带鱼屏官方页按网格积木画，用来和原版画法并排对照。
+        if ProcessInfo.processInfo.environment["REVERIE_GRID_CLASSIC"] == "1" { page.trackMode = .grid }
+        let grid: MagneticGrid
+        if scene == .quotaCN {
+            grid = .standard(.ultrawide)
+            page = BoardPage(id: "quota", role: .quota, widgets: [QuotaProvider.deepseek, .zai, .kimi, .alibaba].enumerated().map { i, provider in
+                BoardWidget(id: provider.rawValue, kind: .quotaProvider, surface: .card,
+                            slot: GridSlot(col: i * 3, row: 0, colSpan: 3, rowSpan: 2),
+                            config: WidgetConfig(provider: provider))
+            })
+        } else {
+            grid = layout.grid
         }
-        // 右上角按钮组平时隐藏；REVERIE_CHROME=1 时画出来。
+        let view = page.rendersClassic(on: canvas) ? classicView(scene) : gridView(scene, page: page, layout: layout,
+                                                                                   grid: grid, canvas: canvas.size)
         let chrome = ProcessInfo.processInfo.environment["REVERIE_CHROME"] == "1"
-        let r = ImageRenderer(content: view.frame(width: 1280, height: 720).environment(\.colorScheme, .dark).environment(\.chromeVisible, chrome))
+        let fit = min(size.width / canvas.size.width, size.height / canvas.size.height)
+        let content = view.frame(width: canvas.size.width, height: canvas.size.height)
+            .environment(\.colorScheme, .dark).environment(\.chromeVisible, chrome)
+        let sized = size == canvas.size ? AnyView(content) : AnyView(content.scaleEffect(fit).frame(width: size.width, height: size.height).background(T.bg))
+        return write(sized, to: path, scale: scale)
+    }
+
+    @MainActor private static func renderSettings(_ pane: SettingsPane, to path: String, scale: CGFloat) -> Bool {
+        let env = ProcessInfo.processInfo.environment
+        let language = Lang.current
+        let settings = SettingsStore(backend: MemoryBackend())
+        settings.language = language
+        settings.backdrop = env["REVERIE_THEME"].flatMap(Backdrop.init(rawValue:)) ?? .light
+        // REVERIE_STUDIO_SCREEN=1280x720 把「当前副屏」换成别的比例，工作台按那个比例出图。
+        settings.boardTargetSize = env["REVERIE_STUDIO_SCREEN"].flatMap { raw -> CGSize? in
+            let parts = raw.split(separator: "x").compactMap { Double($0) }
+            return parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : nil
+        } ?? BoardCanvas.classicSize
+        let previewRole = env["REVERIE_STUDIO_PAGE"].flatMap(BoardPageRole.init(rawValue:)) ?? .cost
+        settings.selectBoardPage(role: previewRole)
+        settings.claudePlanLabel = "Ultra"
+        settings.codexPlanLabel = "Pro 20x"
+        settings.antigravityPlanLabel = "Ultra"
+        settings.allowedSources = [SourceCatalog.neteaseBundleID, SourceFilterLogic.appleMusicBundleID]
+        settings.lyricsTranslation = true
+        settings.remotePairingCode = "281604"
+        let items = [Fixtures.claude5h, Fixtures.claudeWeek, Fixtures.claudeFable,
+                     Fixtures.codexWeek, Fixtures.codex5h, Fixtures.codexCredits, Fixtures.agWeek, Fixtures.ag5h]
+        settings.quotaSeen = items.map(\.id)
+        settings.quotaSelected = [Fixtures.claudeWeek, Fixtures.claudeFable, Fixtures.codexWeek, Fixtures.codexCredits, Fixtures.agWeek].map(\.id)
+        settings.quotaTitles = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.title) })
+        if pane == .account {
+            settings.setExtraProviderEnabled(true, for: .deepseek)
+            settings.setExtraProviderEnabled(true, for: .kimi)
+        }
+
+        let app = AppModel()
+        app.settingsPane = pane
+        app.axTrusted = false
+        app.autostartOn = true
+        app.targetName = L("USB 横向副屏", "USB wide display")
+        app.displays = [.init(id: 2, uuid: "fixture-display", name: app.targetName!,
+                              frame: CGRect(origin: .zero, size: settings.boardTargetSize ?? BoardCanvas.classicSize), isPrimary: false)]
+        settings.targetDisplayUUID = "fixture-display"
+        app.remoteServer = RemoteServer(settings: settings)
+        var preview: BoardSettings?
+        var selection: String?
+        var addAt: GridSlot?
+        if pane == .studio {
+            var draft = settings.board
+            let profile = BoardCanvas(screen: settings.boardTargetSize!).profile
+            var layout = draft.layout(for: profile)
+            let index = layout.index(id: nil, fallback: previewRole)
+            var page = layout.pages[index]
+            // REVERIE_STUDIO_WIDGET=none 不选积木，下方显示积木盒；REVERIE_STUDIO_ADD_AT=列,行（从 1 数）再点亮一个空位。
+            // REVERIE_STUDIO_EDIT=1 改一项选中积木的设置，让本页改走网格画法。
+            let requested = env["REVERIE_STUDIO_WIDGET"]
+            let kind = requested == "none" ? nil : requested.flatMap(WidgetKind.init(rawValue:))
+                ?? (previewRole == .cost ? .costDetail : (previewRole == .quota ? .quotaProvider : .musicLyrics))
+            if let kind, let detail = page.widgets.firstIndex(where: { $0.kind == kind }) {
+                selection = page.widgets[detail].id
+                if env["REVERIE_STUDIO_EDIT"] == "1" {
+                    switch kind {
+                    case .costDetail: page.widgets[detail].config.style = .columns
+                    case .statusOverview: page.widgets[detail].config.customTitle = L("今日速览", "Status overview")
+                    default: page.widgets[detail].config.displayMode = .lyrics
+                    }
+                }
+            }
+            if env["REVERIE_STUDIO_EMPTY"] == "1" { page.widgets.removeAll { $0.kind != .clock && $0.kind != .statusOverview } }
+            layout.changePage(page)
+            draft.save(layout, for: profile)
+            preview = draft
+            if let raw = env["REVERIE_STUDIO_ADD_AT"] {
+                let parts = raw.split(separator: ",").compactMap { Int($0) }
+                if parts.count == 2 { addAt = GridSlot(col: parts[0] - 1, row: parts[1] - 1, colSpan: 1, rowSpan: 1) }
+            }
+        }
+
+        let width: CGFloat = env["REVERIE_SETTINGS_MINIMUM"] == "1" ? 980 : 1160
+        let height: CGFloat = width == 980 ? 680 : 760
+        let content = SettingsView(settings: settings, app: app, quota: QuotaStore(), cost: CostStore(),
+                                   snapshot: true, preview: preview, initialSelection: selection,
+                                   initialProvider: env["REVERIE_SETTINGS_PROVIDER"].flatMap(QuotaProvider.init(rawValue:)) ?? .deepseek,
+                                   addAtInSnapshot: addAt)
+            .frame(width: width, height: height)
+            .environment(\.displayScale, scale)
+        return write(content, to: path, scale: scale)
+    }
+
+    @MainActor private static func write<V: View>(_ view: V, to path: String, scale: CGFloat) -> Bool {
+        let r = ImageRenderer(content: view)
         r.scale = scale
         guard let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]) else { return false }
         return (try? png.write(to: URL(fileURLWithPath: path))) != nil
+    }
+
+    @MainActor private static func classicView(_ scene: FixtureScene) -> AnyView {
+        let view: AnyView
+        switch scene {
+        case .musicPlaying, .musicPaused, .musicIdle, .musicOther, .musicLyrics, .musicNoLyrics:
+            T.palette = T.palette.forMusic
+            view = AnyView(MusicPage(vm: Fixtures.music(scene), actions: MusicActions(), onSelectPage: { _ in }, coverStyle: Fixtures.coverStyle))
+        case .musicTranslation, .musicTranslationLyrics:
+            T.palette = T.palette.forMusic
+            view = AnyView(MusicPage(vm: Fixtures.music(scene), actions: MusicActions(), onSelectPage: { _ in }, showTranslation: true, coverStyle: Fixtures.coverStyle))
+        case .costDesign, .costMonth, .costZero:
+            var vm = Fixtures.cost(month: scene == .costMonth)
+            if scene == .costZero {    // Antigravity 这段时间没用
+                vm.providers = vm.providers.map { $0.name == "Antigravity" ? .init(name: $0.name, models: [], daily: $0.daily.map { _ in 0 }) : $0 }
+            }
+            view = AnyView(CostPage(vm: vm, style: Fixtures.costStyle, onSelectPage: { _ in }))
+        default:
+            view = AnyView(QuotaPage(vm: Fixtures.quota(scene), onSelectPage: { _ in }, todayCost: 51.6))
+        }
+        return view
+    }
+
+    @MainActor private static func gridView(_ scene: FixtureScene, page: BoardPage, layout: BoardLayout,
+                                           grid: MagneticGrid, canvas: CGSize) -> AnyView {
+        if page.hasMusic { T.palette = T.palette.forMusic }
+        let playing = Fixtures.music(scene)
+        var quota = Fixtures.quota(scene)
+        if page.role == .mixed { quota.cards += Fixtures.quota(.quotaCN).cards.filter { $0.id == "deepseek.balance" } }
+        let translation = scene == .musicTranslation || scene == .musicTranslationLyrics
+        let data = BoardRenderData(now: Fixtures.now, music: playing, translate: translation, quota: { config in
+            guard let config else { return quota }
+            var filtered = quota
+            let ids = config.quotaIDs(global: quota.cards.map(\.id))
+            filtered.cards = ids.compactMap { id in quota.cards.first { $0.id == id } }
+            return filtered
+        }, cost: { override in
+            var vm = Fixtures.cost(month: override.map { $0 == .month } ?? (scene == .costMonth))
+            if scene == .costZero {
+                vm.providers = vm.providers.map { $0.name == "Antigravity" ? .init(name: $0.name, models: [], daily: $0.daily.map { _ in 0 }) : $0 }
+            }
+            return vm
+        }, costStyle: Fixtures.costStyle, todayCost: 51.6)
+        let names = scene == .quotaCN ? ["Usage"] : layout.pages.enumerated().map { $0.element.title(at: $0.offset) }
+        return AnyView(ZStack {
+            GridBoardView(page: page, engine: MagneticGridEngine(grid: grid, canvas: canvas), data: data)
+            HoverNav(active: layout.index(id: page.id, fallback: page.role), onSelect: { _ in }, names: names, canvasWidth: canvas.width)
+        })
     }
 }

@@ -1,11 +1,42 @@
 import Foundation
 import AppKit
+import Darwin
 
-/// 直接问本机命令行要额度，不经过 CodexBar。两边的登录都由各自的命令行管，Reverie 不读令牌。
+enum AntigravityTierResult: Equatable {
+    case tier(String), none, unknown
+
+    func applying(to items: [QuotaItem]) -> QuotaFetchResult {
+        switch self {
+        case .tier(let raw): return .items(items, plan: QuotaParse.antigravityPlan(raw))
+        case .none: return .itemsWithoutPlan(items)
+        case .unknown: return .items(items, plan: nil)
+        }
+    }
+}
+
+/// 直接问本机命令行要额度，不经过 CodexBar。Claude 倍数单独读取，只提取档位后缀。
 /// - Claude：起一个 `claude -p`，只收发控制消息 initialize / get_usage（和 /usage 同一份数据），不提问、不耗额度。
 /// - Codex：起 `codex app-server`，走 JSON-RPC initialize / account/rateLimits/read。
 /// 都是同步调用，放在后台队列里跑。
 enum UsageProbe {
+    private struct TierEntry<Value> {
+        let value: Value
+        let expires: Date
+    }
+
+    private static let tierLock = NSLock()
+    nonisolated(unsafe) private static var claudeTierCache: TierEntry<String?>?
+    nonisolated(unsafe) private static var agyTier: TierEntry<AntigravityTierResult>?
+    nonisolated(unsafe) private static var tierGeneration = 0
+
+    static func invalidateTierCaches() {
+        tierLock.withLock {
+            claudeTierCache = nil
+            agyTier = nil
+            tierGeneration &+= 1
+        }
+    }
+
     static func claude(timeout: TimeInterval = 20) -> QuotaFetchResult {
         guard let exe = Executables.find("claude") else { return .problem(.cliMissing) }
         var env = Executables.environment(for: exe)
@@ -36,35 +67,41 @@ enum UsageProbe {
         guard r["subtype"] as? String == "success", let body = r["response"] as? [String: Any] else {
             return .problem(.failed("get_usage: \(r["error"] ?? "失败")"))
         }
-        return QuotaParse.claude(body)
+        return applyingClaudeTier(QuotaParse.claude(body), fetch: claudeTier)
     }
 
-    /// Claude 订阅倍数（20x / 5x）：命令行不给，只有钥匙串里 Claude Code 自己存的凭证项带 rateLimitTier。
-    /// 用系统的 /usr/bin/security 读那一项（Claude Code 也是用它写的，所以不弹授权），只取档位字段，其余当场丢掉，不写日志。
-    /// 6 小时内只读一次。
-    nonisolated(unsafe) private static var tierCache: (value: String?, at: Date)?
-    static func claudeTier() -> String? {
-        if let c = tierCache, Date().timeIntervalSince(c.at) < 6 * 3600 { return c.value }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-        p.arguments = ["find-generic-password", "-s", "Claude Code-credentials", "-w"]
-        p.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin"]
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        p.standardInput = FileHandle.nullDevice
-        var tier: String? = nil
-        if (try? p.run()) != nil {
-            let done = DispatchSemaphore(value: 0)
-            p.terminationHandler = { _ in done.signal() }
-            if done.wait(timeout: .now() + 4) == .timedOut { p.terminate() }
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-               let oauth = obj["claudeAiOauth"] as? [String: Any] {
-                tier = oauth["rateLimitTier"] as? String
-            }
+    static func applyingClaudeTier(_ usage: QuotaFetchResult, fetch: () -> String?) -> QuotaFetchResult {
+        guard case .items(let items, "Max") = usage, let tier = fetch() else { return usage }
+        return .items(items, plan: tier == "20x" ? "Ultra" : "Max " + tier)
+    }
+
+    static func parseClaudeTier(_ data: Data) -> String? {
+        autoreleasepool {
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let oauth = obj?["claudeAiOauth"] as? [String: Any]
+            return QuotaParse.tierSuffix(oauth?["rateLimitTier"] as? String)
         }
-        tierCache = (tier, Date())
+    }
+
+    static func claudeTier() -> String? {
+        let (cached, generation) = tierLock.withLock { (claudeTierCache, tierGeneration) }
+        if let cached, Date() < cached.expires { return cached.value }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        process.arguments = ["find-generic-password", "-s", "Claude Code-credentials", "-w"]
+        process.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        // 输出只用于提取倍数，进程输出和其他字段既不缓存也不记日志。
+        let tier: String? = autoreleasepool {
+            guard let output = try? BoundedProcess.read(process, timeout: 4, maxBytes: 1 << 20),
+                  output.status == 0 else { return nil }
+            return parseClaudeTier(output.data)
+        }
+        tierLock.withLock {
+            guard generation == tierGeneration else { return }
+            claudeTierCache = TierEntry(value: tier, expires: Date().addingTimeInterval(tier == nil ? 120 : 6 * 3600))
+        }
         return tier
     }
 
@@ -99,6 +136,206 @@ enum UsageProbe {
         }
         guard let result = m["result"] as? [String: Any] else { return .problem(.failed("rateLimits 返回为空")) }
         return QuotaParse.codex(result)
+    }
+}
+
+extension UsageProbe {
+    /// Antigravity：`agy usage --json` 一次性打印额度后退出，不提问、不耗额度。
+    static func antigravity(timeout: TimeInterval = 20) -> QuotaFetchResult {
+        guard let exe = Executables.find("agy") else { return .problem(.cliMissing) }
+        let p = Process()
+        p.executableURL = exe
+        p.arguments = ["usage", "--json"]
+        p.environment = Executables.environment(for: exe)
+        p.currentDirectoryURL = Executables.probeDirectory()
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+        // 和登录 shell 一样不用 readDataToEndOfFile：agy 可能拉起后台守护进程一直占着管道。
+        let got = NSLock()
+        var data = Data()
+        out.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; got.lock(); data.append(d); got.unlock() }
+        let done = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in done.signal() }
+        guard (try? p.run()) != nil else {
+            out.fileHandleForReading.readabilityHandler = nil
+            return .problem(.failed("agy 启动失败"))
+        }
+        if done.wait(timeout: .now() + timeout) == .timedOut {
+            p.terminate()
+            out.fileHandleForReading.readabilityHandler = nil
+            return .problem(.failed("agy usage 超时"))
+        }
+        Thread.sleep(forTimeInterval: 0.1)
+        out.fileHandleForReading.readabilityHandler = nil
+        got.lock(); let bytes = data; got.unlock()
+        // 输出可能夹着别的行，取最后一个能解析成 JSON 对象的行。
+        let lines = String(decoding: bytes, as: UTF8.self).split(separator: "\n").reversed()
+        for line in lines {
+            if let obj = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] {
+                let r = QuotaParse.antigravity(obj)
+                // 没登录时 agy 也会回一个非 SUCCESS 状态；退出码非零且没有额度项按未登录处理。
+                if case .problem = r, p.terminationStatus != 0 { return .problem(.notLoggedIn) }
+                return r
+            }
+        }
+        return .problem(p.terminationStatus != 0 ? .notLoggedIn : .failed("agy usage 没有输出 JSON"))
+    }
+
+    static func antigravityTier(timeout: TimeInterval = 8) -> AntigravityTierResult {
+        let (cached, generation) = tierLock.withLock { (agyTier, tierGeneration) }
+        if let cached, Date() < cached.expires { return cached.value }
+        guard let exe = Executables.find("agy") else { return .unknown }
+        let tier = probeAntigravityTier(exe, under: Executables.probeDirectory(), timeout: timeout)
+        tierLock.withLock {
+            // 手动刷新可能在探测过程中清空缓存；旧探测不能覆盖它。
+            guard generation == tierGeneration else { return }
+            agyTier = TierEntry(value: tier, expires: Date().addingTimeInterval(tier == .unknown ? 120 : 1800))
+        }
+        return tier
+    }
+
+    private static let statusLineLimit = 256 * 1024
+
+    static func parseAntigravityStatusLine(_ data: Data) -> (planTier: String?, authenticating: Bool, quotaLoadedIdle: Bool) {
+        guard data.count <= statusLineLimit,
+              let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return (nil, false, false)
+        }
+        let raw = (body["plan_tier"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let state = body["agent_state"] as? String
+        let quotaLoaded = body["quota"].map { !($0 is NSNull) } ?? false
+        return (raw == "" ? nil : raw, state == "authenticating", state == "idle" && quotaLoaded)
+    }
+
+    static func probeAntigravityTier(_ exe: URL, under parent: URL, timeout: TimeInterval) -> AntigravityTierResult {
+        let dir = parent.appendingPathComponent("agy-tier-\(UUID().uuidString)", isDirectory: true)
+        let fm = FileManager.default
+        guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])) != nil
+        else { return .unknown }
+        defer { try? fm.removeItem(at: dir) }
+        let output = dir.appendingPathComponent("sl.json")
+        var env = Executables.environment(for: exe)
+        env["TERM"] = "xterm-256color"
+        env["AGY_CLI_OSC94"] = "off"
+        env["REVERIE_AGY_SL_TMP"] = dir.appendingPathComponent("sl.tmp").path
+        env["REVERIE_AGY_SL_OUT"] = output.path
+        let command = #"/bin/cat > "$REVERIE_AGY_SL_TMP" && /bin/mv "$REVERIE_AGY_SL_TMP" "$REVERIE_AGY_SL_OUT""#
+        guard let settings = try? JSONSerialization.data(withJSONObject: ["statusLine": ["type": "command", "command": command]])
+        else { return .unknown }
+
+        var master: Int32 = -1, slave: Int32 = -1
+        var window = winsize(ws_row: 24, ws_col: 100, ws_xpixel: 0, ws_ypixel: 0)
+        guard Darwin.openpty(&master, &slave, nil, nil, &window) == 0 else { return .unknown }
+        var pid: pid_t?
+        defer {
+            if slave >= 0 { Darwin.close(slave) }
+            if pid != nil { writeTerminal([0x04, 0x04], to: master) }
+            Darwin.close(master)
+            if let pid { reapAntigravitySession(pid) }
+        }
+        guard fcntl(master, F_SETFD, FD_CLOEXEC) != -1, fcntl(master, F_SETFL, O_NONBLOCK) != -1,
+              fcntl(slave, F_SETFD, FD_CLOEXEC) != -1,
+              let child = spawnAntigravity(exe, settings: String(decoding: settings, as: UTF8.self),
+                                          cwd: dir, environment: env, tty: slave) else { return .unknown }
+        pid = child
+        Darwin.close(slave)
+        slave = -1
+
+        func status() -> (planTier: String?, authenticating: Bool, quotaLoadedIdle: Bool) {
+            autoreleasepool {
+                guard let file = try? FileHandle(forReadingFrom: output) else { return (nil, false, false) }
+                defer { try? file.close() }
+                return parseAntigravityStatusLine(file.readData(ofLength: statusLineLimit + 1))
+            }
+        }
+        let deadline = DispatchTime.now() + timeout
+        let cursorQuery = Data([0x1B, 0x5B, 0x36, 0x6E])
+        let cursorReply = Array("\u{1B}[1;1R".utf8)
+        var tail = Data(), buffer = [UInt8](repeating: 0, count: 4096)
+        var idleSince: DispatchTime?
+        while DispatchTime.now() < deadline {
+            // 每轮有限量地排空输出；只留跨读取边界的光标查询字节，不输出日志。
+            for _ in 0..<16 {
+                let length = buffer.withUnsafeMutableBytes { Darwin.read(master, $0.baseAddress, $0.count) }
+                guard length > 0 else { break }
+                tail.append(contentsOf: buffer.prefix(length))
+                if tail.range(of: cursorQuery) != nil { writeTerminal(cursorReply, to: master) }
+                tail = Data(tail.suffix(cursorQuery.count - 1))
+            }
+            let state = status()
+            if let plan = state.planTier { return .tier(plan) }
+            if state.authenticating { return .unknown }
+            if state.quotaLoadedIdle {
+                idleSince = idleSince ?? DispatchTime.now()
+            } else {
+                idleSince = nil
+            }
+            if antigravityExited(child) { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        let final = status()
+        if let plan = final.planTier { return .tier(plan) }
+        if timeout >= 3, final.quotaLoadedIdle, let idleSince, DispatchTime.now() >= idleSince + 2.5 { return .none }
+        return .unknown
+    }
+
+    private static func spawnAntigravity(_ exe: URL, settings: String, cwd: URL,
+                                         environment: [String: String], tty: Int32) -> pid_t? {
+        var actions: posix_spawn_file_actions_t?
+        var attributes: posix_spawnattr_t?
+        guard posix_spawn_file_actions_init(&actions) == 0 else { return nil }
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        guard posix_spawnattr_init(&attributes) == 0 else { return nil }
+        defer { posix_spawnattr_destroy(&attributes) }
+        let flags = Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT)
+        guard posix_spawnattr_setflags(&attributes, flags) == 0 else { return nil }
+        for fd in [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO] {
+            guard posix_spawn_file_actions_adddup2(&actions, tty, fd) == 0 else { return nil }
+        }
+        let changeDir: Int32
+        if #available(macOS 26, *) {
+            changeDir = posix_spawn_file_actions_addchdir(&actions, cwd.path)
+        } else {
+            changeDir = posix_spawn_file_actions_addchdir_np(&actions, cwd.path)
+        }
+        guard changeDir == 0 else { return nil }
+        var args = [exe.path, "--settings", settings].map { strdup($0) }
+        var env = environment.map { strdup("\($0.key)=\($0.value)") }
+        defer {
+            for pointer in args { free(pointer) }
+            for pointer in env { free(pointer) }
+        }
+        guard args.allSatisfy({ $0 != nil }), env.allSatisfy({ $0 != nil }) else { return nil }
+        args.append(nil)
+        env.append(nil)
+        var pid: pid_t = 0
+        return posix_spawn(&pid, exe.path, &actions, &attributes, &args, &env) == 0 ? pid : nil
+    }
+
+    private static func antigravityExited(_ pid: pid_t) -> Bool {
+        // 观察但不回收首进程；直到给整组发完信号，它的编号都不能被其他进程复用。
+        var status = siginfo_t()
+        return waitid(P_PID, id_t(pid), &status, WEXITED | WNOHANG | WNOWAIT) == 0 && status.si_pid == pid
+    }
+
+    private static func reapAntigravitySession(_ pid: pid_t) {
+        guard pid > 1, pid != getpgrp() else { return }
+        kill(-pid, SIGHUP)
+        kill(-pid, SIGTERM)
+        let grace = DispatchTime.now() + 0.8
+        while !antigravityExited(pid), DispatchTime.now() < grace {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        // 首进程可能已退出，但还有没响应信号的后代，仍然清理整组。
+        kill(-pid, SIGKILL)
+        var status: Int32 = 0
+        while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+    }
+
+    private static func writeTerminal(_ bytes: [UInt8], to fd: Int32) {
+        _ = bytes.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
     }
 }
 
@@ -256,19 +493,19 @@ final class LineJSONSession {
 enum LoginLauncher {
     @discardableResult
     static func open(_ provider: QuotaProvider) -> Bool {
-        let name = provider == .claude ? "claude" : "codex"
+        let name = provider.cli
         guard let exe = Executables.find(name) else { return false }
-        let title = provider == .claude ? "Claude Code" : "Codex"
-        let args = provider == .claude ? "auth login" : "login"
+        let title = provider.displayName
+        let args = provider.loginArgs
         let script = """
         #!/bin/zsh -l
         export PATH="\(exe.deletingLastPathComponent().path):$PATH"
         clear
-        echo "Reverie：登录 \(title) 命令行"
+        echo "\(L("Reverie：登录 \(title) 命令行", "Reverie: sign in to the \(title) command line"))"
         echo
         "\(exe.path)" \(args)
         echo
-        echo "完成后可以关掉这个窗口，Reverie 会在几分钟内自动刷新额度。"
+        echo "\(L("完成后可以关掉这个窗口，Reverie 会在几分钟内自动刷新额度。", "When done you can close this window; Reverie will refresh within a few minutes."))"
         """
         let url = Executables.probeDirectory().appendingPathComponent("login-\(name).command")
         do {

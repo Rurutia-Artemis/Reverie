@@ -143,3 +143,37 @@ struct PlaybackReducer {
         return formatter.date(from: string)?.timeIntervalSince1970
     }
 }
+
+
+/// 一个适配器子进程拥有一个分行缓冲，重启后不带入旧进程的半行。
+final class MediaStreamBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = Data()
+    private var skipping = false
+    private let maximum = 8 << 20
+
+    func consume(_ data: Data) -> [Data] {
+        lock.lock()
+        defer { lock.unlock() }
+        var lines: [Data] = []
+        var start = data.startIndex
+        while start < data.endIndex {
+            let newline = data[start...].firstIndex(of: 0x0A)
+            let end = newline ?? data.endIndex
+            if !skipping {
+                if end - start <= maximum - buffer.count {
+                    buffer.append(contentsOf: data[start..<end])
+                } else {
+                    buffer = Data()
+                    skipping = true
+                }
+            }
+            guard let newline else { break }
+            if !skipping, !buffer.isEmpty { lines.append(buffer) }
+            buffer = Data()
+            skipping = false
+            start = newline + 1
+        }
+        return lines
+    }
+}
