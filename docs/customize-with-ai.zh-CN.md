@@ -62,4 +62,4 @@ caffeinate -d -i bash scripts/deploy.sh app/Reverie.app
 
 ## 7. 想贡献回来
 
-欢迎提 PR。附上改动前后的截图和 `bash app/test.sh` 的结果就好。
+欢迎提 PR。附上改动前后的截图和 `bash app/test.sh` 的结果就好。贡献的内容按同一份[许可证](../LICENSE)发布：禁止商用，保留作者署名。

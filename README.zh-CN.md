@@ -90,4 +90,9 @@ swift scripts/check-window.swift                              # 副屏上现在�
 
 与 Anthropic、OpenAI、Google、网易及上面提到的各家服务均无关联；各名称是其所有者的商标。
 
-许可证：MIT。
+## 许可证
+
+[PolyForm Noncommercial 1.0.0](./LICENSE) © 2026 [Rurutia-Artemis](https://github.com/Rurutia-Artemis)
+
+- **禁止商用。** 非商业用途可以免费使用、修改和分享。
+- **必须保留作者署名。** 分享原版或改过的版本，都要带上 `LICENSE` 里 `Required Notice` 那一行（作者和项目链接）和许可证条款。

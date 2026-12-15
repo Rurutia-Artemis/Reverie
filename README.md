@@ -88,4 +88,9 @@ swift scripts/check-window.swift                              # what is on the t
 
 Not affiliated with Anthropic, OpenAI, Google, NetEase or any provider listed above; names are trademarks of their owners.
 
-License: MIT.
+## License
+
+[PolyForm Noncommercial 1.0.0](./LICENSE) © 2026 [Rurutia-Artemis](https://github.com/Rurutia-Artemis)
+
+- **No commercial use.** Free to use, change and share for noncommercial purposes.
+- **Keep the author credit.** Any copy or modified version you share must include the `Required Notice` line from `LICENSE` (author and project link) and the license terms.

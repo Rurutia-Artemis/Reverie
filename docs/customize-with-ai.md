@@ -62,4 +62,4 @@ They're all in `AGENTS.md`, but a reminder helps:
 
 ## 7. Contributing back
 
-PRs are welcome. Include before/after screenshots and the output of `bash app/test.sh`.
+PRs are welcome. Include before/after screenshots and the output of `bash app/test.sh`. Contributions are published under the same [license](../LICENSE): noncommercial, author credit kept.

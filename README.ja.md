@@ -90,4 +90,9 @@ swift scripts/check-window.swift                              # いまサブデ�
 
 Anthropic、OpenAI、Google、NetEase および上記の各サービスとは関係ありません。各名称はそれぞれの所有者の商標です。
 
-ライセンス：MIT。
+## ライセンス
+
+[PolyForm Noncommercial 1.0.0](./LICENSE) © 2026 [Rurutia-Artemis](https://github.com/Rurutia-Artemis)
+
+- **商用利用は禁止です。** 非商用であれば、無料で使用・改変・共有できます。
+- **作者表示を必ず残してください。** 元のままでも改変版でも、共有するときは `LICENSE` の `Required Notice` の行（作者とプロジェクトのリンク）とライセンス条文を含めてください。

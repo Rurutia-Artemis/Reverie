@@ -62,4 +62,4 @@ caffeinate -d -i bash scripts/deploy.sh app/Reverie.app
 
 ## 7. 貢献する
 
-PR 歓迎です。変更前後のスクリーンショットと `bash app/test.sh` の結果を添えてください。
+PR 歓迎です。変更前後のスクリーンショットと `bash app/test.sh` の結果を添えてください。貢献いただいた内容も同じ[ライセンス](../LICENSE)（商用禁止・作者表示必須）で公開されます。
