@@ -2,6 +2,9 @@ import Foundation
 import Darwin
 
 func runCostTests() {
+    let savedTZ = CostParse.timeZone
+    CostParse.timeZone = CostParse.tokyo
+    defer { CostParse.timeZone = savedTZ }
     testPricingNormalizeAndNames()
     testPricingUSD()
     testModelsDevCatalog()
@@ -13,6 +16,7 @@ func runCostTests() {
     testSummary()
     testSplitLines()
     testTotals()
+    testTimeZoneAwarenessAndCacheCompatibility()
     try! testColdClaudeScan()
     try! testRewrittenSession()
     try! testOversizedLogLine()

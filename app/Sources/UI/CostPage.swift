@@ -78,7 +78,7 @@ struct CostVM {
             let day = d % 100
             switch period {
             case .week:
-                var c = Calendar(identifier: .gregorian); c.timeZone = CostParse.tokyo
+                var c = Calendar(identifier: .gregorian); c.timeZone = CostParse.timeZone
                 let date = c.date(from: DateComponents(year: d / 10000, month: d / 100 % 100, day: day)) ?? Date()
                 return TimeText.weekdayShort(date)     // 七个标签挤，只写「六 日 一」/「Sat Sun Mon」
             case .month:

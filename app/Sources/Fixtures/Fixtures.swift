@@ -181,7 +181,7 @@ enum Fixtures {
         var vm = QuotaVM()
         vm.now = now
         vm.updatedMinutes = 2
-        vm.plans = ["Claude": "Ultra", "Codex": "Pro", "Antigravity": "Ultra"]
+        vm.plans = ["Claude": "Max 20x", "Codex": "Pro", "Antigravity": "Ultra"]
         let design = [claudeWeek, claudeFable, codexWeek, ag5h, agWeek]
         switch scene {
         case .quotaCN:
@@ -222,7 +222,7 @@ enum Fixtures {
             vm.cards = [claudeWeek, claudeFable, codexWeek, ag5h, agWeek]
             vm.stale = ["Claude": 15, "Antigravity": 15]
             vm.problems = ["Codex": L("命令行未登录", "Not signed in")]
-        default: vm.cards = design.flatMap { $0.id == "codex.weekly" ? [$0, codexCredits] : [$0] }   // 主人现在的样子：Codex 每周 + 积分
+        default: vm.cards = design.flatMap { $0.id == "codex.weekly" ? [$0, codexCredits] : [$0] }   // 默认示例：Codex 每周 + 积分
         }
         return vm
     }
@@ -268,6 +268,10 @@ enum FixtureRenderer {
     /// 渲染一个场景到 PNG（2x），返回是否成功。
     @MainActor static func render(_ scene: FixtureScene, to path: String, size: CGSize = Stage.canvas,
                                   preset: BoardPreset = .auto, scale: CGFloat = 2) -> Bool {
+        let prevCostTZ = CostParse.timeZone, prevTextTZ = TimeText.timeZone
+        CostParse.timeZone = CostParse.tokyo
+        TimeText.timeZone = TimeText.tokyo
+        defer { CostParse.timeZone = prevCostTZ; TimeText.timeZone = prevTextTZ }
         if let pane = scene.settingsPane { return renderSettings(pane, to: path, scale: scale) }
         let canvas = BoardCanvas(screen: size)
         let layout = BoardLayout.official(preset, profile: canvas.profile)
@@ -313,10 +317,10 @@ enum FixtureRenderer {
         } ?? BoardCanvas.classicSize
         let previewRole = env["REVERIE_STUDIO_PAGE"].flatMap(BoardPageRole.init(rawValue:)) ?? .cost
         settings.selectBoardPage(role: previewRole)
-        settings.claudePlanLabel = "Ultra"
+        settings.claudePlanLabel = "Max 20x"
         settings.codexPlanLabel = "Pro 20x"
         settings.antigravityPlanLabel = "Ultra"
-        settings.allowedSources = [SourceCatalog.neteaseBundleID, SourceFilterLogic.appleMusicBundleID]
+        settings.allowedSources = SourceFilterLogic.defaultAllowedSources(netease: SourceCatalog.neteaseBundleID)
         settings.lyricsTranslation = true
         settings.remotePairingCode = "281604"
         let items = [Fixtures.claude5h, Fixtures.claudeWeek, Fixtures.claudeFable,
@@ -407,7 +411,7 @@ enum FixtureRenderer {
             }
             view = AnyView(CostPage(vm: vm, style: Fixtures.costStyle, onSelectPage: { _ in }))
         default:
-            view = AnyView(QuotaPage(vm: Fixtures.quota(scene), onSelectPage: { _ in }, todayCost: 51.6))
+            view = AnyView(QuotaPage(vm: Fixtures.quota(scene), onSelectPage: { _ in }, todayCost: 54.2))
         }
         return view
     }
@@ -431,7 +435,7 @@ enum FixtureRenderer {
                 vm.providers = vm.providers.map { $0.name == "Antigravity" ? .init(name: $0.name, models: [], daily: $0.daily.map { _ in 0 }) : $0 }
             }
             return vm
-        }, costStyle: Fixtures.costStyle, todayCost: 51.6)
+        }, costStyle: Fixtures.costStyle, todayCost: 54.2)
         let names = scene == .quotaCN ? ["Usage"] : layout.pages.enumerated().map { $0.element.title(at: $0.offset) }
         return AnyView(ZStack {
             GridBoardView(page: page, engine: MagneticGridEngine(grid: grid, canvas: canvas), data: data)

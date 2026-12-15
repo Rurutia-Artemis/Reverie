@@ -84,20 +84,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshTarget()
 
         selfCheck = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.runSelfCheck() }
-        hotKeys = [
-            HotKey(key: HotKey.previousPageKey, modifier: HotKey.modifier, id: 2) { [weak self] in self?.turnPage(-1) },
-            HotKey(key: HotKey.nextPageKey, modifier: HotKey.modifier, id: 3) { [weak self] in self?.turnPage(1) },
-        ].compactMap { $0 }
+        refreshHotKeys()
 
         // 「跟随系统」背景：系统切深色 / 浅色时跟着换。
         settings.systemIsDark = Self.systemIsDark()
         appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             DispatchQueue.main.async { self?.settings.systemIsDark = Self.systemIsDark() }
         }
-        // 律动条只在真的显示时才听：音乐页、在放歌、右边是律动条（或这首没歌词）。
-        Publishers.Merge3(
+        // 律动条只在用户显式选了真实频谱、在音乐页且正在放歌时才听（歌词为空时不触发系统录音）。
+        Publishers.Merge(
             music.$state.map { _ in () },
-            music.$lyrics.map { _ in () },
             settings.objectWillChange.map { _ in () }
         )
         .receive(on: RunLoop.main)
@@ -105,6 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         .removeDuplicates()
         .sink { [weak self] bundle in self?.spectrum.listen(to: bundle) }
         .store(in: &bag)
+        settings.$cursorFenceEnabled.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refreshFence(); self?.updateStatusIcon() }
+        }.store(in: &bag)
+        settings.$hotKeysEnabled.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refreshHotKeys() }
+        }.store(in: &bag)
         settings.$allowedSources.dropFirst().sink { [weak self] in self?.music.setAllowed($0) }.store(in: &bag)
         quota.$snapshot.receive(on: RunLoop.main).sink { [weak self] _ in self?.updateStatusIcon() }.store(in: &bag)
         settings.$quotaRefreshMinutes.dropFirst().sink { [weak self] m in self?.quota.setInterval(minutes: m) }.store(in: &bag)
@@ -131,7 +133,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 换语言：额度项名字是取数时写进去的，马上重取一次换成新语言。
         settings.$language.dropFirst().sink { [weak self] lang in self?.quota.languageChanged(lang) }.store(in: &bag)
         // 关掉「接管副屏」= 只观察不挪：副屏上有别的窗口时不挪它，Reverie 照样盖在上面。
-        settings.$evictorEnabled.dropFirst().sink { [weak self] on in self?.evictor?.movesWindows = on }.store(in: &bag)
+        settings.$evictorEnabled.dropFirst().sink { [weak self] on in
+            self?.evictor?.movesWindows = on
+            DispatchQueue.main.async { self?.updateStatusIcon() }
+        }.store(in: &bag)
         settings.$targetDisplayUUID.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.refreshTarget() } }.store(in: &bag)
         remote = RemoteStateBridge(settings: settings, music: music, quota: quota, cost: cost)
         app.remoteServer = remote?.server
@@ -224,9 +229,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshFence()
     }
 
-    /// 鼠标锁一直开着：光标进不了副屏（翻页、换主题都走菜单栏）。目标屏不在时不锁；没有「辅助功能」授权锁不上，菜单里会提示。
+    /// 鼠标锁按设置开关控制；目标屏不在或开关关闭时不锁；无辅助功能授权时在菜单提示。
     private func refreshFence() {
-        fence.update(displayID: target?.id)
+        fence.update(displayID: settings.cursorFenceEnabled ? target?.id : nil)
+    }
+
+    private func refreshHotKeys() {
+        hotKeys = settings.hotKeysEnabled ? [
+            HotKey(key: HotKey.previousPageKey, modifier: HotKey.modifier, id: 2) { [weak self] in self?.turnPage(-1) },
+            HotKey(key: HotKey.nextPageKey, modifier: HotKey.modifier, id: 3) { [weak self] in self?.turnPage(1) },
+        ].compactMap { $0 } : []
     }
 
     private func scheduleReposition() {
@@ -281,10 +293,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func spectrumSource() -> String? {
         guard target != nil, case .track(let track) = music.state, track.playing else { return nil }
         let page = settings.activeBoardPage
-        let follow = settings.musicRight == .visualizer || music.lyrics.isEmpty
+        let globalVisualizer = SpectrumPolicy.shouldCapture(explicitVisualizer: settings.musicRight == .visualizer)
         let needsSpectrum = page.widgets.contains { widget in
             guard widget.kind == .musicLyrics else { return false }
-            return widget.config.displayMode == .spectrum || (widget.config.displayMode == .followGlobal && follow)
+            return widget.config.displayMode == .spectrum || (widget.config.displayMode == .followGlobal && globalVisualizer)
         }
         return needsSpectrum ? track.sourceBundleID : nil
     }
@@ -353,10 +365,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateStatusIcon() {
-        let alert = app.status != nil || memoryNote != nil || !app.axTrusted || quota.needsLogin(.claude) || quota.needsLogin(.codex)
+        let needsAX = !app.axTrusted && (settings.evictorEnabled || settings.cursorFenceEnabled)
+        let alert = app.status != nil || memoryNote != nil || needsAX
+            || quota.needsLogin(.claude) || quota.needsLogin(.codex) || quota.needsLogin(.antigravity)
         let img = alert ? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Reverie") : Self.menuBarGlyph
         img?.isTemplate = true
         statusItem?.button?.image = img
+    }
+
+    private func menuIcon(_ symbol: String) -> NSImage? {
+        let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .regular)
+        let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
+        img?.isTemplate = true
+        return img
+    }
+
+    private func styledMenuTitle(_ title: String, bold: Bool = false) -> NSAttributedString {
+        let weight = (bold ? 600.0 : 500.0) + settings.fontWeightAdjust * 30
+        let font = VariableFont.nsFont(size: 13.5, weight: weight, bevel: settings.fontBevel)
+            ?? NSFont.menuFont(ofSize: 13.5)
+        return NSAttributedString(string: title, attributes: [.font: font])
+    }
+
+    private func makeMenuItem(_ title: String, symbol: String, action: Selector? = nil, keyEquivalent: String = "",
+                              enabled: Bool = true) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: keyEquivalent)
+        item.attributedTitle = styledMenuTitle(title)
+        item.image = menuIcon(symbol)
+        item.isEnabled = enabled
+        if action != nil { item.target = self }
+        return item
+    }
+
+    private func pageSymbol(for role: BoardPageRole) -> String {
+        switch role {
+        case .music: return "music.note"
+        case .quota: return "gauge.with.dots.needle.67percent"
+        case .cost: return "chart.bar"
+        case .mixed: return "rectangle.3.group"
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -364,44 +411,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let s = machine.mode.missingTargetStatus(remoteEnabled: settings.remoteEnabled,
                                                     remoteListening: remote?.server.port != nil,
                                                     remoteStatus: remote?.server.status ?? L("正在启动…", "starting…")) ?? app.status {
-            let i = NSMenuItem(title: s, action: nil, keyEquivalent: ""); i.isEnabled = false; menu.addItem(i)
+            menu.addItem(makeMenuItem(s, symbol: "exclamationmark.triangle", enabled: false))
         }
         if let m = memoryNote {
-            let i = NSMenuItem(title: m, action: nil, keyEquivalent: ""); i.isEnabled = false; menu.addItem(i)
+            menu.addItem(makeMenuItem(m, symbol: "exclamationmark.triangle", enabled: false))
         }
-        if !AXIsProcessTrusted() {
-            menu.addItem(withTitle: L("打开「辅助功能」授权…", "Open Accessibility Settings…"), action: #selector(openAccessibility), keyEquivalent: "").target = self
+        if !AXIsProcessTrusted() && (settings.evictorEnabled || settings.cursorFenceEnabled) {
+            menu.addItem(makeMenuItem(L("打开「辅助功能」授权…", "Open Accessibility Settings…"),
+                                      symbol: "hand.raised", action: #selector(openAccessibility)))
+        }
+        if settings.cursorFenceEnabled && target != nil && !fence.isActive {
+            menu.addItem(makeMenuItem(L("鼠标锁没生效：需要「辅助功能」授权", "Cursor lock inactive: needs Accessibility permission"),
+                                      symbol: "lock.slash", enabled: false))
         }
         if quota.needsLogin(.claude) {
-            menu.addItem(withTitle: L("Claude Code 需要重新登录…", "Claude Code: sign in again…"), action: #selector(loginClaude), keyEquivalent: "").target = self
-        }
-        if quota.needsLogin(.antigravity) {
-            menu.addItem(withTitle: L("Antigravity 需要重新登录…", "Antigravity: sign in again…"), action: #selector(loginAntigravity), keyEquivalent: "").target = self
-        }
-        if target != nil && !fence.isActive {
-            let i = NSMenuItem(title: L("鼠标锁没生效：需要「辅助功能」授权", "Cursor lock inactive: needs Accessibility permission"), action: nil, keyEquivalent: ""); i.isEnabled = false; menu.addItem(i)
+            menu.addItem(makeMenuItem(L("Claude Code 需要重新登录…", "Claude Code: sign in again…"),
+                                      symbol: "person.crop.circle.badge.exclamationmark", action: #selector(loginClaude)))
         }
         if quota.needsLogin(.codex) {
-            menu.addItem(withTitle: L("Codex 需要重新登录…", "Codex: sign in again…"), action: #selector(loginCodex), keyEquivalent: "").target = self
+            menu.addItem(makeMenuItem(L("Codex 需要重新登录…", "Codex: sign in again…"),
+                                      symbol: "person.crop.circle.badge.exclamationmark", action: #selector(loginCodex)))
         }
-        if menu.items.count > 0 { menu.addItem(.separator()) }
+        if quota.needsLogin(.antigravity) {
+            menu.addItem(makeMenuItem(L("Antigravity 需要重新登录…", "Antigravity: sign in again…"),
+                                      symbol: "person.crop.circle.badge.exclamationmark", action: #selector(loginAntigravity)))
+        }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+
+        // 第一组：副屏页面切换
         let layout = settings.activeBoard
         let current = settings.boardIndex(in: layout)
         for (index, page) in layout.pages.enumerated() {
-            let item = menu.addItem(withTitle: page.title(at: index), action: #selector(pickBoardPage(_:)), keyEquivalent: "")
-            item.target = self
+            let item = makeMenuItem(page.title(at: index), symbol: pageSymbol(for: page.role), action: #selector(pickBoardPage(_:)))
             item.representedObject = page.id
             item.state = index == current ? .on : .off
+            menu.addItem(item)
         }
+
+        // 第二组：主题与副屏控制
         menu.addItem(.separator())
-        menu.addItem(choiceMenu(L("主题", "Theme"), Backdrop.allCases.map { ($0.title, $0.rawValue) }, current: settings.backdrop.rawValue,
-                                action: #selector(pickTheme(_:))))
+        menu.addItem(choiceMenu(L("主题", "Theme"), symbol: "paintpalette",
+                                Backdrop.allCases.map { ($0.title, $0.rawValue, themeSymbol(for: $0)) },
+                                current: settings.backdrop.rawValue, action: #selector(pickTheme(_:))))
+        menu.addItem(makeMenuItem(L("编辑副屏版式…", "Edit Layout…"), symbol: "square.grid.2x2", action: #selector(openBoardStudio)))
+        menu.addItem(makeMenuItem(L("重新固定到副屏", "Re-pin to second screen"), symbol: "display", action: #selector(repin)))
+
+        // 第三组：应用设置与退出（统一图标列并置于底部，避免「设置」孤立夹在中间）
         menu.addItem(.separator())
-        menu.addItem(withTitle: L("编辑副屏版式…", "Edit Layout…"), action: #selector(openBoardStudio), keyEquivalent: "").target = self
-        menu.addItem(withTitle: L("设置…", "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
-        menu.addItem(withTitle: L("重新固定到副屏", "Re-pin to second screen"), action: #selector(repin), keyEquivalent: "").target = self
-        menu.addItem(.separator())
-        menu.addItem(withTitle: L("退出 Reverie", "Quit Reverie"), action: #selector(quit), keyEquivalent: "q").target = self
+        menu.addItem(makeMenuItem(L("设置…", "Settings…"), symbol: "gearshape", action: #selector(openSettings), keyEquivalent: ","))
+        menu.addItem(makeMenuItem(L("退出 Reverie", "Quit Reverie"), symbol: "power", action: #selector(quit), keyEquivalent: "q"))
     }
 
     private func turnPage(_ step: Int, animated: Bool = false) {
@@ -418,12 +476,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func themeSymbol(for backdrop: Backdrop) -> String {
+        switch backdrop {
+        case .night: return "moon.stars"
+        case .light: return "sun.max"
+        case .butter: return "sun.haze"
+        case .pink: return "sparkles"
+        case .system: return "circle.lefthalf.filled"
+        }
+    }
+
     /// 菜单里的单选子菜单（主题）。
-    private func choiceMenu(_ title: String, _ options: [(String, String)], current: String, action: Selector) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+    private func choiceMenu(_ title: String, symbol: String, _ options: [(String, String, String)], current: String, action: Selector) -> NSMenuItem {
+        let item = makeMenuItem(title, symbol: symbol)
         let sub = NSMenu()
-        for (name, value) in options {
+        for (name, value, itemSymbol) in options {
             let i = sub.addItem(withTitle: name, action: action, keyEquivalent: "")
+            i.attributedTitle = styledMenuTitle(name)
+            i.image = menuIcon(itemSymbol)
             i.target = self; i.representedObject = value; i.state = value == current ? .on : .off
         }
         item.submenu = sub

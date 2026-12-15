@@ -443,7 +443,7 @@ struct LegendRow: View {
     }
 }
 
-/// 圆环正中间的大数字：只写数字不带百分号，横向略加宽（主人 2026-12-07 看过描边加粗后嫌太粗，定为不描边、加宽 8%）。
+/// 圆环正中间的大数字：只写数字不带百分号，横向略加宽（不描边、横向加宽 8%）。
 struct RingNumber: View {
     let value: Double
     let c1: Color, c2: Color

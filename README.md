@@ -10,13 +10,13 @@ A macOS menu-bar app that turns a small secondary display into a now-playing pan
 <p align="center"><img src="docs/screenshots/quota.png" width="100%" alt="Usage page: Claude, Codex and Antigravity rate-limit rings with plan badges"></p>
 <p align="center"><img src="docs/screenshots/cost.png" width="100%" alt="Spend page: total ring and per-model spend with daily bars for Claude, Codex and Antigravity"></p>
 
-**Three pages**, switched with ⌥↑ / ⌥↓ or from the menu-bar icon (the pointer is kept off the panel screen):
+**Three pages**, switched from the menu-bar icon (optional global `⌥↑ / ⌥↓` shortcuts and pointer lock can be toggled in Settings):
 
-- **Music** — cover art, title, synced lyrics (with translation), progress and prev / play / next. Works with NetEase Cloud Music, Apple Music, Spotify and QQ Music; you choose which apps count. The background is the cover art blurred, so every song recolors the page. Optional live spectrum of the playing app.
-- **Usage** — rate limits for Claude Code, Codex and Antigravity (5-hour, weekly, per model such as Fable, Codex credits), plan badge, cycle progress and a "running fast" warning. Read from the `claude`, `codex` and `agy` command-line tools on this Mac. 21 more usage / balance APIs (DeepSeek, Kimi, Z.ai GLM, MiniMax, OpenRouter …) can be switched on with your own key.
-- **Spend** — what your local Claude Code, Codex and Antigravity usage *would* cost at API prices, per model, last 7 days or this month. Three styles: ring, ranking, trend. (Subscribers pay a flat fee; this is a reference number, not a bill.)
+- **Music** — cover art, title, synced lyrics (with translation), progress and prev / play / next. Fresh installs enable NetEase Cloud Music, Apple Music, Spotify and QQ Music by default; choose which apps count in Settings. The background is the cover art blurred, so every song recolors the page. Optional real-time audio spectrum (currently supports NetEase Cloud Music and Apple Music; other players or tracks without lyrics fall back cleanly to an animated waveform).
+- **Usage** — rate limits for Claude Code, Codex and Antigravity (5-hour, weekly, per model such as Fable, Codex credits), plan badge, cycle progress and a "running fast" warning. Read from the `claude`, `codex` and `agy` command-line tools on this Mac (proxy environment variables are forwarded). 21 more usage / balance APIs (DeepSeek, Kimi, Z.ai GLM, MiniMax, OpenRouter …) can be switched on with your own key.
+- **Spend** — what your local Claude Code, Codex and Antigravity usage *would* cost at API prices, per model, grouped by your system timezone for the last 7 days or this month. Three styles: ring, ranking, trend. (Subscribers pay a flat fee; this is a reference number, not a bill.)
 
-Themes: dark, light, butter, pink, or follow the system. Interface in Chinese or English.
+Themes: dark, light, butter, pink, or follow the system. Defaults to Chinese UI with one-click switching to English in Settings; rendered with bundled Alimama FangYuanTi VF.
 
 ## Any screen size, your own layout
 
@@ -48,15 +48,31 @@ To update later, rebuild and run `bash scripts/deploy.sh app/Reverie.app`: it sw
 
 Why the certificate: macOS ties Accessibility grants to the signing identity. A stable self-signed identity keeps those grants across rebuilds; without it `build.sh` falls back to ad-hoc signing and you re-grant after every build.
 
-First launch picks the smallest non-primary display and remembers it. Change it in Settings → Display & System.
+First launch picks the smallest **external** non-primary display (skipping a laptop's built-in screen) and remembers it. Change it in Settings → Display & System. Pointer lock and global `⌥↑ / ⌥↓` page shortcuts are off by default on fresh installs and can be toggled in Settings.
+
+**Display hardware note**: the secondary screen must be recognized by macOS as a standard extended display (HDMI or USB-C video displays, ultrawide bar displays, Sidecar iPads, etc.). Budget USB-only screens that rely on proprietary vendor drivers may not work out of the box.
+
+### Uninstall
+
+```bash
+launchctl bootout "gui/$(id -u)/com.local.reverie" 2>/dev/null || true
+rm -rf /Applications/Reverie.app ~/Library/LaunchAgents/com.local.reverie.plist
+# Optional: remove local caches, logs and preferences
+rm -rf ~/Library/Application\ Support/Reverie ~/Library/Logs/Reverie
+defaults delete com.local.reverie 2>/dev/null || true
+```
 
 > [!TIP]
 > Want to change something — a widget, a color, a new data source? Point an AI coding agent at this repo. See **[Customize Reverie with an AI agent](docs/customize-with-ai.md)**.
 
+## Android LAN Companion (Experimental)
+
+The repository retains an experimental native Android companion client (`android/`, Kotlin + Jetpack Compose) and its macOS LAN WebSocket server (`app/Sources/Remote/`), documented in [docs/android/README.md](docs/android/README.md) and [docs/android/protocol.md](docs/android/protocol.md). It has not been verified on physical Android hardware and is disabled in the macOS settings UI by default, left in place for anyone interested in continuing it.
+
 ## Permissions it asks for
 
-- **Accessibility** — to move stray windows off the secondary display and keep the pointer off it.
-- **System audio recording** — only if you turn on the live spectrum; it listens to the playing app only, nothing is recorded or saved.
+- **Accessibility** — to move stray windows off the secondary display and (if enabled) keep the pointer off it.
+- **System audio recording** — only when you explicitly switch to Real Spectrum mode; listens to the playing music app only (NetEase Cloud Music or Apple Music), nothing is recorded or saved. Never triggered in Lyrics mode.
 - **Login item** — if you enable autostart.
 
 ## Privacy
@@ -88,9 +104,9 @@ swift scripts/check-window.swift                              # what is on the t
 
 Not affiliated with Anthropic, OpenAI, Google, NetEase or any provider listed above; names are trademarks of their owners.
 
-## License
+## License (Source-Available · Noncommercial)
 
-[PolyForm Noncommercial 1.0.0](./LICENSE) © 2026 [Rurutia-Artemis](https://github.com/Rurutia-Artemis)
+[PolyForm Noncommercial 1.0.0](./LICENSE) © 2026 [Rurutia-Artemis](https://github.com/Rurutia-Artemis) (source-available, not an OSI open-source license)
 
 - **No commercial use.** Free to use, change and share for noncommercial purposes.
 - **Keep the author credit.** Any copy or modified version you share must include the `Required Notice` line from `LICENSE` (author and project link) and the license terms.

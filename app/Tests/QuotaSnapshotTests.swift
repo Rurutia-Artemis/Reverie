@@ -8,6 +8,7 @@ func runQuotaSnapshotTests() {
     testCodexMissingBuckets()
     testClaudeUsage()
     testClaudeMaxTier()
+    testProxyEnvironmentWhitelist()
     testClaudeNotLoggedIn()
     testAntigravityUsage()
     testAntigravityStatusLine()
@@ -30,8 +31,8 @@ private func testClaudeMaxTier() {
         let payload = Data(#"{"claudeAiOauth":{"rateLimitTier":"default_claude_max_\#(multiplier)","otherField":"ignored-fixture"}}"#.utf8)
         expectEqual(UsageProbe.parseClaudeTier(payload), multiplier, "only the keychain tier suffix is returned")
         expectEqual(UsageProbe.applyingClaudeTier(max, fetch: { UsageProbe.parseClaudeTier(payload) }),
-                    .items(items, plan: multiplier == "20x" ? "Ultra" : "Max " + multiplier),
-                    "Max without a CLI multiplier is enriched; Max 20x is now called Ultra")
+                    .items(items, plan: "Max " + multiplier),
+                    "Max without a CLI multiplier is enriched with the real Max tier")
     }
     expectEqual(UsageProbe.applyingClaudeTier(max, fetch: { nil }), max, "unavailable keychain data preserves Max")
     for label in ["Pro", "Max 5x"] {
@@ -120,7 +121,7 @@ private func testClaudeNotLoggedIn() {
     let response = json(#"{"subscription_type":null,"rate_limits_available":false,"rate_limits":null,"behaviors":null}"#)
     expectEqual(QuotaParse.claude(response), .problem(.notLoggedIn), "unavailable limits mean not logged in")
     expectEqual(QuotaParse.claude([:]), .problem(.notLoggedIn), "empty response is treated the same")
-    expectEqual(QuotaParse.planName("max", tier: "default_claude_max_20x"), "Ultra", "Max 20x is shown under its new name Ultra")
+    expectEqual(QuotaParse.planName("max", tier: "default_claude_max_20x"), "Max 20x", "Max 20x keeps its official multiplier name")
     expectEqual(QuotaParse.planName("max", tier: "default_claude_max_5x"), "Max 5x", "tier multiplier appended")
     // 账号页的档位选择：空着用自动识别，手选的盖过自动，「不显示」去掉铭牌。
     var plans = ["Claude": "Max 5x", "Antigravity": "Pro"]
@@ -443,4 +444,22 @@ private func testQuotaLayout() {
     let two = QuotaLayout.widths(itemCounts: [2, 1], available: 1992, gap: 16)
     expectEqual(two.reduce(0, +) + 16, 1992, "two cards fill the row exactly")
     expectEqual(QuotaLayout.widths(itemCounts: [], available: 1992, gap: 16), [], "no cards")
+}
+
+private func testProxyEnvironmentWhitelist() {
+    let host = [
+        "HTTPS_PROXY": "http://127.0.0.1:7890",
+        "no_proxy": "localhost,127.0.0.1",
+        "HTTP_PROXY": "",
+        "ANTHROPIC_API_KEY": "sk-ant-secret",
+        "OPENAI_API_KEY": "sk-proj-secret",
+        "GITHUB_TOKEN": "ghp_secret",
+    ]
+    let filtered = Executables.proxyEnvironment(from: host)
+    expectEqual(filtered, ["HTTPS_PROXY": "http://127.0.0.1:7890", "no_proxy": "localhost,127.0.0.1"],
+                "only non-empty proxy variables pass through")
+    let env = Executables.environment(for: URL(fileURLWithPath: "/usr/bin/true"), hostEnv: host)
+    expectEqual(env["HTTPS_PROXY"], "http://127.0.0.1:7890", "proxy variable reaches child env")
+    expectEqual(env["ANTHROPIC_API_KEY"], nil, "secrets are never copied to child env")
+    expectEqual(env["GITHUB_TOKEN"], nil, "tokens are never copied to child env")
 }

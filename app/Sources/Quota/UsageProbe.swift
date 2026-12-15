@@ -45,7 +45,7 @@ enum UsageProbe {
                     "--strict-mcp-config", "--no-session-persistence",
                     "--settings", #"{"remoteControlAtStartup":false}"#]
         guard let s = try? LineJSONSession(executable: exe, arguments: args, environment: env, cwd: Executables.probeDirectory()) else {
-            return .problem(.failed("claude 启动失败"))
+            return .problem(.failed(L("claude 启动失败", "Failed to start claude")))
         }
         defer { s.finish() }
         let deadline = Date().addingTimeInterval(timeout)
@@ -59,20 +59,24 @@ enum UsageProbe {
             return reply?["response"] as? [String: Any]
         }
 
-        guard let ini = control("reverie-init", ["subtype": "initialize"]) else { return .problem(.failed("claude 没有响应")) }
-        guard ini["subtype"] as? String == "success" else { return .problem(.failed("initialize: \(ini["error"] ?? "失败")")) }
+        guard let ini = control("reverie-init", ["subtype": "initialize"]) else {
+            return .problem(.failed(L("claude 没有响应", "claude did not respond")))
+        }
+        guard ini["subtype"] as? String == "success" else {
+            return .problem(.failed("initialize: \(ini["error"] ?? L("失败", "failed"))"))
+        }
         guard let r = control("reverie-usage", ["subtype": "get_usage", "skip_behaviors": true]) else {
-            return .problem(.failed("get_usage 没有响应"))
+            return .problem(.failed(L("get_usage 没有响应", "get_usage did not respond")))
         }
         guard r["subtype"] as? String == "success", let body = r["response"] as? [String: Any] else {
-            return .problem(.failed("get_usage: \(r["error"] ?? "失败")"))
+            return .problem(.failed("get_usage: \(r["error"] ?? L("失败", "failed"))"))
         }
         return applyingClaudeTier(QuotaParse.claude(body), fetch: claudeTier)
     }
 
     static func applyingClaudeTier(_ usage: QuotaFetchResult, fetch: () -> String?) -> QuotaFetchResult {
         guard case .items(let items, "Max") = usage, let tier = fetch() else { return usage }
-        return .items(items, plan: tier == "20x" ? "Ultra" : "Max " + tier)
+        return .items(items, plan: "Max " + tier)
     }
 
     static func parseClaudeTier(_ data: Data) -> String? {
@@ -110,7 +114,7 @@ enum UsageProbe {
         let args = ["-s", "read-only", "-a", "never", "app-server"]
         guard let s = try? LineJSONSession(executable: exe, arguments: args, environment: Executables.environment(for: exe),
                                            cwd: Executables.probeDirectory()) else {
-            return .problem(.failed("codex 启动失败"))
+            return .problem(.failed(L("codex 启动失败", "Failed to start codex")))
         }
         defer { s.finish() }
         let deadline = Date().addingTimeInterval(timeout)
@@ -123,18 +127,22 @@ enum UsageProbe {
         }
 
         guard let ini = rpc(1, "initialize", ["clientInfo": ["name": "reverie", "version": "1.0"]]) else {
-            return .problem(.failed("codex 没有响应"))
+            return .problem(.failed(L("codex 没有响应", "codex did not respond")))
         }
         if let e = ini["error"] { return .problem(.failed("initialize: \(e)")) }
         s.send(["method": "initialized"])
-        guard let m = rpc(2, "account/rateLimits/read") else { return .problem(.failed("rateLimits 没有响应")) }
+        guard let m = rpc(2, "account/rateLimits/read") else {
+            return .problem(.failed(L("rateLimits 没有响应", "rateLimits did not respond")))
+        }
         if let e = m["error"] as? [String: Any] {
             let text = (e["message"] as? String) ?? "\(e)"
             let lower = text.lowercased()
             if ["login", "log in", "sign in", "auth", "unauthorized"].contains(where: lower.contains) { return .problem(.notLoggedIn) }
             return .problem(.failed(text))
         }
-        guard let result = m["result"] as? [String: Any] else { return .problem(.failed("rateLimits 返回为空")) }
+        guard let result = m["result"] as? [String: Any] else {
+            return .problem(.failed(L("rateLimits 返回为空", "rateLimits returned empty")))
+        }
         return QuotaParse.codex(result)
     }
 }
@@ -160,12 +168,12 @@ extension UsageProbe {
         p.terminationHandler = { _ in done.signal() }
         guard (try? p.run()) != nil else {
             out.fileHandleForReading.readabilityHandler = nil
-            return .problem(.failed("agy 启动失败"))
+            return .problem(.failed(L("agy 启动失败", "Failed to start agy")))
         }
         if done.wait(timeout: .now() + timeout) == .timedOut {
             p.terminate()
             out.fileHandleForReading.readabilityHandler = nil
-            return .problem(.failed("agy usage 超时"))
+            return .problem(.failed(L("agy usage 超时", "agy usage timed out")))
         }
         Thread.sleep(forTimeInterval: 0.1)
         out.fileHandleForReading.readabilityHandler = nil
@@ -180,7 +188,7 @@ extension UsageProbe {
                 return r
             }
         }
-        return .problem(p.terminationStatus != 0 ? .notLoggedIn : .failed("agy usage 没有输出 JSON"))
+        return .problem(p.terminationStatus != 0 ? .notLoggedIn : .failed(L("agy usage 没有输出 JSON", "agy usage returned no JSON")))
     }
 
     static func antigravityTier(timeout: TimeInterval = 8) -> AntigravityTierResult {
@@ -294,12 +302,14 @@ extension UsageProbe {
         for fd in [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO] {
             guard posix_spawn_file_actions_adddup2(&actions, tty, fd) == 0 else { return nil }
         }
-        let changeDir: Int32
-        if #available(macOS 26, *) {
-            changeDir = posix_spawn_file_actions_addchdir(&actions, cwd.path)
-        } else {
-            changeDir = posix_spawn_file_actions_addchdir_np(&actions, cwd.path)
-        }
+        // 运行期优先解析 macOS 26 的 posix_spawn_file_actions_addchdir，低版本回退 _np，
+        // 既避免 macOS 14/15 SDK 编译期缺符号，也消除 macOS 26 SDK 弃用警告。
+        typealias AddChdirFn = @convention(c) (UnsafeMutablePointer<posix_spawn_file_actions_t?>?, UnsafePointer<CChar>?) -> Int32
+        let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
+        guard let sym = dlsym(rtldDefault, "posix_spawn_file_actions_addchdir")
+                ?? dlsym(rtldDefault, "posix_spawn_file_actions_addchdir_np") else { return nil }
+        let addChdir = unsafeBitCast(sym, to: AddChdirFn.self)
+        let changeDir = cwd.path.withCString { addChdir(&actions, $0) }
         guard changeDir == 0 else { return nil }
         var args = [exe.path, "--settings", settings].map { strdup($0) }
         var env = environment.map { strdup("\($0.key)=\($0.value)") }
@@ -362,9 +372,23 @@ enum Executables {
         return nil
     }
 
-    /// 子进程的环境：只给必要的几项，不把 Reverie 自己的环境变量带过去。
+    /// 仅透传网络代理白名单变量，避免带入密钥或宿主进程其它敏感环境变量。
+    static let allowedProxyEnvKeys = [
+        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+        "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    ]
+
+    static func proxyEnvironment(from host: [String: String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for key in allowedProxyEnvKeys {
+            if let value = host[key], !value.isEmpty { out[key] = value }
+        }
+        return out
+    }
+
+    /// 子进程的环境：只给必要的几项与网络代理变量，不把 Reverie 自己的敏感环境变量带过去。
     /// PATH 带上命令行所在目录（codex 是 node 脚本，要找得到同目录的 node）。
-    static func environment(for exe: URL) -> [String: String] {
+    static func environment(for exe: URL, hostEnv: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
         let home = NSHomeDirectory()
         var path = [exe.deletingLastPathComponent().path, home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin",
                     "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
@@ -373,8 +397,10 @@ enum Executables {
         lock.unlock()
         var seen = Set<String>()
         path = path.filter { seen.insert($0).inserted }
-        return ["HOME": home, "USER": NSUserName(), "LOGNAME": NSUserName(), "SHELL": "/bin/zsh",
-                "LANG": "en_US.UTF-8", "TMPDIR": NSTemporaryDirectory(), "PATH": path.joined(separator: ":")]
+        var env = ["HOME": home, "USER": NSUserName(), "LOGNAME": NSUserName(), "SHELL": "/bin/zsh",
+                   "LANG": "en_US.UTF-8", "TMPDIR": NSTemporaryDirectory(), "PATH": path.joined(separator: ":")]
+        for (key, value) in proxyEnvironment(from: hostEnv) { env[key] = value }
+        return env
     }
 
     static func probeDirectory() -> URL {

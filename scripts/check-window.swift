@@ -121,7 +121,7 @@ let externals = screens.compactMap { s -> (id: CGDirectDisplayID, bounds: CGRect
 }
 let byUUID = externals.first { savedUUID != nil && uuid($0.id) == savedUUID }
 let byName = externals.filter { !preferredName.isEmpty && $0.name == preferredName }.min { $0.id < $1.id }
-let smallest = (savedUUID?.isEmpty ?? true) ? externals.min {
+let smallest = (savedUUID?.isEmpty ?? true) ? externals.filter { CGDisplayIsBuiltin($0.id) == 0 }.min {
     let a = $0.bounds.width * $0.bounds.height, b = $1.bounds.width * $1.bounds.height
     return a == b ? $0.id < $1.id : a < b
 } : nil

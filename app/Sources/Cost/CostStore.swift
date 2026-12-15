@@ -30,6 +30,8 @@ final class CostStore: ObservableObject {
     private var timer: Timer?
     private var inFlight = false
     private var pendingRescan = false
+    private var pendingForceRescan = false
+    private var scanGeneration = 0
     private var lastScan: Date?
     private var loggedUnpriced: Set<String> = []
     private var catalogFetchedAt: Date?
@@ -65,6 +67,7 @@ final class CostStore: ObservableObject {
     struct Cache: Codable {
         var version = 3
         var pricing = Pricing.version
+        var timeZone: String? = CostParse.timeZone.identifier
         var files: [String: FileState] = [:]
         var dynamicPrices: [String: Price] = [:]
     }
@@ -100,12 +103,11 @@ final class CostStore: ObservableObject {
             self?.rescan()
             self?.syncCatalogIfNeeded()
         }
-        // 跨东京零点（含每月一日）立即用已有缓存重算「今天 / 本月」，不等下一轮扫描。
+        // 跨本地零点（含每月一日）立即用已有缓存重算「今天 / 本月」；系统时区变化时标为统计中并按新时区重建。
         publishedDay = CostParse.dayKey(Date())
+        publishedTimeZone = CostParse.timeZone.identifier
         dayTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            let now = Date()
-            if CostParse.dayKey(now) != self.publishedDay { self.publish(now: now) }
+            self?.refreshForClockTick()
         }
     }
 
@@ -114,6 +116,82 @@ final class CostStore: ObservableObject {
     private var dayTimer: Timer?
     private var cacheLoaded = false
     private var publishedDay = 0
+    private var publishedTimeZone = CostParse.timeZone.identifier
+
+    /// 系统时区变更：递增代次丢弃在途旧结果，复位扫描完成标记并显示「正在统计」（不发布假 $0），强制按新时区从空缓存重扫。
+    func handleTimeZoneChange(to tz: String, now: Date = Date()) {
+        guard tz != publishedTimeZone else { return }
+        publishedTimeZone = tz
+        publishedDay = CostParse.dayKey(now)
+        scanGeneration &+= 1
+        var fresh = Cache()
+        fresh.timeZone = tz
+        cache = fresh
+        hasScanned = false
+        summary = nil
+        alternateSummary = nil
+        totals = nil
+        scanning = true
+        if inFlight {
+            pendingForceRescan = true
+        } else if cacheLoaded {
+            rescan()
+        }
+    }
+
+    /// 供跨日定时器与单元测试复用：跨日或时区变化时按当前状态决定是否发布。
+    func refreshForClockTick(now: Date = Date()) {
+        let tz = CostParse.timeZone.identifier
+        if tz != publishedTimeZone {
+            handleTimeZoneChange(to: tz, now: now)
+            return
+        }
+        if CostParse.dayKey(now) != publishedDay { publish(now: now) }
+    }
+
+    /// 供测试或测试夹具核验时区切换与在途扫描代次丢弃行为。
+    func applyScanResult(_ result: ScanResult, generation: Int, expectedTimeZone: String, now: Date = Date()) -> Bool {
+        let valid = generation == scanGeneration && CostParse.timeZone.identifier == expectedTimeZone
+        inFlight = false
+        guard valid else {
+            scanning = summary == nil
+            if CostParse.timeZone.identifier != publishedTimeZone {
+                handleTimeZoneChange(to: CostParse.timeZone.identifier)
+            } else if pendingForceRescan {
+                pendingForceRescan = false
+                if cacheLoaded { rescan() }
+            }
+            return false
+        }
+        cache = result.cache
+        scanning = false
+        hasScanned = true
+        if result.incompleteRoots.isEmpty { updatedAt = now }
+        let newlyUnavailable = result.incompleteRoots.subtracting(incompleteRoots)
+        incompleteRoots = result.incompleteRoots
+        let newUnpriced = result.unpriced.subtracting(loggedUnpriced)
+        if !newUnpriced.isEmpty || !newlyUnavailable.isEmpty {
+            queue.async {
+                for model in newUnpriced { Self.log("no price for model \(model); skipped") }
+                for root in newlyUnavailable {
+                    Self.log("cost scan incomplete: \(URL(fileURLWithPath: root).lastPathComponent); kept existing totals")
+                }
+            }
+        }
+        loggedUnpriced.formUnion(result.unpriced)
+        if result.dirty || summary == nil || publishedDay != CostParse.dayKey(now) || !newUnpriced.isEmpty {
+            publish(now: now)
+        }
+        if pendingForceRescan {
+            pendingForceRescan = false
+            rescan()
+        } else if pendingRescan {
+            pendingRescan = false
+            if Self.needsBackfill(result.cache, using: Pricing.dynamicSnapshot()) { rescan() }
+        }
+        syncCatalogIfNeeded(unpriced: result.unpriced)
+        return true
+    }
 
     func setPeriod(_ p: CostPeriod) {
         guard p != period else { return }
@@ -135,37 +213,17 @@ final class CostStore: ObservableObject {
         lastScan = Date()
         let snapshot = cache
         let prices = Pricing.dynamicSnapshot()
+        let generation = scanGeneration
+        let expectedTZ = publishedTimeZone
         queue.async { [weak self] in
             let result = Self.scan(from: snapshot, dynamicPrices: prices)
-            if result.dirty { Self.saveCache(result.cache) }
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.cache = result.cache
-                self.inFlight = false
-                self.scanning = false
-                self.hasScanned = true
-                let now = Date()
-                if result.incompleteRoots.isEmpty { self.updatedAt = now }
-                let newlyUnavailable = result.incompleteRoots.subtracting(self.incompleteRoots)
-                self.incompleteRoots = result.incompleteRoots
-                let newUnpriced = result.unpriced.subtracting(self.loggedUnpriced)
-                if !newUnpriced.isEmpty || !newlyUnavailable.isEmpty {
-                    self.queue.async {
-                        for model in newUnpriced { Self.log("no price for model \(model); skipped") }
-                        for root in newlyUnavailable {
-                            Self.log("cost scan incomplete: \(URL(fileURLWithPath: root).lastPathComponent); kept existing totals")
-                        }
-                    }
+                let applied = self.applyScanResult(result, generation: generation, expectedTimeZone: expectedTZ)
+                if applied && result.dirty {
+                    let toSave = result.cache
+                    self.queue.async { Self.saveCache(toSave) }
                 }
-                self.loggedUnpriced.formUnion(result.unpriced)
-                if result.dirty || self.summary == nil || self.publishedDay != CostParse.dayKey(now) || !newUnpriced.isEmpty {
-                    self.publish(now: now)
-                }
-                if self.pendingRescan {
-                    self.pendingRescan = false
-                    if Self.needsBackfill(result.cache, using: Pricing.dynamicSnapshot()) { self.rescan() }
-                }
-                self.syncCatalogIfNeeded(unpriced: result.unpriced)
             }
         }
     }
@@ -320,8 +378,11 @@ final class CostStore: ObservableObject {
                      dynamicPrices: [String: Price] = Pricing.dynamicSnapshot(),
                      readBirthDate: (URL) throws -> Date? = AntigravityReader.birthDate(of:),
                      onDiagnostic: (String) -> Void = CostStore.log) -> ScanResult {
-        let reset = old.pricing != Pricing.version || old.version != Cache().version
-        var result = ScanResult(cache: reset ? Cache() : old, dirty: reset)
+        let currentTZ = CostParse.timeZone.identifier
+        let reset = !cacheCompatible(old, currentTimeZone: currentTZ)
+        var initialCache = reset ? Cache() : old
+        initialCache.timeZone = currentTZ
+        var result = ScanResult(cache: initialCache, dirty: reset)
         let original = result.cache.files
         let pricing = ScanPricing(current: dynamicPrices, previous: result.cache.dynamicPrices)
         let cutoff = now.addingTimeInterval(-Double(lookbackDays) * 86_400).timeIntervalSince1970
@@ -600,11 +661,17 @@ final class CostStore: ObservableObject {
 
     // MARK: 缓存文件
 
+    static func cacheCompatible(_ c: Cache, currentTimeZone: String = CostParse.timeZone.identifier) -> Bool {
+        // 旧版缓存未记录时区，按当时固定使用的 Asia/Tokyo 解释：东京用户升级免全量重扫，其他时区自动重建。
+        let cachedTZ = c.timeZone ?? "Asia/Tokyo"
+        return c.pricing == Pricing.version && c.version == Cache().version && cachedTZ == currentTimeZone
+    }
+
     private static func loadCache() -> Cache {
         guard let data = FileManager.default.contents(atPath: cachePath),
               let c = try? JSONDecoder().decode(Cache.self, from: data) else { return Cache() }
-        // 价格表或缓存格式换过的旧缓存一律不用：先显示「正在统计」，不拿旧价格算出的数先顶上。
-        return c.pricing == Pricing.version && c.version == Cache().version ? c : Cache()
+        // 价格表、缓存格式或时区换过的旧缓存一律不用：先显示「正在统计」，不拿旧口径算出的数先顶上。
+        return cacheCompatible(c) ? c : Cache()
     }
 
     private static func saveCache(_ c: Cache) {
@@ -643,6 +710,7 @@ extension CostStore.Cache {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         self.init(version: try values.decode(Int.self, forKey: .version),
                   pricing: try values.decode(String.self, forKey: .pricing),
+                  timeZone: try values.decodeIfPresent(String.self, forKey: .timeZone),
                   files: try values.decode([String: CostStore.FileState].self, forKey: .files),
                   dynamicPrices: try values.decodeIfPresent([String: Price].self, forKey: .dynamicPrices) ?? [:])
     }

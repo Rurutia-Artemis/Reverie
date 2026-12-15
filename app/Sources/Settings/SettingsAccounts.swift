@@ -62,12 +62,12 @@ struct SettingsAccounts: View {
             : snapshot ? (problem ? L("需要重新登录", "Sign in again") : L("已连接", "Connected"))
             : quota.statusText(provider)
         let bad = problem || loginFailed == provider
-        let detected = snapshot ? ["claude": "Ultra", "codex": "Pro 20x"][provider.rawValue]
+        let detected = snapshot ? ["claude": "Max 20x", "codex": "Pro 20x"][provider.rawValue]
             : quota.snapshot?.plans[provider]
         let auto = L("自动", "Auto") + " · " + (detected ?? L("未识别", "not detected"))
         // 各家常见档位；之前手填过、不在列表里的文字也留着可选。
         let presets: [String] = switch provider {
-        case .claude: ["Pro", "Max 5x", "Ultra"]
+        case .claude: ["Pro", "Max 5x", "Max 20x", "Ultra"]
         case .codex: ["Plus", "Pro", "Pro 20x", "Business"]
         default: ["Free", "Pro", "Ultra"]
         }

@@ -123,7 +123,7 @@ struct MiddleBeat: View {
             if !vm.playing {
                 // 暂停 / 没在放：压平，不再按时间重画。
                 barRow(c1, c2, light) { _ in 0.06 }
-            } else if let lv = levels {
+            } else if let lv = levels, !lv.isEmpty {
                 // 真实频谱：AudioSpectrum 每秒发 30 次新数据，数据一变这里就重画，不另开计时器。
                 barRow(c1, c2, light) { i in i < lv.count ? 0.06 + 0.94 * Double(lv[i]) : 0.06 }
             } else {

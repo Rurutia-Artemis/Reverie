@@ -33,6 +33,10 @@ func runScreenModelTests() {
     expectEqual(TargetResolver.resolve(displays: [main, wokyis2, wokyis], preferredUUID: "SECOND", preferredName: "Wokyis"), wokyis2, "UUID beats name order")
     let mainNamedWokyis = DisplayInfo(id: 1, uuid: "244BE832", name: "Wokyis", frame: main.frame, isPrimary: true)
     expectEqual(TargetResolver.resolve(displays: [mainNamedWokyis], preferredUUID: "244BE832", preferredName: "Wokyis"), nil, "primary display is never a target")
+    let builtinLaptop = DisplayInfo(id: 5, uuid: "BUILTIN", name: "Built-in Retina Display", frame: CGRect(x: 0, y: 0, width: 1512, height: 982), isPrimary: false, isBuiltin: true)
+    expectEqual(TargetResolver.resolve(displays: [main, builtinLaptop], preferredUUID: nil, preferredName: ""), nil, "first run skips MacBook built-in display")
+    expectEqual(TargetResolver.resolve(displays: [main, builtinLaptop, other], preferredUUID: nil, preferredName: ""), other, "first run prefers external over smaller built-in display")
+    expectEqual(TargetResolver.resolve(displays: [main, builtinLaptop], preferredUUID: "BUILTIN", preferredName: ""), builtinLaptop, "explicitly pinned built-in display still resolves")
 
     // 状态机
     var sm = WindowStateMachine()

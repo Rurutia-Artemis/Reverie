@@ -12,13 +12,13 @@
 <p align="center"><img src="docs/screenshots/quota.png" width="100%" alt="使用量ページ：Claude、Codex、Antigravity の利用上限リングとプラン表示"></p>
 <p align="center"><img src="docs/screenshots/cost.png" width="100%" alt="支出ページ：合計リングと 3 社のモデル別支出、日別の棒グラフ"></p>
 
-**3 つのページ**を ⌥↑ / ⌥↓ またはメニューバーのアイコンで切り替えます（マウスはサブ画面に入りません）。
+**3 つのページ**をメニューバーのアイコンから切り替えます（設定でグローバルショートカット `⌥↑ / ⌥↓` や「ポインタをサブ画面に入れない」ロックもオンにできます）。
 
-- **音楽** — ジャケット、曲名、同期歌詞（翻訳付きも可）、再生位置、前へ / 再生 / 次へ。NetEase Cloud Music、Apple Music、Spotify、QQ Music に対応し、どのアプリを対象にするかは自分で選べます。背景はジャケットをぼかしたもので、曲ごとにページの色が変わります。再生中アプリのリアルタイムスペクトラムも表示できます。
-- **使用量** — Claude Code、Codex、Antigravity の利用上限（5 時間、週、Fable などモデル別、Codex のクレジット残高）、プランバッジ、周期の進み具合、「消費が速い」警告。この Mac の `claude`、`codex`、`agy` CLI から読み取ります。ほかに 21 種の使用量 / 残高 API（DeepSeek、Kimi、Z.ai GLM、MiniMax、OpenRouter など）を自分のキーで有効にできます。
-- **支出** — ローカルの Claude Code / Codex / Antigravity の使用量を **API 料金に換算**したらいくらか。モデル別、直近 7 日または今月。表示はリング・ランキング・推移の 3 種類。（定額プランで実際に払うのは月額なので、これは参考値であって請求額ではありません。）
+- **音楽** — ジャケット、曲名、同期歌詞（翻訳付きも可）、再生位置、前へ / 再生 / 次へ。新規インストールでは NetEase Cloud Music、Apple Music、Spotify、QQ Music が既定で有効で、設定から選べます。背景はジャケットをぼかしたもので、曲ごとにページの色が変わります。リアルオーディオスペクトラムも表示可能（現在は NetEase / Apple Music に対応し、それ以外の再生アプリや歌詞なしの曲ではアニメーション波形に自動フォールバックします）。
+- **使用量** — Claude Code、Codex、Antigravity の利用上限（5 時間、週、Fable などモデル別、Codex のクレジット残高）、プランバッジ、周期の進み具合、「消費が速い」警告。この Mac の `claude`、`codex`、`agy` CLI から読み取ります（プロキシ環境変数を引き継ぎます）。ほかに 21 種の使用量 / 残高 API（DeepSeek、Kimi、Z.ai GLM、MiniMax、OpenRouter など）を自分のキーで有効にできます。
+- **支出** — ローカルの Claude Code / Codex / Antigravity の使用量を **API 料金に換算**したらいくらか。お使いのシステムのタイムゾーンに合わせて日別集計し、モデル別・直近 7 日または今月を表示。リング・ランキング・推移の 3 種類。（定額プランで実際に払うのは月額なので、これは参考値であって請求額ではありません。）
 
-テーマ：ダーク、ライト、バター、ピンク、またはシステムに合わせる。表示言語は中国語 / 英語。
+テーマ：ダーク、ライト、バター、ピンク、またはシステムに合わせる。初期表示は中国語 UI で、設定右上から英語へ切り替え可能。フォントは同梱の阿里妈妈方圆体を使用します。
 
 ## どんな画面サイズでも、レイアウトは自由に
 
@@ -50,15 +50,31 @@ bash scripts/install.sh app/Reverie.app --enable-autostart  # 初回インスト
 
 証明書が要る理由：macOS はアクセシビリティの許可を署名 ID に紐づけます。署名 ID が安定していれば再ビルドしても許可が残りますが、証明書がないと `build.sh` はアドホック署名に落ち、ビルドのたびに許可をやり直すことになります。
 
-初回起動時に、メイン以外で一番小さいディスプレイを選んで記憶します。変更は 設定 → Display & System から。
+初回起動時に、メイン以外の最も小さい**外部**ディスプレイ（ノート Mac の内蔵画面は除外）を選んで記憶します。変更は 設定 → Display & System から。新規インストールではポインタロックと `⌥↑ / ⌥↓` グローバルショートカットは既定でオフです。
+
+**ディスプレイ要件**：macOS が標準の拡張ディスプレイとして認識できる画面（HDMI / USB-C 接続のサブ画面、バー型ディスプレイ、Sidecar iPad など）が必要です。専用ドライバが必要な一部 USB 画面ではそのまま使えない場合があります。
+
+### アンインストール
+
+```bash
+launchctl bootout "gui/$(id -u)/com.local.reverie" 2>/dev/null || true
+rm -rf /Applications/Reverie.app ~/Library/LaunchAgents/com.local.reverie.plist
+# 任意：キャッシュ・ログ・設定も削除する場合
+rm -rf ~/Library/Application\ Support/Reverie ~/Library/Logs/Reverie
+defaults delete com.local.reverie 2>/dev/null || true
+```
 
 > [!TIP]
 > ウィジェットや色を変えたい、新しいデータソースを足したい——そんなときは AI コーディングエージェントに任せられます。**[AI エージェントで Reverie をカスタマイズする](docs/customize-with-ai.ja.md)** を参照してください。
 
+## Android LAN クライアント（実験的）
+
+リポジトリには実験的なネイティブ Android クライアント（`android/`、Kotlin + Jetpack Compose）と macOS 側の LAN WebSocket サーバ（`app/Sources/Remote/`）を残しています。仕様は [docs/android/README.md](docs/android/README.md) と [docs/android/protocol.md](docs/android/protocol.md) を参照してください。実機検証は未実施で macOS 側の設定 UI では現在無効化していますが、興味のある方が引き継いで開発できるよう公開しています。
+
 ## 求められる許可
 
-- **アクセシビリティ** — サブディスプレイに来た他のウィンドウをメイン側へ戻し、ポインタがサブディスプレイに入らないようにする。
-- **システムオーディオの録音** — スペクトラムを有効にした場合のみ。再生中のアプリの音だけを聞き、録音も保存もしません。
+- **アクセシビリティ** — サブディスプレイに来た他のウィンドウをメイン側へ戻すため、および（オンにした場合）ポインタの侵入を防ぐため。
+- **システムオーディオの録音** — 明示的にリアルタイムスペクトラムへ切り替えた場合のみ。再生中の音楽アプリ（NetEase / Apple Music）の音だけを聞き、録音も保存もしません。歌詞表示中は要求しません。
 - **ログイン項目** — 自動起動を有効にした場合のみ。
 
 ## プライバシー
@@ -90,9 +106,9 @@ swift scripts/check-window.swift                              # いまサブデ�
 
 Anthropic、OpenAI、Google、NetEase および上記の各サービスとは関係ありません。各名称はそれぞれの所有者の商標です。
 
-## ライセンス
+## ライセンス（ソース公開・非商用）
 
-[PolyForm Noncommercial 1.0.0](./LICENSE) © 2026 [Rurutia-Artemis](https://github.com/Rurutia-Artemis)
+[PolyForm Noncommercial 1.0.0](./LICENSE) © 2026 [Rurutia-Artemis](https://github.com/Rurutia-Artemis)（ソース公開ライセンス、OSI 定義のオープンソースではありません）
 
 - **商用利用は禁止です。** 非商用であれば、無料で使用・改変・共有できます。
 - **作者表示を必ず残してください。** 元のままでも改変版でも、共有するときは `LICENSE` の `Required Notice` の行（作者とプロジェクトのリンク）とライセンス条文を含めてください。

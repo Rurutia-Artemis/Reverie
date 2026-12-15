@@ -238,7 +238,7 @@ enum QuotaParse {
     }
 
     /// `agy usage --json`：`command.data.groups[]`，每组 `buckets[]` 带 `window`（5h / weekly）、`remaining_fraction`、`reset_time`。
-    /// 只取 Gemini 模型组；「Claude and GPT models」组主人不看。重置时间是 1970 年的当作没有。
+    /// 只取 Gemini 模型组；忽略「Claude and GPT models」组，重置时间是 1970 年的当作没有。
     static func antigravity(_ response: [String: Any]) -> QuotaFetchResult {
         guard (response["status"] as? String)?.uppercased() == "SUCCESS" else {
             return .problem(.failed("agy usage 返回 \(response["status"] as? String ?? "空")"))
@@ -292,8 +292,7 @@ enum QuotaParse {
         let known = ["max": "Max", "pro": "Pro", "plus": "Plus", "team": "Team", "enterprise": "Enterprise", "business": "Business", "free": "Free", "edu": "Edu", "ultra": "Ultra"]
         let name = known[raw] ?? (raw.prefix(1).uppercased() + raw.dropFirst())
         if let x = tierSuffix(tier) {
-            // Claude 的 Max 20x 已改名 Ultra（主人 2026-12-13 确认）。
-            return name == "Max" && x == "20x" ? "Ultra" : name + " " + x
+            return name + " " + x
         }
         return name
     }

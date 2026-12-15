@@ -318,9 +318,11 @@ struct CostRow: Codable, Equatable {
 
 enum CostParse {
     static let tokyo = TimeZone(identifier: "Asia/Tokyo") ?? .current
+    /// 默认跟随系统当前时区；单元测试与离屏固定数据出图可临时覆盖。
+    nonisolated(unsafe) static var timeZone: TimeZone = .autoupdatingCurrent
 
     static func dayKey(_ d: Date) -> Int {
-        var c = Calendar(identifier: .gregorian); c.timeZone = tokyo
+        var c = Calendar(identifier: .gregorian); c.timeZone = timeZone
         let p = c.dateComponents([.year, .month, .day], from: d)
         return (p.year ?? 0) * 10000 + (p.month ?? 0) * 100 + (p.day ?? 0)
     }
@@ -537,12 +539,12 @@ struct CostSummary: Equatable {
         var total: Double { models.reduce(0) { $0 + $1.usd } }
     }
     var period: CostPeriod
-    var days: [Int]                // 东京时区 yyyymmdd，从早到今天
+    var days: [Int]                // 当前时区 yyyymmdd，从早到今天
     var providers: [Provider]      // claude, codex, antigravity 顺序
 
     /// 从所有文件的行里算出一个周期的汇总。
     static func build(rows: [CostRow], period: CostPeriod, now: Date) -> CostSummary {
-        var c = Calendar(identifier: .gregorian); c.timeZone = CostParse.tokyo
+        var c = Calendar(identifier: .gregorian); c.timeZone = CostParse.timeZone
         let today = c.startOfDay(for: now)
         let first: Date
         switch period {
@@ -586,14 +588,14 @@ struct CostTotals: Equatable {
     var today = 0.0
     var last7 = 0.0       // 含今天的最近 7 天
     var prev7 = 0.0       // 再往前 7 天
-    var day = 0           // 按哪一天（东京 yyyymmdd）算的
+    var day = 0           // 按哪一天（当前时区 yyyymmdd）算的
     /// 只在还是算它的那一天时才拿来显示；跨零点后、重算前返回 nil，不把昨天的数标成今天。
     func current(at now: Date) -> CostTotals? { day == CostParse.dayKey(now) ? self : nil }
     /// 最近 7 天比前 7 天多（正）或少（负）的比例；前 7 天没花钱时没有。
     var weekChange: Double? { prev7 > 0 ? last7 / prev7 - 1 : nil }
 
     static func build(rows: [CostRow], now: Date) -> CostTotals {
-        var c = Calendar(identifier: .gregorian); c.timeZone = CostParse.tokyo
+        var c = Calendar(identifier: .gregorian); c.timeZone = CostParse.timeZone
         let today = c.startOfDay(for: now)
         func key(_ offset: Int) -> Int { CostParse.dayKey(c.date(byAdding: .day, value: offset, to: today) ?? today) }
         let todayKey = key(0), last7From = key(-6), prev7From = key(-13)

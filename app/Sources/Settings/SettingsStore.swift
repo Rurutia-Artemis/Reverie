@@ -83,6 +83,10 @@ final class SettingsStore: ObservableObject {
     private(set) var ultrawideMigrationPending = false
     func finishUltrawideMigration() { ultrawideMigrationPending = false; b.set(true, forKey: "ultrawideMigrationDone") }
     @Published var evictorEnabled: Bool { didSet { b.set(evictorEnabled, forKey: "evictorEnabled") } }
+    /// 鼠标隔栏开关：老安装迁移保持开启，全新安装默认关闭（避免首次启动就锁死副屏交互）。
+    @Published var cursorFenceEnabled: Bool { didSet { b.set(cursorFenceEnabled, forKey: "cursorFenceEnabled") } }
+    /// 全局翻页快捷键（⌥↑ / ⌥↓）开关：老安装迁移保持开启，全新安装默认关闭（避免与编辑器移代码行冲突）。
+    @Published var hotKeysEnabled: Bool { didSet { b.set(hotKeysEnabled, forKey: "hotKeysEnabled") } }
 
     /// 默认显示项：Claude 5 小时、每周、Fable 每周；Codex 5 小时、每周；Antigravity 5 小时、每周。来源没有的项不占位，每个来源最多 4 项。
     /// 带鱼屏改版前的默认显示项（没有 Antigravity），只用于老设置迁移。
@@ -113,11 +117,20 @@ final class SettingsStore: ObservableObject {
         idleShowsQuota = b.object(forKey: "idleShowsQuota") as? Bool ?? false
         coverTint = CoverTint(rawValue: b.object(forKey: "coverTint") as? String ?? "") ?? .normal
         musicMiddle = MusicMiddle(rawValue: b.object(forKey: "musicMiddle") as? String ?? "") ?? .lyrics
-        allowedSources = SourceFilterLogic.migrateAllowedSources(
-            storedAllowed: b.object(forKey: "allowedSources") as? [String],
+        let isExistingInstall = b.object(forKey: "targetDisplayUUID") != nil
+            || b.object(forKey: "evictorEnabled") != nil
+            || b.object(forKey: "currentPage") != nil
+            || b.object(forKey: "boardLayout") != nil
+            || b.object(forKey: "quotaItems") != nil
+        let storedAllowed = b.object(forKey: "allowedSources") as? [String]
+        let resolvedAllowed = SourceFilterLogic.migrateAllowedSources(
+            storedAllowed: storedAllowed,
             legacyPinned: b.object(forKey: "pinnedSourceBundleID") as? String,
             legacyConfigured: b.object(forKey: "pinnedSourceConfigured") as? Bool ?? false,
+            existingInstall: isExistingInstall,
             netease: SourceCatalog.neteaseBundleID, appleMusic: SourceFilterLogic.appleMusicBundleID)
+        allowedSources = resolvedAllowed
+        if storedAllowed == nil { b.set(resolvedAllowed, forKey: "allowedSources") }
         quotaSelected = b.object(forKey: "quotaItems") as? [String] ?? Self.defaultQuota
         // 老用户只存过显示项、没存过「见过」列表：按老默认值（没有 Antigravity）补，首次取到 Antigravity 才会自动补选。
         quotaSeen = b.object(forKey: "quotaSeenItems") as? [String]
@@ -137,7 +150,19 @@ final class SettingsStore: ObservableObject {
         targetDisplayUUID = b.object(forKey: "targetDisplayUUID") as? String
         // 带鱼屏改版：老安装（记住过屏）升级后挂一个待迁移标记，由 AppDelegate 在认屏时按 UltrawideMigration 换一次。
         evictorEnabled = b.object(forKey: "evictorEnabled") as? Bool ?? true
-        // 安卓副屏已停用、设置里没有开关了：旧安装开着的局域网服务启动时关掉，免得留一个关不掉的端口。
+        if let storedFence = b.object(forKey: "cursorFenceEnabled") as? Bool {
+            cursorFenceEnabled = storedFence
+        } else {
+            cursorFenceEnabled = isExistingInstall
+            b.set(isExistingInstall, forKey: "cursorFenceEnabled")
+        }
+        if let storedHotKeys = b.object(forKey: "hotKeysEnabled") as? Bool {
+            hotKeysEnabled = storedHotKeys
+        } else {
+            hotKeysEnabled = isExistingInstall
+            b.set(isExistingInstall, forKey: "hotKeysEnabled")
+        }
+        // 安卓副屏暂未在界面开放开关：旧安装开着的局域网服务启动时关掉，免得留一个关不掉的端口。
         remoteEnabled = false
         if b.object(forKey: "remoteEnabled") as? Bool == true { b.set(false, forKey: "remoteEnabled") }
         let savedCode = b.object(forKey: "remotePairingCode") as? String
@@ -145,8 +170,7 @@ final class SettingsStore: ObservableObject {
         remoteDevices = (b.object(forKey: "remoteDevices") as? Data).flatMap { try? JSONDecoder().decode([RemoteDevice].self, from: $0) } ?? []
         if savedCode != remotePairingCode { b.set(remotePairingCode, forKey: "remotePairingCode") }
         ultrawideMigrationPending = b.object(forKey: "ultrawideMigrationDone") == nil && targetDisplayUUID != nil
-        // 2026-12-07 主人定：日文换成内嵌圆体、消费页默认看 7 天。只改一次，之后照用户自己的选择。
-        // 2026-12-07 主人定：Codex 加积分和重置两项（重置 0 次时不出现）。只补一次。
+        // 日文默认使用内嵌圆体、消费页默认看 7 天；Codex 补齐积分和重置项（各只迁移一次）。
         if b.object(forKey: "prefsCodexExtrasDone") == nil {
             var sel = quotaSelected
             for id in ["codex.credits", "codex.resets"] where !sel.contains(id) {

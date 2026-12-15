@@ -18,10 +18,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>$BIN</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>Reverie</string>
-  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleShortVersionString</key><string>0.1.2</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSAudioCaptureUsageDescription</key><string>Reverie 只听正在放歌的网易云或 Apple Music，让律动条跟着音乐动；不录音、不保存。</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Reverie 仅在你开启真实频谱时监听正在播放的音乐应用（网易云音乐或 Apple Music），不录音、不保存。/ Reverie listens only to the playing music app (NetEase Music or Apple Music) when Real Spectrum is enabled; nothing is recorded or saved.</string>
   <key>LSUIElement</key><true/>
 </dict>
 </plist>

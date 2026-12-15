@@ -1,9 +1,7 @@
-# Reverie · macOS 副屏
+# Reverie
 
-先读 `docs/模块地图.md`、`docs/design.md`；入口、接口、测试、规矩有变同提地图。经典 2304×528 的未改页冻结图逐像素比；其他比例磁吸网格，版式只在主屏工作台编辑，改一页不串页，版式代码不含凭证。颜色走 `T.palette`，字号走 `T.Size`，只用方圆体，日文假名用 Rounded M+ 1c；Music/Usage/Spend 标题英文，设置文字 `L("中文","English")`，不翻歌名/歌词/日志；右上控件移入才显，不设翻页点，快捷键只留 ⌥↑/⌥↓。
-
-- 目标副屏先 UUID 后名称，首次取最小非主屏；找不到就隐藏，绝不回主屏；非激活面板不抢焦点，不给副屏 ⌘Q。驱逐器只挪与副屏相交超 8px 的 0–24 层非系统窗口；移不动只提示，不藏面板；单实例持锁才清旧 stream，SIGTERM 正常退。鼠标隔栏常开，无辅助功能权限告知。
-- 音乐只取允许来源并按来源与歌曲归并；不读网易云本地库、不读写收藏、不申请 Apple Music 自动化；保留封面、歌词和播放控制。适配器独立仓并固定版本，stream 的完整/增量/null 及按键契约看地图。真频谱只听当前播放进程，录音授权先问。
-- 本机三家只查干净环境 CLI，不读令牌；联网凭证只在钥匙串，不能混到设置、版式、日志；重新登录走终端 `claude auth login` / `codex login` / `agy`，退出码成功不等于可取额度。保留各来源状态/失败旧值、Gemini 额度只看对应组；消费数据库只读，未知价跳过，价格改时升 `Pricing.version` 重建缓存；先加载缓存、只扫规定时间的增量。JSONL 只走 `Cost/JSONLReader.swift`，每块/文件局部 autoreleasepool，不自写 `read(upToCount:)`；内存与全量预算看地图；基准超过 400 MB 判失败，600 MB 告警、1.5 GB 受管重启。
-- 根目录：`bash scripts/setup.sh`（拉固定适配器）、`bash app/build.sh`、`bash app/test.sh`、`bash app/test.sh remote`、`bash scripts/test-deploy-plan.sh`、`bash scripts/cost-bench.sh <tsv>`、`bash scripts/compare-pages.sh <主干App>`（副屏页逐字节对照）。设计验收出固定数据图，例如 `REVERIE_FIXTURE=quota-design REVERIE_SNAPSHOT_SIZE=1280x720 REVERIE_PRESET=auto REVERIE_SNAPSHOT=<输出PNG> app/Reverie.app/Contents/MacOS/Reverie`；实时图 `REVERIE_PAGE=cost` 与固定图分报。窗口 `swift scripts/check-window.swift`，健康加 `--assert-healthy`；构建、安装版和副屏显示分开核实。
-- 只用稳定 `Reverie Local` 专用钥匙串身份，ad-hoc 不部署，签名/重建见地图。普通更新用 `bash scripts/deploy.sh app/Reverie.app` 保留原加载/自启/运行状态，首次明确开自启才加 `--enable-autostart`；回退 `bash scripts/rollback.sh <备份App>`，勿手改服务代替部署脚本。睡眠锁屏会触发验证回滚，按地图的防睡步骤做；真实安装、弹窗和改权限先问用户。
+入口、接口、测试或规矩变更同提 docs/模块地图.md。
+界面只取 docs/design.md。经典 2304×528 未改页冻结图逐像素比，其他比例磁吸，主屏工作台编辑，改页隔离，版式不含凭证。T.palette、T.Size、方圆体，假名 Rounded M+ 1c；Music/Usage/Spend 英文，界面默认中文，设置 L("中文","English")，不译歌名歌词日志。菜单栏统一图标列与方圆体并分三组（页面 / 主题与副屏 / 设置与退出）；右上移入显，无翻页点，全局快捷键只留可选 ⌥↑/⌥↓。
+副屏先 UUID 后名称，首次取最小外接非主屏（跳过笔记本内置屏），缺失就隐藏，不回主屏、不抢焦点、不接 ⌘Q。驱逐只限相交超 8px 的 0–24 层非系统窗口，失败提示不藏面板；持锁才清旧 stream，SIGTERM 正常退。鼠标隔栏与全局快捷键按设置开关控制（老安装迁移保持开启，新装默认关闭），缺权限提示。音乐只取允许来源（新装默认网易云/Apple Music/Spotify/QQ 音乐），按来源和歌曲合并，禁读网易云本地库、读写收藏、申请 Apple Music 自动化；网易云搜索不盲取无匹配结果覆盖原封面。独立适配器锁版本，真实频谱仅在显式开启时听播放进程（歌词暂空绝不触发系统录音）。
+三家用干净 CLI（仅透传代理白名单变量），不读令牌；联网凭证仅钥匙串，禁入日志设置版式。终端重登 claude auth login / codex login / agy，登录成功不等于额度，失败保留来源和旧值，Gemini 按组。消费库只读，按系统时区归日（缓存记录时区，离屏 fixture 锁定时区），未知价跳过，改价升 Pricing.version 重建缓存；先缓存再限时增量。JSONL 只走 Cost/JSONLReader.swift，块和文件局部 autoreleasepool，禁另写 read(upToCount:)。基准 >400 MB 失败，600 MB 告警，1.5 GB 受管重启。
+bash scripts/setup.sh 固定适配器；bash app/build.sh；bash app/test.sh [remote]；bash scripts/test-deploy-plan.sh；bash scripts/cost-bench.sh <tsv>；bash scripts/compare-pages.sh <主干App>；swift scripts/check-window.swift --assert-healthy。固定图 REVERIE_FIXTURE=quota-design、实时图 REVERIE_PAGE=cost、安装和副屏分别核验。仅 Reverie Local 稳定签名，禁 ad-hoc 部署；bash scripts/deploy.sh app/Reverie.app 保留加载、自启和运行状态，仅获准首次开自启用 --enable-autostart。bash scripts/rollback.sh <备份App> 回退，不手改服务，防睡锁屏。实装、弹窗、权限先确认。

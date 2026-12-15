@@ -45,7 +45,8 @@ enum Displays {
     static func all() -> [DisplayInfo] {
         NSScreen.screens.map { s in
             let id = id(of: s)
-            return DisplayInfo(id: id, uuid: uuid(of: id), name: s.localizedName, frame: s.frame, isPrimary: id == primaryID())
+            return DisplayInfo(id: id, uuid: uuid(of: id), name: s.localizedName, frame: s.frame,
+                               isPrimary: id == primaryID(), isBuiltin: CGDisplayIsBuiltin(id) != 0)
         }
     }
 

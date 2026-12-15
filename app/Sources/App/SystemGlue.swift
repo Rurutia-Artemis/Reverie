@@ -21,7 +21,7 @@ final class HotKey {
     private static var installed = false
     private let id: UInt32
 
-    /// 只能挑一个修饰键：快捷键一律「一个修饰键 + 一个键」，按着不费劲（主人定的，多键组合在这里写不出来）。
+    /// 只能挑一个修饰键：快捷键一律「一个修饰键 + 一个键」，按着不费劲。
     enum Modifier {
         case option, control, command
         var carbon: UInt32 {
@@ -61,7 +61,7 @@ final class HotKey {
         Self.handlers[id] = nil
     }
 
-    /// 快捷键：只留翻页，⌥↑ 上一页，⌥↓ 下一页（主人定，其余切换都在菜单栏）。
+    /// 快捷键：只留翻页，⌥↑ 上一页，⌥↓ 下一页（其余切换都在菜单栏，可在设置中开关）。
     /// 挑 ⌥ 的原因：⌃↑ / ⌃↓ 被调度中心占着，⌃← / ⌃→ 是切桌面，⌘↑ / ⌘↓ 是访达上一级和编辑器到顶到底。
     static let modifier = Modifier.option
     static let previousPageKey = UInt32(kVK_UpArrow)

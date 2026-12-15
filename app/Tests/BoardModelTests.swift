@@ -7,6 +7,7 @@ func runBoardModelTests() {
     testLegacyProviderOptOutMigration()
     testStudioQuotaPreview()
     testLegacyUltrawideGridMigration()
+    testPublicLaunchSettingsDefaultsAndMigration()
     MainActor.assumeIsolated { testStudioClassicFrames() }
     let screens: [(CGSize, BoardProfile, CGSize)] = [
         (.init(width: 2304, height: 528), .ultrawide, .init(width: 2304, height: 528)),
@@ -721,4 +722,39 @@ private func testLegacyUltrawideGridMigration() {
     let status = frames[page.widgets.firstIndex { $0.kind == .statusOverview }!]!
     let clock = frames[page.widgets.firstIndex { $0.kind == .clock }!]!
     expectTrue(status.maxY < clock.minY && clock.maxY == 500, "rail status and clock areas do not overlap and the clock sits at the bottom")
+}
+
+private func testPublicLaunchSettingsDefaultsAndMigration() {
+    let freshBackend = MemoryBackend()
+    let fresh = SettingsStore(backend: freshBackend)
+    expectEqual(fresh.language, .zh, "fresh install defaults to Chinese UI")
+    expectEqual(fresh.fontScheme, .alimama, "fresh install uses Alimama font")
+    expectFalse(fresh.cursorFenceEnabled, "fresh install leaves cursor lock off by default")
+    expectFalse(fresh.hotKeysEnabled, "fresh install leaves global hotkeys off by default")
+    expectEqual(fresh.allowedSources, SourceFilterLogic.defaultAllowedSources(netease: SourceCatalog.neteaseBundleID),
+                "fresh install enables all four known players")
+    // 模拟首次启动自动记住外接副屏后重启：不得误判为老安装而自动打开鼠标锁或全局快捷键。
+    fresh.targetDisplayUUID = "EXTERNAL-1"
+    let secondLaunch = SettingsStore(backend: freshBackend)
+    expectFalse(secondLaunch.cursorFenceEnabled, "second launch after fresh install keeps cursor lock off")
+    expectFalse(secondLaunch.hotKeysEnabled, "second launch after fresh install keeps global hotkeys off")
+    expectEqual(secondLaunch.allowedSources, SourceFilterLogic.defaultAllowedSources(netease: SourceCatalog.neteaseBundleID),
+                "second launch after fresh install keeps all four default players")
+
+    // 老安装升级（已有 targetDisplayUUID，从未改过音乐来源、无 allowedSources / pinnedSourceConfigured）：
+    // 保留原本仅网易云 + Apple Music，同时保留鼠标锁与全局快捷键开启。
+    let existingBackend = MemoryBackend()
+    existingBackend.set("DISPLAY-UUID", forKey: "targetDisplayUUID")
+    let migrated = SettingsStore(backend: existingBackend)
+    expectTrue(migrated.cursorFenceEnabled, "existing install preserves cursor lock on")
+    expectTrue(migrated.hotKeysEnabled, "existing install preserves global hotkeys on")
+    expectEqual(migrated.allowedSources, [SourceCatalog.neteaseBundleID, SourceFilterLogic.appleMusicBundleID],
+                "existing install without stored allowedSources keeps NetEase and Apple Music only")
+    migrated.cursorFenceEnabled = false
+    migrated.hotKeysEnabled = false
+    let reopened = SettingsStore(backend: existingBackend)
+    expectFalse(reopened.cursorFenceEnabled, "explicitly disabled cursor lock persists")
+    expectFalse(reopened.hotKeysEnabled, "explicitly disabled hotkeys persist")
+    expectEqual(reopened.allowedSources, [SourceCatalog.neteaseBundleID, SourceFilterLogic.appleMusicBundleID],
+                "migrated allowedSources persists across restarts")
 }

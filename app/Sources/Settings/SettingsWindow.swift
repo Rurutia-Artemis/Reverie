@@ -151,7 +151,7 @@ struct SettingsView: View {
             }
             Spacer(minLength: 16)
             deviceCard
-            Text(L("⌥↑ ⌥↓ 翻页", "⌥↑ ⌥↓ Turn pages"))
+            Text(settings.hotKeysEnabled ? L("⌥↑ ⌥↓ 翻页", "⌥↑ ⌥↓ Turn pages") : L("菜单栏切换页面", "Switch pages in menu bar"))
                 .font(settingsFont(13)).foregroundStyle(theme.text3)
                 .padding(.leading, 16).padding(.top, 12)
         }

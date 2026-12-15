@@ -74,7 +74,7 @@ struct Palette: Equatable, Sendable {
                                 glowWarm: 0.13, glowCool: 0.11, albumGlow: 0.7, shadow: 0.3, panelShadow: 0.10,
                                 playFill: Color(hex: 0x1D1D1F), playIcon: .white, bottomShade: .clear)
 
-    /// 淡粉：取自主人喜欢的音乐页中间那块粉（#F2A0BC 一带），底更柔、卡片近白带粉；彩色数字和圆环不变。
+    /// 淡粉：取自音乐页柔和粉色调（#F2A0BC 一带），底更柔、卡片近白带粉；彩色数字和圆环不变。
     static let pink = Palette(name: "pink", isLight: true, bg: Color(hex: 0xF4C9D6),
                               text: Color(hex: 0x1D1D1F), text2: Color(hex: 0x87596B), text3: Color(hex: 0xBC93A3),
                               panelTop: Color(hex: 0xFFF3F7), panelBottom: Color(hex: 0xFCE6EE),
@@ -219,7 +219,7 @@ enum QuotaColors {
         case "codex.weekly": return (Color(hex: 0x2F7BFF), Color(hex: 0x64D2FF))
         case "codex.fiveHour": return (Color(hex: 0x1FCF94), Color(hex: 0x7CF2C8))
         case "codex.codeReview": return (Color(hex: 0x14B8C8), Color(hex: 0x7EE8F0))
-        case "codex.credits": return (Color(hex: 0x5865F2), Color(hex: 0x9AA4FF))   // 靛蓝，主人 2026-12-07 选（原来的黄色不好看）
+        case "codex.credits": return (Color(hex: 0x5865F2), Color(hex: 0x9AA4FF))   // 靛蓝，与浅深底区分度高
         case "antigravity.weekly": return T.palette.isLight ? (Color(hex: 0x6A4BF0), Color(hex: 0xA08CFF)) : (Color(hex: 0x7B5CFF), Color(hex: 0xB7A3FF))
         case "antigravity.fiveHour": return T.palette.isLight ? (Color(hex: 0xB23AE0), Color(hex: 0xDD8CF7)) : (Color(hex: 0xC850F0), Color(hex: 0xF0A8FF))
         default:

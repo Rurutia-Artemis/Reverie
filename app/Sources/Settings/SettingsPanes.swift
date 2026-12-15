@@ -465,6 +465,10 @@ struct SettingsDisplay: View {
                         SettingsSwitch(title: L("自动挪开误入副屏的窗口", "Move stray windows off the display"), isOn: $settings.evictorEnabled)
                     }
                     SettingsHairline()
+                    SettingsItem(title: L("阻止光标移入副屏", "Keep pointer off second display")) {
+                        SettingsSwitch(title: L("阻止光标移入副屏", "Keep pointer off second display"), isOn: $settings.cursorFenceEnabled)
+                    }
+                    SettingsHairline()
                     SettingsItem(title: L("辅助功能权限", "Accessibility"),
                                  status: app.axTrusted ? SettingsStatus(text: L("已开启", "On"))
                                     : SettingsStatus(text: L("未开启，窗口挪不开", "Off · windows can’t be moved"), tone: .warn)) {
@@ -481,6 +485,10 @@ struct SettingsDisplay: View {
             }
             SettingsSection(title: L("系统", "System")) {
                 SettingsGroup {
+                    SettingsItem(title: L("全局翻页快捷键（⌥↑ / ⌥↓）", "Global page shortcuts (⌥↑ / ⌥↓)")) {
+                        SettingsSwitch(title: L("全局翻页快捷键（⌥↑ / ⌥↓）", "Global page shortcuts (⌥↑ / ⌥↓)"), isOn: $settings.hotKeysEnabled)
+                    }
+                    SettingsHairline()
                     SettingsItem(title: L("开机自动启动", "Launch at login")) {
                         SettingsSwitch(title: L("开机自动启动", "Launch at login"), isOn: Binding(get: { app.autostartOn }, set: { on in
                             DispatchQueue.global().async {

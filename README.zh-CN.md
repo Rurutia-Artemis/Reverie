@@ -12,13 +12,13 @@
 <p align="center"><img src="docs/screenshots/quota.zh.png" width="100%" alt="额度页：Claude、Codex、Antigravity 的额度圆环和订阅档位"></p>
 <p align="center"><img src="docs/screenshots/cost.zh.png" width="100%" alt="消费页：总环和三家各模型花费、按天柱状图"></p>
 
-**三页**，用 ⌥↑ / ⌥↓ 或菜单栏图标切（鼠标锁着进不了副屏）：
+**三页**，通过菜单栏图标切换（也可在设置里开启全局快捷键 `⌥↑ / ⌥↓` 和「阻止光标移入副屏」）：
 
-- **音乐** — 封面、歌名、同步歌词（可带翻译）、进度，上一首 / 播放 / 下一首。支持网易云音乐、Apple Music、Spotify、QQ 音乐，认哪几个由你勾。背景是封面模糊后铺开的，每首歌都换一种颜色。可选显示正在播放那个 App 的真实频谱。
-- **额度** — Claude Code、Codex、Antigravity 的额度（5 小时、每周、按模型如 Fable、Codex 余额）、订阅档位、周期进度和「用得偏快」提醒。直接问本机的 `claude`、`codex`、`agy` 命令行。另有 21 家额度 / 余额接口（DeepSeek、Kimi、智谱 GLM、MiniMax、OpenRouter 等）填自己的密钥就能开。
-- **消费** — 本机 Claude Code、Codex、Antigravity 的用量**按 API 价格折算**要花多少钱，按模型拆开，近 7 天或本月；总环、排行、趋势三种样式。（订阅用户付的是固定月费，这只是参考数，不是账单。）
+- **音乐** — 封面、歌名、同步歌词（可带翻译）、进度，上一首 / 播放 / 下一首。新装默认支持网易云音乐、Apple Music、Spotify、QQ 音乐，认哪几个由你勾。背景是封面模糊后铺开的，每首歌都换一种颜色。可选显示真实音频频谱（当前支持网易云音乐和 Apple Music，其余播放器或无歌词时自动显示动态示意波形）。
+- **额度** — Claude Code、Codex、Antigravity 的额度（5 小时、每周、按模型如 Fable、Codex 余额）、订阅档位、周期进度和「用得偏快」提醒。直接问本机的 `claude`、`codex`、`agy` 命令行（自动继承网络代理环境变量）。另有 21 家额度 / 余额接口（DeepSeek、Kimi、智谱 GLM、MiniMax、OpenRouter 等）填自己的密钥就能开。
+- **消费** — 本机 Claude Code、Codex、Antigravity 的用量**按 API 价格折算**要花多少钱，按模型拆开，按你的系统时区归日统计近 7 天或本月；总环、排行、趋势三种样式。（订阅用户付的是固定月费，这只是参考数，不是账单。）
 
-主题：黑、白、奶黄、淡粉，或跟随系统。界面中文 / English 可切。
+主题：黑、白、奶黄、淡粉，或跟随系统。界面默认中文，可在设置右上角切换 English；全界面统一采用内嵌阿里妈妈方圆体。
 
 ## 什么尺寸的屏都行，版式自己摆
 
@@ -50,15 +50,31 @@ bash scripts/install.sh app/Reverie.app --enable-autostart  # 首次安装：装
 
 为什么要证书：macOS 把「辅助功能」授权绑在签名身份上。签名身份稳定，重编也不用重新授权；没有证书时 `build.sh` 会退回临时签名，每次编完都得重新点授权。
 
-第一次运行会自动选最小的那块非主屏并记住，可以在 设置 → 屏幕与通用 里改。
+第一次运行会自动选最小的那块**外接非主屏**（跳过笔记本自带屏）并记住，可以在 设置 → 屏幕与通用 里改；鼠标隔栏与全局翻页快捷键 `⌥↑ / ⌥↓` 新装默认关闭，按需在设置里打开即可。
+
+**副屏硬件提醒**：副屏需要能被 macOS 识别为标准扩展显示器，优先推荐 HDMI 或 USB-C 视频直连的小屏（如便携屏、带鱼条形屏、随航 iPad 等）；部分仅靠 USB 传图且需专用驱动的百元机箱屏可能无法直接免驱使用。
+
+### 卸载
+
+```bash
+launchctl bootout "gui/$(id -u)/com.local.reverie" 2>/dev/null || true
+rm -rf /Applications/Reverie.app ~/Library/LaunchAgents/com.local.reverie.plist
+# 如需一并清除本机缓存、日志和偏好设置（可选）：
+rm -rf ~/Library/Application\ Support/Reverie ~/Library/Logs/Reverie
+defaults delete com.local.reverie 2>/dev/null || true
+```
 
 > [!TIP]
 > 想改点什么——换个积木、改个颜色、接一个新的数据来源？让 AI 编程助手来改。看 **[用 AI 助手改造 Reverie](docs/customize-with-ai.zh-CN.md)**。
 
+## 安卓局域网副屏（实验性 · 社区可继续开发）
+
+仓库里保留了完整编写的原生安卓客户端（`android/`，Kotlin + Jetpack Compose）与 macOS 局域网 WebSocket 服务端（`app/Sources/Remote/`），通信协议与示例报文见 [docs/android/README.md](docs/android/README.md) 与 [docs/android/protocol.md](docs/android/protocol.md)。该模块尚未在真机环境完成验收，目前 macOS 端默认关闭未在设置界面开放开关，留给有安卓闲置设备或有兴趣的开发者继续完善。
+
 ## 会请求的授权
 
-- **辅助功能** — 把落到副屏的其它窗口挪回主屏，并防止光标进入副屏。
-- **系统录音** — 只有打开真实频谱才要；只听正在播放的那个 App，不录音、不存盘。
+- **辅助功能** — 用于把落到副屏的其它窗口挪回主屏，以及（开启鼠标隔栏时）防止光标进入副屏。
+- **系统录音** — 仅在你手动切换到「真实频谱」模式时才触发；只监听正在播放的音乐应用（网易云音乐或 Apple Music），不录音、不存盘。歌词模式或无歌词时绝不触发。
 - **登录项** — 开了开机自启才会有。
 
 ## 隐私
@@ -90,9 +106,9 @@ swift scripts/check-window.swift                              # 副屏上现在�
 
 与 Anthropic、OpenAI、Google、网易及上面提到的各家服务均无关联；各名称是其所有者的商标。
 
-## 许可证
+## 许可证（源码公开 · 禁止商用）
 
-[PolyForm Noncommercial 1.0.0](./LICENSE) © 2026 [Rurutia-Artemis](https://github.com/Rurutia-Artemis)
+[PolyForm Noncommercial 1.0.0](./LICENSE) © 2026 [Rurutia-Artemis](https://github.com/Rurutia-Artemis)（Source-Available，非 OSI 开源协议）
 
 - **禁止商用。** 非商业用途可以免费使用、修改和分享。
 - **必须保留作者署名。** 分享原版或改过的版本，都要带上 `LICENSE` 里 `Required Notice` 那一行（作者和项目链接）和许可证条款。

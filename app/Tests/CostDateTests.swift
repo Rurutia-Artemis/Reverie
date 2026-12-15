@@ -157,3 +157,74 @@ private func testAntigravityFutureStepOnReprice() throws {
         expectEqual(rows, CostStore.fullScanRows(home: home.path), "repriced scan still matches an empty-cache scan")
     }
 }
+
+func testTimeZoneAwarenessAndCacheCompatibility() {
+    let saved = CostParse.timeZone
+    defer { CostParse.timeZone = saved }
+    let instant = CostParse.date("2026-12-07T15:30:00Z")!
+    CostParse.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+    expectEqual(CostParse.dayKey(instant), 20261208, "15:30Z is Dec 8 in Tokyo")
+    CostParse.timeZone = TimeZone(identifier: "America/New_York")!
+    expectEqual(CostParse.dayKey(instant), 20261207, "15:30Z is still Dec 7 in New York")
+
+    let legacyCache = CostStore.Cache(version: 3, pricing: Pricing.version, timeZone: nil, files: [:], dynamicPrices: [:])
+    expectTrue(CostStore.cacheCompatible(legacyCache, currentTimeZone: "Asia/Tokyo"),
+               "legacy cache without timeZone stays valid in Tokyo")
+    expectFalse(CostStore.cacheCompatible(legacyCache, currentTimeZone: "America/New_York"),
+                "legacy Tokyo cache invalidates outside Tokyo")
+    let nyCache = CostStore.Cache(version: 3, pricing: Pricing.version, timeZone: "America/New_York", files: [:], dynamicPrices: [:])
+    expectTrue(CostStore.cacheCompatible(nyCache, currentTimeZone: "America/New_York"),
+               "matching timeZone cache is reused")
+    expectFalse(CostStore.cacheCompatible(nyCache, currentTimeZone: "Asia/Shanghai"),
+                "changing timeZone invalidates cache")
+
+    // scan 入口遇时区不匹配的旧缓存必须从新时区重扫，且不保留旧时区归日。
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("reverie-tz-\(UUID())").resolvingSymlinksInPath()
+    defer { try? fm.removeItem(at: home) }
+    let folder = home.appendingPathComponent(".claude/projects")
+    try! fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("s.jsonl")
+    let line = #"{"timestamp":"2026-12-07T15:30:00Z","message":{"id":"m1","model":"claude-opus-4-6","usage":{"input_tokens":1000000,"output_tokens":0}}}"# + "\n"
+    try! line.write(to: file, atomically: true, encoding: .utf8)
+    let now = CostParse.date("2026-12-07T16:00:00Z")!
+    try! fm.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+
+    CostParse.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+    let tokyoScan = CostStore.scan(from: CostStore.Cache(), home: home.path, now: now)
+    expectEqual(tokyoScan.cache.timeZone, "Asia/Tokyo", "scan tags cache with Tokyo timezone")
+    expectEqual(tokyoScan.cache.files.values.first?.rows.first?.day, 20261208, "Tokyo scan buckets 15:30Z into Dec 8")
+
+    CostParse.timeZone = TimeZone(identifier: "America/New_York")!
+    let nyScan = CostStore.scan(from: tokyoScan.cache, home: home.path, now: now)
+    expectEqual(nyScan.cache.timeZone, "America/New_York", "scan resets stale Tokyo cache to New York")
+    expectEqual(nyScan.cache.files.values.first?.rows.first?.day, 20261207, "New York scan re-buckets 15:30Z into Dec 7")
+
+    // 运行期切换时区：清空旧汇总并显示统计中（不发布假 $0），且丢弃旧代次在途扫描结果。
+    CostParse.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+    let store = CostStore()
+    let appliedTokyo = store.applyScanResult(tokyoScan, generation: 0, expectedTimeZone: "Asia/Tokyo", now: now)
+    expectTrue(appliedTokyo, "initial Tokyo scan applies")
+    expectTrue(store.summary != nil && store.totals != nil, "initial summary and totals populated")
+
+    CostParse.timeZone = TimeZone(identifier: "America/New_York")!
+    store.handleTimeZoneChange(to: "America/New_York", now: now)
+    expectTrue(store.summary == nil && store.totals == nil, "timezone switch clears stale summary instead of publishing fake $0")
+    expectTrue(store.scanning, "timezone switch enters scanning state")
+
+    // 重建期间遇到跨日定时检查或切换统计周期，绝不能拿空缓存发布假 $0。
+    store.setPeriod(.month)
+    expectTrue(store.summary == nil && store.totals == nil, "switching period during timezone rebuild does not publish fake $0")
+    store.refreshForClockTick(now: now.addingTimeInterval(24 * 3600))
+    expectTrue(store.summary == nil && store.totals == nil, "day tick during timezone rebuild does not publish fake $0")
+    store.setPeriod(.week)
+
+    let staleRejected = store.applyScanResult(tokyoScan, generation: 0, expectedTimeZone: "Asia/Tokyo", now: now)
+    expectFalse(staleRejected, "stale in-flight Tokyo scan is discarded after timezone switch")
+    expectTrue(store.summary == nil && store.totals == nil, "discarded stale scan does not repopulate old-timezone totals")
+
+    let appliedNY = store.applyScanResult(nyScan, generation: 1, expectedTimeZone: "America/New_York", now: now)
+    expectTrue(appliedNY, "fresh New York scan applies")
+    expectEqual(store.totals?.day, 20261207, "applied New York totals use Dec 7 day key")
+    expectFalse(store.scanning, "completed New York scan clears scanning state")
+}

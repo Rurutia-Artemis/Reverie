@@ -40,6 +40,7 @@ enum VariableFont {
     private static let wght: UInt32 = 0x7767_6874   // 'wght'
     private static let bevl: UInt32 = 0x4245_564C   // 'BEVL'
     private static var cache: [String: Font] = [:]
+    private static var nsCache: [String: NSFont] = [:]
 
     static let baseDescriptor: CTFontDescriptor? = {
         let candidates = [
@@ -55,14 +56,24 @@ enum VariableFont {
 
     static var isAvailable: Bool { baseDescriptor != nil }
 
-    static func font(size: CGFloat, weight: Double, bevel: Double) -> Font? {
+    static func nsFont(size: CGFloat, weight: Double, bevel: Double) -> NSFont? {
         guard let base = baseDescriptor else { return nil }
         let w = min(700, max(200, weight)), b = min(100, max(1, bevel))
         let key = "\(size)-\(w)-\(b)"
-        if let f = cache[key] { return f }
+        if let f = nsCache[key] { return f }
         var d = CTFontDescriptorCreateCopyWithVariation(base, NSNumber(value: wght), CGFloat(w))
         d = CTFontDescriptorCreateCopyWithVariation(d, NSNumber(value: bevl), CGFloat(b))
-        let f = Font(CTFontCreateWithFontDescriptor(d, size, nil))
+        let f = CTFontCreateWithFontDescriptor(d, size, nil) as NSFont
+        nsCache[key] = f
+        return f
+    }
+
+    static func font(size: CGFloat, weight: Double, bevel: Double) -> Font? {
+        guard let nf = nsFont(size: size, weight: weight, bevel: bevel) else { return nil }
+        let w = min(700, max(200, weight)), b = min(100, max(1, bevel))
+        let key = "\(size)-\(w)-\(b)"
+        if let f = cache[key] { return f }
+        let f = Font(nf)
         cache[key] = f
         return f
     }

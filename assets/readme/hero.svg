@@ -42,7 +42,7 @@
     <text x="0" y="152" font-size="30" font-weight="500" fill="#F5F5F7">A spare second screen becomes a music</text>
     <text x="0" y="192" font-size="30" font-weight="500" fill="#F5F5F7">panel and an AI usage dashboard.</text>
     <g transform="translate(0 232)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" fill="#9C9CA3">
-      <text x="0" y="0">Swift · macOS 14+ · Claude · Codex · Antigravity · MIT</text>
+      <text x="0" y="0">Swift · macOS 14+ · Claude · Codex · Antigravity · Noncommercial</text>
     </g>
     <!-- sunset motif from the app icon -->
     <g transform="translate(0 258)">

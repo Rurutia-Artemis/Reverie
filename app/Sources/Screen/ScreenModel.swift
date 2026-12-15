@@ -9,10 +9,20 @@ struct DisplayInfo: Equatable {
     let name: String
     let frame: CGRect
     let isPrimary: Bool      // CGMainDisplayID 那块（菜单栏所在、全局坐标原点）
+    let isBuiltin: Bool
+
+    init(id: UInt32, uuid: String, name: String, frame: CGRect, isPrimary: Bool, isBuiltin: Bool = false) {
+        self.id = id
+        self.uuid = uuid
+        self.name = name
+        self.frame = frame
+        self.isPrimary = isPrimary
+        self.isBuiltin = isBuiltin
+    }
 }
 
 enum TargetResolver {
-    /// 解析顺序：记住的 UUID → 名字 → （只在还没记住任何屏时）最小的那块非主屏 → 无。绝不退到主屏。
+    /// 解析顺序：记住的 UUID → 名字 → （只在还没记住任何屏时）最小的那块外接非主屏（跳过笔记本内置屏）→ 无。绝不退到主屏。
     /// 记住了某块屏之后它不在就隐藏，不会跑到别的屏上去。
     static func resolve(displays: [DisplayInfo], preferredUUID: String?, preferredName: String) -> DisplayInfo? {
         if let uuid = preferredUUID, !uuid.isEmpty, let hit = displays.first(where: { $0.uuid == uuid && !$0.isPrimary }) {
@@ -24,7 +34,7 @@ enum TargetResolver {
         }
         guard preferredUUID == nil || preferredUUID == "" else { return nil }
         return displays
-            .filter { !$0.isPrimary }
+            .filter { !$0.isPrimary && !$0.isBuiltin }
             .sorted { a, b in
                 let sa = a.frame.width * a.frame.height, sb = b.frame.width * b.frame.height
                 return sa == sb ? a.id < b.id : sa < sb

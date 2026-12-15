@@ -82,7 +82,7 @@ struct StudioStage: View {
                                              known: quota.snapshot?.items ?? [], showUsed: settings.quotaShowUsed,
                                              plans: planBadges(settings, quota)) },
             cost: { Fixtures.cost(month: ($0 ?? settings.costPeriod) == .month) },
-            costStyle: settings.costStyle, coverStyle: settings.coverStyle, todayCost: 51.6)
+            costStyle: settings.costStyle, coverStyle: settings.coverStyle, todayCost: 54.2)
     }
 
     @ViewBuilder private var picture: some View {
@@ -93,7 +93,7 @@ struct StudioStage: View {
                           showTranslation: settings.lyricsTranslation, coverStyle: settings.coverStyle,
                           showBeat: settings.musicRight == .visualizer)
             case .quota:
-                QuotaPage(vm: sampleQuota(nil), onSelectPage: { _ in }, todayCost: 51.6)
+                QuotaPage(vm: sampleQuota(nil), onSelectPage: { _ in }, todayCost: 54.2)
             case .cost:
                 CostPage(vm: Fixtures.cost(month: settings.costPeriod == .month), style: settings.costStyle, onSelectPage: { _ in })
             case .mixed:

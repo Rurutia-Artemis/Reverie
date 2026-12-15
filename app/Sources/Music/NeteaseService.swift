@@ -22,15 +22,8 @@ enum NeteaseService {
                   let songs = (obj["result"] as? [String: Any])?["songs"] as? [[String: Any]], !songs.isEmpty else {
                 completion(nil); return
             }
-            let lt = title.lowercased(), la = artist.lowercased()
-            func artistOf(_ s: [String: Any]) -> String {
-                (((s["ar"] as? [[String: Any]]) ?? (s["artists"] as? [[String: Any]]) ?? [])
-                    .compactMap { $0["name"] as? String }).joined(separator: "/").lowercased()
-            }
-            let best = songs.first { ($0["name"] as? String)?.lowercased() == lt && !la.isEmpty && (artistOf($0).contains(la) || la.contains(artistOf($0))) }
-                ?? songs.first { ($0["name"] as? String)?.lowercased() == lt }
-                ?? songs[0]
-            guard let id = best["id"] as? Int else { completion(nil); return }
+            guard let best = NeteaseMatch.pick(from: songs, title: title, artist: artist),
+                  let id = best["id"] as? Int else { completion(nil); return }
             var pic = ((best["al"] as? [String: Any]) ?? (best["album"] as? [String: Any]))?["picUrl"] as? String
             if let p = pic, p.hasPrefix("http://") { pic = "https://" + p.dropFirst(7) }
             // 发行年份（publishTime 毫秒）与专辑里的曲序（no），拿不到就不显示。

@@ -131,8 +131,10 @@ struct QuotaVM {
 
 enum TimeText {
     static let tokyo = TimeZone(identifier: "Asia/Tokyo") ?? .current
+    /// 默认跟随系统当前时区；离屏固定数据出图可临时覆盖。
+    nonisolated(unsafe) static var timeZone: TimeZone = .autoupdatingCurrent
     static func weekday(_ d: Date) -> String {
-        var c = Calendar(identifier: .gregorian); c.timeZone = tokyo
+        var c = Calendar(identifier: .gregorian); c.timeZone = timeZone
         let i = c.component(.weekday, from: d) - 1
         return L(["周日", "周一", "周二", "周三", "周四", "周五", "周六"][i], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][i])
     }
@@ -144,12 +146,12 @@ enum TimeText {
         return ["Su": "Sun", "Mo": "Mon", "Tu": "Tue", "We": "Wed", "Th": "Thu", "Fr": "Fri", "Sa": "Sat"][short] ?? short
     }
     private static func formatter(_ zh: String, _ en: String) -> DateFormatter {
-        let f = DateFormatter(); f.timeZone = tokyo
+        let f = DateFormatter(); f.timeZone = timeZone
         if Lang.current == .en { f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = en } else { f.dateFormat = zh }
         return f
     }
     static func hm(_ d: Date) -> String {
-        let f = DateFormatter(); f.timeZone = tokyo; f.dateFormat = "HH:mm"; return f.string(from: d)
+        let f = DateFormatter(); f.timeZone = timeZone; f.dateFormat = "HH:mm"; return f.string(from: d)
     }
     static func clock(_ d: Date) -> String { hm(d) }
     static func monthDay(_ d: Date) -> String {
