@@ -18,8 +18,6 @@ struct BoardWidgetInspector: View {
             Rectangle().fill(theme.hairline).frame(height: 1).accessibilityHidden(true)
             SettingsScroll(snapshot: snapshot) {
                 VStack(alignment: .leading, spacing: 0) { options }
-                    .frame(maxWidth: 560, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -56,12 +54,13 @@ struct BoardWidgetInspector: View {
     }
 
     private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 12) {
             Text(title).font(settingsFont(14, 560)).lineLimit(1).fixedSize()
-            Spacer(minLength: 6)
+            Spacer(minLength: 12)
             content()
         }
-        .frame(minHeight: 40)
+        .padding(.horizontal, 20)
+        .frame(minHeight: 48)
     }
 
     // MARK: 显示内容
@@ -72,11 +71,11 @@ struct BoardWidgetInspector: View {
             row(L("标题", "Title")) {
                 SettingsField(title: L("标题", "Title"), value: text(\.customTitle, limit: BoardDocument.maxTitleCharacters),
                               snapshot: snapshot, placeholder: L("今日速览", "Today"), height: 32)
-                    .frame(maxWidth: 180)
+                    .frame(maxWidth: 220)
                     .disabled(!widget.config.showTitle)
-                Toggle(L("显示标题", "Show title"), isOn: config(\.showTitle))
-                    .toggleStyle(SettingsToggleStyle(compact: true, iconOnly: true))
+                SettingsSwitch(title: L("显示标题", "Show title"), isOn: config(\.showTitle))
             }
+            SettingsHairline()
             checks([(L("更新时间", "Updated"), \.showUpdated), (L("偏快提醒", "Fast pace"), \.showFastWarn),
                     (L("今日消费", "Today’s spend"), \.showTodayCost), (L("周期与变化", "Period & change"), \.showCostPeriodAndDelta)])
         case .clock:
@@ -89,7 +88,14 @@ struct BoardWidgetInspector: View {
                     }
                 }
             }
-            checks([(L("日期", "Date"), \.showDate), (L("星期", "Weekday"), \.showWeekday)])
+            SettingsHairline()
+            row(L("显示日期", "Show date")) {
+                SettingsSwitch(title: L("显示日期", "Show date"), isOn: config(\.showDate))
+            }
+            SettingsHairline()
+            row(L("显示星期", "Show weekday")) {
+                SettingsSwitch(title: L("显示星期", "Show weekday"), isOn: config(\.showWeekday))
+            }
         case .quotaProvider:
             quotaOptions
         case .musicCover:
@@ -111,6 +117,7 @@ struct BoardWidgetInspector: View {
                     }
                 }
             }
+            SettingsHairline()
             row(L("翻译", "Translation")) {
                 SettingsSegments(choices: [nil, true, false], value: config(\.showTranslation), compact: true) {
                     switch $0 {
@@ -122,13 +129,18 @@ struct BoardWidgetInspector: View {
             }
         case .costOverview:
             periodRow
-            checks([(L("总环", "Ring"), \.showRing)])
+            SettingsHairline()
+            row(L("显示总环", "Show ring")) {
+                SettingsSwitch(title: L("显示总环", "Show ring"), isOn: config(\.showRing))
+            }
         case .costDetail:
             row(L("样式", "Style")) {
                 SettingsChoice(title: L("样式", "Style"), choices: [nil, .columns, .ranking, .trend, .bars],
                                value: config(\.style), compact: true, label: styleName)
             }
+            SettingsHairline()
             periodRow
+            SettingsHairline()
             sourceChecks
         }
     }
@@ -143,15 +155,18 @@ struct BoardWidgetInspector: View {
     }
 
     private func checks(_ items: [(String, WritableKeyPath<WidgetConfig, Bool>)]) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], alignment: .leading, spacing: 2) {
+        let cols = items.count >= 3 ? [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16), GridItem(.flexible())]
+            : [GridItem(.flexible(), spacing: 16), GridItem(.flexible())]
+        return LazyVGrid(columns: cols, alignment: .leading, spacing: 4) {
             ForEach(items, id: \.0) { title, key in SettingsCheck(title: title, isOn: config(key)) }
         }
-        .padding(.top, 4)
+        .padding(.horizontal, 20).padding(.vertical, 10)
     }
 
     private var sourceChecks: some View {
         let chosen = widget.config.spendSources ?? CostProvider.allCases
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], alignment: .leading, spacing: 2) {
+        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16), GridItem(.flexible())],
+                         alignment: .leading, spacing: 4) {
             ForEach(CostProvider.allCases, id: \.self) { provider in
                 let on = chosen.contains(provider)
                 SettingsCheck(title: provider.displayName, isOn: Binding(get: { on }, set: { value in
@@ -164,7 +179,7 @@ struct BoardWidgetInspector: View {
                 .disabled(on && chosen.count == 1)
             }
         }
-        .padding(.top, 4)
+        .padding(.horizontal, 20).padding(.vertical, 10)
     }
 
     private func styleName(_ style: WidgetCostStyle?) -> String {
@@ -177,7 +192,7 @@ struct BoardWidgetInspector: View {
         }
     }
 
-    // MARK: 额度积木：条目默认跟随额度页，点一下就改成这块自己的
+    // MARK: 额度积木：全宽左右双栏，消除右侧大片空白；条目默认跟随额度页，点一下就改成这块自己的
 
     private var quotaOptions: some View {
         let provider = widget.config.provider
@@ -185,53 +200,71 @@ struct BoardWidgetInspector: View {
         let own = widget.config.selectedItems
         let chosen = widget.config.quotaIDs(global: settings.quotaSelected)
         let items = chosen + known.filter { !chosen.contains($0) }
-        return VStack(alignment: .leading, spacing: 0) {
-            row(L("服务", "Provider")) {
-                SettingsChoice(title: L("服务", "Provider"), choices: QuotaProvider.allCases, value: Binding(
-                    get: { provider },
-                    set: {
-                        var edited = widget
-                        edited.config.provider = $0
-                        edited.config.selectedItems = nil
-                        change(edited, nil)
-                    }), compact: true, label: \.settingsName)
-            }
-            row(L("条目", "Items")) {
-                if own == nil {
-                    Text(L("跟随额度页", "Same as Usage page")).font(settingsFont(13)).foregroundStyle(theme.text2)
-                } else {
-                    Button(L("恢复跟随", "Use Usage page")) {
-                        var edited = widget
-                        edited.config.selectedItems = nil
-                        change(edited, nil)
+        return HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                row(L("服务", "Provider")) {
+                    SettingsChoice(title: L("服务", "Provider"), choices: QuotaProvider.allCases, value: Binding(
+                        get: { provider },
+                        set: {
+                            var edited = widget
+                            edited.config.provider = $0
+                            edited.config.selectedItems = nil
+                            change(edited, nil)
+                        }), compact: true, label: \.settingsName)
+                }
+                SettingsHairline()
+                row(L("显示档位铭牌", "Show plan badge")) {
+                    SettingsSwitch(title: L("显示档位铭牌", "Show plan badge"), isOn: config(\.showPlanBadge))
+                }
+                if let legacy = widget.config.legacyPlanBadge {
+                    SettingsHairline()
+                    HStack(spacing: 8) {
+                        Text(L("升级前本块铭牌：\(legacy)", "Pre-update badge: \(legacy)"))
+                            .font(settingsFont(12, 560)).foregroundStyle(theme.text2)
+                            .lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 6)
+                        Button(L("设为账号铭牌", "Use for account")) { change(settings.adoptLegacyPlanBadge(widget), nil) }
+                            .buttonStyle(SettingsButtonStyle(height: 26, padding: 10))
                     }
-                    .buttonStyle(SettingsButtonStyle(height: 28, padding: 10))
+                    .padding(.horizontal, 20).padding(.vertical, 10)
                 }
             }
-            if items.isEmpty {
-                Text(L("还没有读到这家的条目", "No items read yet")).font(settingsFont(13)).foregroundStyle(theme.text2)
-            } else {
-                FlowChips(spacing: 6, trailing: false) {
-                    ForEach(items, id: \.self) { id in
-                        let order = chosen.firstIndex(of: id).map { $0 + 1 }
-                        SettingsOrderChip(title: itemTitle(id), order: order, muted: own == nil) { toggleItem(id, from: chosen) }
-                            .disabled(order == nil && chosen.count >= QuotaSelection.perProvider)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            SettingsCheck(title: L("档位铭牌", "Plan badge"), isOn: config(\.showPlanBadge)).padding(.top, 8)
-            if let legacy = widget.config.legacyPlanBadge {
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+
+            Rectangle().fill(theme.hairline).frame(width: 1).accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Text(L("升级前本块铭牌：\(legacy)", "Pre-update badge: \(legacy)"))
-                        .font(settingsFont(12, 560)).foregroundStyle(theme.text2)
-                        .lineLimit(1).truncationMode(.tail)
-                    Button(L("设为账号铭牌", "Use for account")) { change(settings.adoptLegacyPlanBadge(widget), nil) }
-                        .buttonStyle(SettingsButtonStyle(height: 26, padding: 10))
+                    Text(L("显示条目", "Items")).font(settingsFont(14, 560)).lineLimit(1)
+                    Spacer(minLength: 8)
+                    if own == nil {
+                        Text(L("跟随额度页", "Same as Usage page")).font(settingsFont(13)).foregroundStyle(theme.text2)
+                    } else {
+                        Button(L("恢复跟随", "Use Usage page")) {
+                            var edited = widget
+                            edited.config.selectedItems = nil
+                            change(edited, nil)
+                        }
+                        .buttonStyle(SettingsButtonStyle(height: 28, padding: 10))
+                    }
                 }
-                .padding(.top, 6)
+                if items.isEmpty {
+                    Text(L("还没有读到这家的条目", "No items read yet")).font(settingsFont(13)).foregroundStyle(theme.text2)
+                } else {
+                    FlowChips(spacing: 6, trailing: false) {
+                        ForEach(items, id: \.self) { id in
+                            let order = chosen.firstIndex(of: id).map { $0 + 1 }
+                            SettingsOrderChip(title: itemTitle(id), order: order, muted: own == nil) { toggleItem(id, from: chosen) }
+                                .disabled(order == nil && chosen.count >= QuotaSelection.perProvider)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
+            .padding(.horizontal, 20).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func itemTitle(_ id: String) -> String {

@@ -20,11 +20,19 @@ struct SettingsAppearance: View {
                     .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
                 }
             }
-            SettingsSection(title: L("字体", "Typeface"), meta: FontScheme.alimama.title) {
+            SettingsSection(title: L("字体", "Typeface"), meta: GlobalFont.displayName(settings.globalFont)) {
                 SettingsGroup {
                     HStack(alignment: .center, spacing: 0) {
                         specimen
                         VStack(spacing: 0) {
+                            SettingsItem(title: L("全局字体", "Global font")) {
+                                SettingsChoice(title: L("全局字体", "Global font"),
+                                               choices: FontChoices.global(current: settings.globalFont, snapshot: snapshot),
+                                               value: $settings.globalFont) {
+                                    GlobalFont.displayName($0)
+                                }
+                            }
+                            SettingsHairline()
                             let weight = Int(settings.fontWeightAdjust)
                             SettingsItem(title: L("粗细", "Weight")) {
                                 SettingsSlider(title: L("粗细", "Weight"),
@@ -34,11 +42,15 @@ struct SettingsAppearance: View {
                                     .frame(maxWidth: 360)
                             }
                             SettingsHairline()
-                            SettingsItem(title: L("圆角", "Roundness")) {
+                            let isAlimama = GlobalFont.isBundled(settings.globalFont)
+                            SettingsItem(title: L("圆角", "Roundness"),
+                                         status: isAlimama ? nil : SettingsStatus(text: L("仅阿里妈妈方圆体支持", "Alimama FangYuanTi only"), tone: .idle)) {
                                 SettingsSlider(title: L("圆角", "Roundness"), reading: "\(Int(settings.fontBevel))",
                                                start: L("方", "Square"), end: L("圆", "Round"),
                                                value: $settings.fontBevel, range: 1...100)
                                     .frame(maxWidth: 360)
+                                    .disabled(!isAlimama)
+                                    .opacity(isAlimama ? 1 : 0.45)
                             }
                             SettingsHairline()
                             SettingsItem(title: L("日文假名", "Japanese kana")) {
@@ -196,14 +208,33 @@ struct SettingsMusic: View {
     private struct Source: Identifiable {
         let id: String
         let name: String
-        let tile: SettingsTile
+        let symbol: String
+        let colors: (UInt32, UInt32)
     }
 
     private var sources: [Source] {
-        [Source(id: SourceCatalog.neteaseBundleID, name: L("网易云音乐", "NetEase Music"), tile: SettingsTile(mark: L("网", "N"), colors: (0xE5383B, 0xF2545B))),
-         Source(id: SourceFilterLogic.appleMusicBundleID, name: "Apple Music", tile: SettingsTile(mark: "♪", colors: (0xFA2D55, 0xFF6482))),
-         Source(id: "com.spotify.client", name: "Spotify", tile: SettingsTile(mark: "S", colors: (0x1AAE52, 0x36C96E))),
-         Source(id: "com.tencent.QQMusicMac", name: L("QQ 音乐", "QQ Music"), tile: SettingsTile(mark: "Q", colors: (0x21B26F, 0xF2C230)))]
+        [Source(id: SourceCatalog.neteaseBundleID, name: L("网易云音乐", "NetEase Music"), symbol: "opticaldisc.fill", colors: (0xE5383B, 0xF2545B)),
+         Source(id: SourceFilterLogic.appleMusicBundleID, name: "Apple Music", symbol: "music.note", colors: (0xFA2D55, 0xFF6482)),
+         Source(id: SourceFilterLogic.spotifyBundleID, name: "Spotify", symbol: "dot.radiowaves.left.and.right", colors: (0x1AAE52, 0x36C96E)),
+         Source(id: SourceFilterLogic.qqMusicBundleID, name: L("QQ 音乐", "QQ Music"), symbol: "music.quarternote.3", colors: (0x21B26F, 0xF2C230))]
+    }
+
+    /// 优先直接读取 macOS 上已安装应用的真实图标；本机未安装或离屏出图时回退到低饱和音乐符号块。
+    @ViewBuilder private func sourceIcon(_ source: Source) -> some View {
+        let appURL = snapshot ? nil : NSWorkspace.shared.urlForApplication(withBundleIdentifier: source.id)
+        if let appURL {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 32, height: 32)
+                .accessibilityHidden(true)
+        } else {
+            let installed = snapshot ? source.id != SourceFilterLogic.qqMusicBundleID : false
+            SettingsTile(mark: "", colors: source.colors, symbol: source.symbol)
+                .opacity(installed ? 1 : 0.45)
+                .saturation(installed ? 1 : 0.4)
+        }
     }
 
     var body: some View {
@@ -243,7 +274,7 @@ struct SettingsMusic: View {
                 SettingsGroup {
                     ForEach(Array(sources.enumerated()), id: \.element.id) { index, source in
                         if index > 0 { SettingsHairline(leading: 62) }
-                        SettingsItem(title: source.name, status: status(source.id), leading: { source.tile }) {
+                        SettingsItem(title: source.name, status: status(source.id), leading: { sourceIcon(source) }) {
                             SettingsSwitch(title: source.name, isOn: Binding(
                                 get: { settings.allowedSources.isEmpty || settings.allowedSources.contains(source.id) },
                                 set: { on in
@@ -483,12 +514,27 @@ struct SettingsDisplay: View {
                     }
                 }
             }
-            SettingsSection(title: L("系统", "System")) {
+            SettingsSection(title: L("快捷键", "Shortcuts"), meta: shortcutSummary) {
                 SettingsGroup {
-                    SettingsItem(title: L("全局翻页快捷键（⌥↑ / ⌥↓）", "Global page shortcuts (⌥↑ / ⌥↓)")) {
-                        SettingsSwitch(title: L("全局翻页快捷键（⌥↑ / ⌥↓）", "Global page shortcuts (⌥↑ / ⌥↓)"), isOn: $settings.hotKeysEnabled)
+                    SettingsItem(title: L("启用全局翻页快捷键", "Global page shortcuts")) {
+                        SettingsSwitch(title: L("启用全局翻页快捷键", "Global page shortcuts"), isOn: $settings.hotKeysEnabled)
                     }
                     SettingsHairline()
+                    SettingsItem(title: L("修饰键", "Modifier")) {
+                        SettingsSegments(choices: HotKeyModifier.allCases, value: $settings.hotKeyModifier, label: \.symbol)
+                            .disabled(!settings.hotKeysEnabled)
+                            .opacity(settings.hotKeysEnabled ? 1 : 0.45)
+                    }
+                    SettingsHairline()
+                    SettingsItem(title: L("翻页按键", "Page keys")) {
+                        SettingsSegments(choices: HotKeyKeys.allCases, value: $settings.hotKeyKeys, label: \.title)
+                            .disabled(!settings.hotKeysEnabled)
+                            .opacity(settings.hotKeysEnabled ? 1 : 0.45)
+                    }
+                }
+            }
+            SettingsSection(title: L("系统", "System")) {
+                SettingsGroup {
                     SettingsItem(title: L("开机自动启动", "Launch at login")) {
                         SettingsSwitch(title: L("开机自动启动", "Launch at login"), isOn: Binding(get: { app.autostartOn }, set: { on in
                             DispatchQueue.global().async {
@@ -500,6 +546,12 @@ struct SettingsDisplay: View {
                 }
             }
         }
+    }
+
+    private var shortcutSummary: String {
+        guard settings.hotKeysEnabled else { return L("已关闭", "Off") }
+        let m = settings.hotKeyModifier.symbol
+        return "\(m)\(settings.hotKeyKeys.previousSymbol) / \(m)\(settings.hotKeyKeys.nextSymbol)"
     }
 
     private var targetTitle: String {

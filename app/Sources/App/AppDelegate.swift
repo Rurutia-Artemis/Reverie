@@ -104,7 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.$cursorFenceEnabled.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.refreshFence(); self?.updateStatusIcon() }
         }.store(in: &bag)
-        settings.$hotKeysEnabled.dropFirst().sink { [weak self] _ in
+        Publishers.Merge3(
+            settings.$hotKeysEnabled.dropFirst().map { _ in () },
+            settings.$hotKeyModifier.dropFirst().map { _ in () },
+            settings.$hotKeyKeys.dropFirst().map { _ in () }
+        ).sink { [weak self] _ in
             DispatchQueue.main.async { self?.refreshHotKeys() }
         }.store(in: &bag)
         settings.$allowedSources.dropFirst().sink { [weak self] in self?.music.setAllowed($0) }.store(in: &bag)
@@ -235,10 +239,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshHotKeys() {
-        hotKeys = settings.hotKeysEnabled ? [
-            HotKey(key: HotKey.previousPageKey, modifier: HotKey.modifier, id: 2) { [weak self] in self?.turnPage(-1) },
-            HotKey(key: HotKey.nextPageKey, modifier: HotKey.modifier, id: 3) { [weak self] in self?.turnPage(1) },
-        ].compactMap { $0 } : []
+        // 先清空并释放旧热键（注销 Carbon 注册与回调），再注册新组合，避免同 ID 释放顺序覆盖新回调。
+        hotKeys = []
+        guard settings.hotKeysEnabled else { return }
+        let mod = settings.hotKeyModifier
+        let keys = settings.hotKeyKeys
+        hotKeys = [
+            HotKey(key: keys.previousKeyCode, modifier: mod, id: 2) { [weak self] in self?.turnPage(-1) },
+            HotKey(key: keys.nextKeyCode, modifier: mod, id: 3) { [weak self] in self?.turnPage(1) },
+        ].compactMap { $0 }
     }
 
     private func scheduleReposition() {
@@ -382,7 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func styledMenuTitle(_ title: String, bold: Bool = false) -> NSAttributedString {
         let weight = (bold ? 600.0 : 500.0) + settings.fontWeightAdjust * 30
-        let font = VariableFont.nsFont(size: 13.5, weight: weight, bevel: settings.fontBevel)
+        let font = GlobalFont.nsFont(family: settings.globalFont, size: 13.5, weight: weight, bevel: settings.fontBevel)
             ?? NSFont.menuFont(ofSize: 13.5)
         return NSAttributedString(string: title, attributes: [.font: font])
     }

@@ -136,6 +136,7 @@ struct SettingsView: View {
         .environment(\.settingsTheme, theme)
         .environment(\.colorScheme, theme.dark ? .dark : .light)
         .toggleStyle(SettingsToggleStyle())
+        .id(settings.globalFont)
         .onChange(of: settings.board) { before, after in
             if studio.draft == before { studio.discard(to: after) }
         }
@@ -151,9 +152,6 @@ struct SettingsView: View {
             }
             Spacer(minLength: 16)
             deviceCard
-            Text(settings.hotKeysEnabled ? L("⌥↑ ⌥↓ 翻页", "⌥↑ ⌥↓ Turn pages") : L("菜单栏切换页面", "Switch pages in menu bar"))
-                .font(settingsFont(13)).foregroundStyle(theme.text3)
-                .padding(.leading, 16).padding(.top, 12)
         }
         .padding(.top, 56)
         .frame(width: 204)

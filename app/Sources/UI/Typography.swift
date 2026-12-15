@@ -12,9 +12,64 @@ enum FontScheme: String, CaseIterable, Identifiable {
 
 struct TypeSettings: Equatable {
     var scheme: FontScheme = .alimama
-    var weightAdjust: Double = 0      // 方圆体整体粗细，-3…+3，每档 50
-    var bevel: Double = 60            // 方圆体圆角，1…100
+    var globalFont: String = GlobalFont.bundled
+    var weightAdjust: Double = 0      // 整体粗细，-3…+3，每档 50
+    var bevel: Double = 60            // 方圆体圆角，1…100（仅阿里妈妈方圆体生效）
     var japanese: String = JapaneseFont.bundled
+}
+
+/// 全局字体：默认使用内嵌阿里妈妈方圆体，也支持用户在设置里切换本机已安装的任意字体家族。
+enum GlobalFont {
+    static let bundled = "AlimamaFangYuanTi"
+    private static var nsCache: [String: NSFont] = [:]
+    private static var swiftCache: [String: Font] = [:]
+
+    static func isBundled(_ family: String) -> Bool {
+        let trimmed = family.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed == bundled
+    }
+
+    static func displayName(_ family: String) -> String {
+        isBundled(family) ? FontScheme.alimama.title : family
+    }
+
+    private static func appKitWeight(from numeric: Double) -> Int {
+        switch numeric {
+        case ..<320: return 3   // Light
+        case ..<440: return 5   // Regular
+        case ..<540: return 6   // Medium
+        case ..<620: return 8   // Semibold
+        case ..<700: return 9   // Bold
+        default: return 11      // Heavy
+        }
+    }
+
+    static func nsFont(family: String = typeSettings.globalFont, size: CGFloat, weight: Double, bevel: Double) -> NSFont? {
+        if isBundled(family) {
+            return VariableFont.nsFont(size: size, weight: weight, bevel: bevel)
+        }
+        let w = appKitWeight(from: weight)
+        let key = "\(family)|\(size)|\(w)"
+        if let hit = nsCache[key] { return hit }
+        let resolved = NSFontManager.shared.font(withFamily: family, traits: [], weight: w, size: size)
+            ?? NSFont(name: family, size: size)
+            ?? VariableFont.nsFont(size: size, weight: weight, bevel: bevel)
+        if let resolved { nsCache[key] = resolved }
+        return resolved
+    }
+
+    static func font(family: String = typeSettings.globalFont, size: CGFloat, weight: Double, bevel: Double) -> Font? {
+        if isBundled(family) {
+            return VariableFont.font(size: size, weight: weight, bevel: bevel)
+        }
+        let w = appKitWeight(from: weight)
+        let key = "\(family)|\(size)|\(w)"
+        if let hit = swiftCache[key] { return hit }
+        guard let nf = nsFont(family: family, size: size, weight: weight, bevel: bevel) else { return nil }
+        let f = Font(nf)
+        swiftCache[key] = f
+        return f
+    }
 }
 
 /// 渲染时读取的当前字体设置；SettingsStore 改动后同步到这里，并通过发布属性触发重绘。
@@ -100,7 +155,7 @@ func schemeFont(_ script: Script, size: CGFloat, bold: Bool, weight: Font.Weight
     }
     var base: Double = bold ? 640 : 430
     if weight == .heavy || weight == .black { base = 700 }
-    if let f = VariableFont.font(size: size, weight: base + s.weightAdjust * 50, bevel: s.bevel) { return f }
+    if let f = GlobalFont.font(family: s.globalFont, size: size, weight: base + s.weightAdjust * 50, bevel: s.bevel) { return f }
     return schemeFontFallback(script, size: size, bold: bold)
 }
 

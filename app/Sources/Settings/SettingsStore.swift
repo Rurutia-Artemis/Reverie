@@ -13,6 +13,7 @@ final class SettingsStore: ObservableObject {
 
     // 外观
     @Published var fontScheme: FontScheme { didSet { b.set(fontScheme.rawValue, forKey: "fontScheme"); syncType() } }
+    @Published var globalFont: String { didSet { b.set(globalFont, forKey: "globalFont"); syncType() } }
     @Published var fontWeightAdjust: Double { didSet { b.set(fontWeightAdjust, forKey: "fontWeightAdjust"); syncType() } }
     @Published var fontBevel: Double { didSet { b.set(fontBevel, forKey: "fontBevel"); syncType() } }
     @Published var japaneseFont: String { didSet { b.set(japaneseFont, forKey: "japaneseFont"); syncType() } }
@@ -85,8 +86,10 @@ final class SettingsStore: ObservableObject {
     @Published var evictorEnabled: Bool { didSet { b.set(evictorEnabled, forKey: "evictorEnabled") } }
     /// 鼠标隔栏开关：老安装迁移保持开启，全新安装默认关闭（避免首次启动就锁死副屏交互）。
     @Published var cursorFenceEnabled: Bool { didSet { b.set(cursorFenceEnabled, forKey: "cursorFenceEnabled") } }
-    /// 全局翻页快捷键（⌥↑ / ⌥↓）开关：老安装迁移保持开启，全新安装默认关闭（避免与编辑器移代码行冲突）。
+    /// 全局翻页快捷键开关：老安装迁移保持开启，全新安装默认关闭（避免与编辑器移代码行冲突）。
     @Published var hotKeysEnabled: Bool { didSet { b.set(hotKeysEnabled, forKey: "hotKeysEnabled") } }
+    @Published var hotKeyModifier: HotKeyModifier { didSet { b.set(hotKeyModifier.rawValue, forKey: "hotKeyModifier") } }
+    @Published var hotKeyKeys: HotKeyKeys { didSet { b.set(hotKeyKeys.rawValue, forKey: "hotKeyKeys") } }
 
     /// 默认显示项：Claude 5 小时、每周、Fable 每周；Codex 5 小时、每周；Antigravity 5 小时、每周。来源没有的项不占位，每个来源最多 4 项。
     /// 带鱼屏改版前的默认显示项（没有 Antigravity），只用于老设置迁移。
@@ -96,6 +99,8 @@ final class SettingsStore: ObservableObject {
     init(backend: SettingsBackend = UserDefaultsBackend()) {
         b = backend
         fontScheme = FontScheme(rawValue: b.object(forKey: "fontScheme") as? String ?? "") ?? .alimama
+        let savedGlobalFont = (b.object(forKey: "globalFont") as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        globalFont = savedGlobalFont.isEmpty ? GlobalFont.bundled : savedGlobalFont
         // 旧版的石墨、夜蓝、暖炭、自定义都是深色系，归到黑。
         backdrop = Backdrop(rawValue: b.object(forKey: "backdrop") as? String ?? "") ?? .night
         fontWeightAdjust = b.object(forKey: "fontWeightAdjust") as? Double ?? 0
@@ -162,6 +167,8 @@ final class SettingsStore: ObservableObject {
             hotKeysEnabled = isExistingInstall
             b.set(isExistingInstall, forKey: "hotKeysEnabled")
         }
+        hotKeyModifier = HotKeyModifier(rawValue: b.object(forKey: "hotKeyModifier") as? String ?? "") ?? .option
+        hotKeyKeys = HotKeyKeys(rawValue: b.object(forKey: "hotKeyKeys") as? String ?? "") ?? .upDown
         // 安卓副屏暂未在界面开放开关：旧安装开着的局域网服务启动时关掉，免得留一个关不掉的端口。
         remoteEnabled = false
         if b.object(forKey: "remoteEnabled") as? Bool == true { b.set(false, forKey: "remoteEnabled") }
@@ -342,11 +349,12 @@ final class SettingsStore: ObservableObject {
 
     /// 字体、配色、文字颜色一变，副屏整棵视图重建（这些值是全局的，SwiftUI 看不出变化）。
     var renderKey: String {
-        "\(T.palette.name)|\(language.rawValue)|\(coverTint.rawValue)|\(fontScheme.rawValue)|\(fontWeightAdjust)|\(fontBevel)|\(japaneseFont)|\(textColor.description)"
+        "\(T.palette.name)|\(language.rawValue)|\(coverTint.rawValue)|\(fontScheme.rawValue)|\(globalFont)|\(fontWeightAdjust)|\(fontBevel)|\(japaneseFont)|\(textColor.description)"
     }
 
     private func syncType() {
-        typeSettings = TypeSettings(scheme: fontScheme, weightAdjust: fontWeightAdjust, bevel: fontBevel, japanese: japaneseFont)
+        typeSettings = TypeSettings(scheme: fontScheme, globalFont: globalFont,
+                                    weightAdjust: fontWeightAdjust, bevel: fontBevel, japanese: japaneseFont)
     }
 
     private func persistColor() {
@@ -374,4 +382,28 @@ enum CostStyle: String, CaseIterable, Identifiable {
 
 enum FontChoices {
     static let japanese = [JapaneseFont.bundled, "Hiragino Sans", "Hiragino Mincho ProN", "YuGothic", "Klee"]
+    private static let curatedGlobal = [
+        "PingFang SC", "Hiragino Sans", "STHeiti", "Songti SC", "Kaiti SC",
+        "Helvetica Neue", "Avenir Next", "Menlo",
+    ]
+
+    /// 全局字体列表：首位固定为内嵌阿里妈妈方圆体，其后为常用中英系统字体与本机已安装字体家族。
+    static func global(current: String, snapshot: Bool = false) -> [String] {
+        var list = [GlobalFont.bundled]
+        if snapshot {
+            list += ["PingFang SC", "Hiragino Sans", "Avenir Next"]
+        } else {
+            let installed = Set(NSFontManager.shared.availableFontFamilies)
+            for name in curatedGlobal where installed.contains(name) && !list.contains(name) {
+                list.append(name)
+            }
+            for name in installed.sorted() where !name.hasPrefix(".") && !list.contains(name) {
+                list.append(name)
+            }
+        }
+        if !GlobalFont.isBundled(current), !list.contains(current) {
+            list.insert(current, at: 1)
+        }
+        return list
+    }
 }

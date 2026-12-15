@@ -77,7 +77,8 @@ extension EnvironmentValues {
 }
 
 func settingsFont(_ size: CGFloat, _ weight: Double = 480, bevel: Double = 60) -> Font {
-    (VariableFont.font(size: size, weight: weight, bevel: bevel) ?? .custom("STYuanti-SC-Regular", size: size)).monospacedDigit()
+    (GlobalFont.font(family: typeSettings.globalFont, size: size, weight: weight, bevel: bevel)
+        ?? .custom("STYuanti-SC-Regular", size: size)).monospacedDigit()
 }
 
 // MARK: - 三层：窗底 → 分组面板（行间细线）→ 米色预览底

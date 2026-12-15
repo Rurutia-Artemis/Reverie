@@ -14,26 +14,52 @@ enum SingleInstance {
     }
 }
 
+/// 全局翻页快捷键修饰键组合：默认 ⌥，也可换双修饰键避免与编辑器移代码行冲突。
+enum HotKeyModifier: String, CaseIterable, Identifiable {
+    case option, controlOption, commandOption, commandShift
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .option: return "⌥"
+        case .controlOption: return "⌃⌥"
+        case .commandOption: return "⌘⌥"
+        case .commandShift: return "⌘⇧"
+        }
+    }
+    var carbon: UInt32 {
+        switch self {
+        case .option: return UInt32(optionKey)
+        case .controlOption: return UInt32(controlKey | optionKey)
+        case .commandOption: return UInt32(cmdKey | optionKey)
+        case .commandShift: return UInt32(cmdKey | shiftKey)
+        }
+    }
+}
+
+/// 全局翻页快捷键方向键组：上下或左右。
+enum HotKeyKeys: String, CaseIterable, Identifiable {
+    case upDown, leftRight
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .upDown: return "↑ / ↓"
+        case .leftRight: return "← / →"
+        }
+    }
+    var previousSymbol: String { self == .upDown ? "↑" : "←" }
+    var nextSymbol: String { self == .upDown ? "↓" : "→" }
+    var previousKeyCode: UInt32 { UInt32(self == .upDown ? kVK_UpArrow : kVK_LeftArrow) }
+    var nextKeyCode: UInt32 { UInt32(self == .upDown ? kVK_DownArrow : kVK_RightArrow) }
+}
+
 /// 全局快捷键（Carbon，不需要辅助功能权限）。
 final class HotKey {
     private var ref: EventHotKeyRef?
-    private static var handlers: [UInt32: () -> Void] = [:]
+    private static var handlers: [UInt32: (owner: ObjectIdentifier, action: () -> Void)] = [:]
     private static var installed = false
     private let id: UInt32
 
-    /// 只能挑一个修饰键：快捷键一律「一个修饰键 + 一个键」，按着不费劲。
-    enum Modifier {
-        case option, control, command
-        var carbon: UInt32 {
-            switch self {
-            case .option: return UInt32(optionKey)
-            case .control: return UInt32(controlKey)
-            case .command: return UInt32(cmdKey)
-            }
-        }
-    }
-
-    convenience init?(key: UInt32, modifier: Modifier, id: UInt32, handler: @escaping () -> Void) {
+    convenience init?(key: UInt32, modifier: HotKeyModifier, id: UInt32, handler: @escaping () -> Void) {
         self.init(keyCode: key, modifiers: modifier.carbon, id: id, handler: handler)
     }
 
@@ -45,7 +71,7 @@ final class HotKey {
                 var hk = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                                   MemoryLayout<EventHotKeyID>.size, nil, &hk)
-                DispatchQueue.main.async { HotKey.handlers[hk.id]?() }
+                DispatchQueue.main.async { HotKey.handlers[hk.id]?.action() }
                 return noErr
             }, 1, &spec, nil, nil)
             guard status == noErr else { return nil }
@@ -53,19 +79,13 @@ final class HotKey {
         }
         let hkID = EventHotKeyID(signature: OSType(0x5256_5245), id: id)   // 'RVRE'
         guard RegisterEventHotKey(keyCode, modifiers, hkID, GetApplicationEventTarget(), 0, &ref) == noErr else { return nil }
-        Self.handlers[id] = handler
+        Self.handlers[id] = (ObjectIdentifier(self), handler)
     }
 
     deinit {
         if let ref { UnregisterEventHotKey(ref) }
-        Self.handlers[id] = nil
+        if Self.handlers[id]?.owner == ObjectIdentifier(self) { Self.handlers[id] = nil }
     }
-
-    /// 快捷键：只留翻页，⌥↑ 上一页，⌥↓ 下一页（其余切换都在菜单栏，可在设置中开关）。
-    /// 挑 ⌥ 的原因：⌃↑ / ⌃↓ 被调度中心占着，⌃← / ⌃→ 是切桌面，⌘↑ / ⌘↓ 是访达上一级和编辑器到顶到底。
-    static let modifier = Modifier.option
-    static let previousPageKey = UInt32(kVK_UpArrow)
-    static let nextPageKey = UInt32(kVK_DownArrow)
 }
 
 /// 开机自启：LaunchAgent com.local.reverie。关 = disable（当前进程不退出），开 = enable 并在未加载时 bootstrap。

@@ -757,4 +757,19 @@ private func testPublicLaunchSettingsDefaultsAndMigration() {
     expectFalse(reopened.hotKeysEnabled, "explicitly disabled hotkeys persist")
     expectEqual(reopened.allowedSources, [SourceCatalog.neteaseBundleID, SourceFilterLogic.appleMusicBundleID],
                 "migrated allowedSources persists across restarts")
+
+    // 全局字体与快捷键自定义持久化验证
+    expectEqual(fresh.globalFont, GlobalFont.bundled, "fresh install defaults to bundled Alimama font")
+    expectEqual(fresh.hotKeyModifier, .option, "default modifier is Option")
+    expectEqual(fresh.hotKeyKeys, .upDown, "default keys are up/down")
+    fresh.globalFont = "PingFang SC"
+    fresh.hotKeyModifier = .commandOption
+    fresh.hotKeyKeys = .leftRight
+    let customReopened = SettingsStore(backend: freshBackend)
+    expectEqual(customReopened.globalFont, "PingFang SC", "custom global font persists")
+    expectEqual(customReopened.hotKeyModifier, .commandOption, "custom hotkey modifier persists")
+    expectEqual(customReopened.hotKeyKeys, .leftRight, "custom hotkey keys persist")
+    let choices = FontChoices.global(current: "MyCustomFont", snapshot: true)
+    expectEqual(choices.first, GlobalFont.bundled, "bundled Alimama font is always first")
+    expectTrue(choices.contains("MyCustomFont"), "saved custom font is preserved in choices")
 }
