@@ -74,6 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         quota.setExtraProviders(settings.enabledExtraProviders)
         quota.extraPlanLabels = settings.extraPlanLabels
         quota.start()
+        cost.setSpendAccounts(settings.spendAccounts)
+        cost.setSpendFolders(settings.spendFolders)
         cost.start(period: settings.costPeriod)
 
         app.repin = { [weak self] in self?.send(.repin) }
@@ -129,6 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if page.widgets.contains(where: { $0.kind == .costOverview || $0.kind == .costDetail }) { self?.cost.rescanIfOld() }
             }.store(in: &bag)
         settings.$coverTint.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.music.rebuildBackdrop() } }.store(in: &bag)
+        settings.$spendAccounts.dropFirst().sink { [weak self] in self?.cost.setSpendAccounts($0) }.store(in: &bag)
+        settings.$spendFolders.dropFirst().sink { [weak self] in self?.cost.setSpendFolders($0) }.store(in: &bag)
         settings.$costPeriod.dropFirst().sink { [weak self] p in self?.cost.setPeriod(p) }.store(in: &bag)
         quota.planOverrides = [.claude: settings.claudePlanLabel, .codex: settings.codexPlanLabel, .antigravity: settings.antigravityPlanLabel]
         settings.$antigravityPlanLabel.dropFirst().sink { [weak self] v in self?.quota.planOverrides[.antigravity] = v }.store(in: &bag)
@@ -545,6 +549,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         music.start(liveStream: false)
         quota.start()
+        cost.setSpendAccounts(settings.spendAccounts)
+        cost.setSpendFolders(settings.spendFolders)
         cost.start(period: settings.costPeriod)
         // 消费页（和额度页左栏的「今天 $xx」）第一次要扫完本机记录才有数；额度页要等三个命令行都回来。最多等 15 分钟。
         let deadline = Date().addingTimeInterval(900)

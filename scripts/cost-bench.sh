@@ -13,7 +13,7 @@ B=app/.build/cost-bench
 build() {
   mkdir -p "$B"
   swiftc -O app/Sources/Cost/CostModel.swift app/Sources/Cost/ProtoWire.swift app/Sources/Cost/AntigravityReader.swift app/Sources/Cost/JSONLReader.swift \
-    app/Sources/Cost/CostStore.swift app/Sources/Cost/PricingCatalog.swift app/Sources/App/ReverieLog.swift app/Sources/Settings/L10n.swift \
+    app/Sources/Cost/SpendAccounts.swift app/Sources/Cost/OrcaAccountIndex.swift app/Sources/Cost/CostDedup.swift app/Sources/Cost/CostStore.swift app/Sources/Cost/PricingCatalog.swift app/Sources/App/ReverieLog.swift app/Sources/Settings/L10n.swift \
     scripts/cost-bench/main.swift -o "$B/bench"
 }
 # 只认 --freeze 建的快照；先解析成真实目录，传链接进来也不会在原快照上动手。

@@ -86,6 +86,7 @@ defaults delete com.local.reverie 2>/dev/null || true
 - 额度靠起 `claude -p`（控制请求 `get_usage`，不发提问、不耗额度）、`codex app-server`（`account/rateLimits/read`）和 `agy usage --json` 读取。Reverie 不使用也不保存它们的令牌。为了拿 Claude 的订阅倍数，会用 `/usr/bin/security` 读 Claude Code 存在钥匙串里的凭证项，只取档位字段，里面的令牌不使用、不缓存、不写日志；档位铭牌也可以在 设置 → 账号 里手选。
 - 可选的额度接口用你填的密钥调各家自己的接口；密钥只存在 macOS 钥匙串，不进设置、版式或日志。
 - 消费由 `~/.claude/projects/**/*.jsonl`、`~/.codex/sessions/**/*.jsonl`、`~/.codex/archived_sessions/**/*.jsonl` 和 Antigravity 本机会话库（只读）算出，价格来自 [models.dev](https://models.dev)；增量缓存在 `~/Library/Application Support/Reverie/`。
+- **设置 → 额度与消费 → 消费账号** 默认合并，可分别筛选三家的账号、设置本机别名，或为独立账号添加配置目录。自动纳入 Orca 的本地 Antigravity 会话库；有对应的会话和轮次元数据时，按匿名账号归属。未识别的记录仍计入合计，缺价请求只提示、不折算。不合并订阅额度。
 
 ## 开发
 

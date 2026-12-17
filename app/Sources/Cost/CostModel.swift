@@ -34,6 +34,8 @@ struct CostEvent: Equatable {
     let provider: CostProvider
     let model: String        // 规范化后的模型名，例如 claude-opus-5-5 / gpt-6-astra
     let usage: TokenUsage
+    var requestID: String? = nil
+    var hasStepTime = true
 }
 
 // MARK: - 价格
@@ -308,9 +310,14 @@ struct CostRow: Codable, Equatable {
     var output = 0
     var usd = 0.0
     var requests = 0
+    var accountID: String? = nil
 
     mutating func add(_ e: CostEvent, usd value: Double) {
-        input += e.usage.input; cacheWrite += e.usage.cacheWrite; cacheRead += e.usage.cacheRead; output += e.usage.output
+        add(e.usage, usd: value)
+    }
+
+    mutating func add(_ usage: TokenUsage, usd value: Double) {
+        input += usage.input; cacheWrite += usage.cacheWrite; cacheRead += usage.cacheRead; output += usage.output
         usd += value; requests += 1
     }
     var tokens: Int { input + cacheWrite + cacheRead + output }
@@ -428,6 +435,7 @@ enum CostParse {
         let stepMeta: Data?      // 未由读取器预先解码的步骤时间
         let fallback: Date       // 读取器已解析的日期，或最后可用的文件时间
         var usesModifiedDate = false
+        var stepTime: Date? = nil
     }
 
     static func agyTimestamp(_ data: Data, field: Int, after minimum: Int = 0) -> Date? {
@@ -459,17 +467,19 @@ enum CostParse {
             guard let body = ProtoMessage(r.data).message(1),
                   let rawModel = body.string(19), !rawModel.isEmpty,
                   let usage = body.message(4) else { continue }
-            if let id = body.messages(20).first(where: { $0.string(1) == "request_id" })?.string(2), !id.isEmpty {
+            let requestID = body.messages(20).first(where: { $0.string(1) == "request_id" })?.string(2)
+            if let id = requestID, !id.isEmpty {
                 if seenSet.contains(id) { continue }
                 seenSet.insert(id); seen.append(id)
                 if seen.count > maxSeen { seenSet.remove(seen.removeFirst()) }
             }
             let u = TokenUsage(input: usage.int(2) ?? 0, cacheWrite: 0, cacheRead: usage.int(5) ?? 0, output: usage.int(3) ?? 0)
             guard u.total > 0 else { continue }
-            let stepDate = r.stepMeta.flatMap { agyTimestamp($0, field: 1) }
+            let stepDate = r.stepTime ?? r.stepMeta.flatMap { agyTimestamp($0, field: 1) }
             if stepDate == nil, r.usesModifiedDate { onModifiedDate() }
             out.append(CostEvent(date: stepDate ?? r.fallback, provider: .antigravity,
-                                 model: Pricing.normalize(rawModel, provider: .antigravity), usage: u))
+                                 model: Pricing.normalize(rawModel, provider: .antigravity), usage: u,
+                                 requestID: requestID, hasStepTime: stepDate != nil))
         }
         return out
     }

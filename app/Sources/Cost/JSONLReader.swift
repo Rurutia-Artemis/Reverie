@@ -390,3 +390,29 @@ enum JSONLReader {
         }
     }
 }
+
+extension JSONLReader {
+    /// 仅同名跨根会话走这里。两个副本都续写时，只认最后一条逐字节相同的完整行。
+    static func sharedPrefix(_ left: URL, _ right: URL, through end: Int) -> Int? {
+        guard let a = try? FileHandle(forReadingFrom: left) else { return nil }
+        defer { try? a.close() }
+        guard let b = try? FileHandle(forReadingFrom: right) else { return nil }
+        defer { try? b.close() }
+        var offset = 0, boundary = 0
+        do {
+            while offset < end {
+                let matches = try autoreleasepool { () throws -> Bool in
+                    let n = min(chunkSize, end - offset)
+                    guard let x = try a.read(upToCount: n), let y = try b.read(upToCount: n),
+                          x.count == n, y.count == n else { throw CocoaError(.fileReadUnknown) }
+                    let length = x == y ? n : (0..<n).first { x[$0] != y[$0] } ?? n
+                    if let i = x.prefix(length).lastIndex(of: 10) { boundary = offset + i + 1 }
+                    offset += n
+                    return length == n
+                }
+                if !matches { break }
+            }
+            return boundary
+        } catch { return nil }
+    }
+}

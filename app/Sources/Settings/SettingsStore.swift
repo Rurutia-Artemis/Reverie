@@ -70,6 +70,16 @@ final class SettingsStore: ObservableObject {
 
     // 消费
     @Published var costPeriod: CostPeriod { didSet { b.set(costPeriod.rawValue, forKey: "costPeriod") } }
+    /// 无键即合并。选择按服务独立保存，换周期没有记录也不自动切回合并。
+    @Published private(set) var spendAccounts: [String: String] {
+        didSet { b.set(spendAccounts, forKey: "spendAccounts") }
+    }
+    @Published private(set) var spendAliases: [String: String] {
+        didSet { b.set(spendAliases, forKey: "spendAliases") }
+    }
+    @Published var spendFolders: [SpendFolder] {
+        didSet { if let data = try? JSONEncoder().encode(spendFolders) { b.set(data, forKey: "spendFolders") } }
+    }
 
     // 安卓副屏（仅新增键；token 明文永不落盘）
     @Published var remoteEnabled: Bool { didSet { b.set(remoteEnabled, forKey: "remoteEnabled") } }
@@ -149,6 +159,14 @@ final class SettingsStore: ObservableObject {
         enabledExtraProviders = (storedEnabled ?? []).filter { !disabled.contains($0) }
         extraPlanLabels = b.object(forKey: "extraPlanLabels") as? [String: String] ?? [:]
         costPeriod = CostPeriod(rawValue: b.object(forKey: "costPeriod") as? String ?? "") ?? .week
+        spendAccounts = (b.object(forKey: "spendAccounts") as? [String: String] ?? [:]).filter { name, id in
+            CostProvider(rawValue: name) != nil && (id == "unknown" || Self.isSpendID(id))
+        }
+        spendAliases = (b.object(forKey: "spendAliases") as? [String: String] ?? [:]).filter { id, alias in
+            Self.isSpendID(id) && Self.isSpendAlias(alias)
+        }
+        spendFolders = (b.object(forKey: "spendFolders") as? Data)
+            .flatMap { try? JSONDecoder().decode([SpendFolder].self, from: $0) } ?? []
         claudePlanLabel = b.object(forKey: "claudePlanLabel") as? String ?? ""
         codexPlanLabel = b.object(forKey: "codexPlanLabel") as? String ?? ""
         antigravityPlanLabel = b.object(forKey: "antigravityPlanLabel") as? String ?? ""
@@ -212,6 +230,29 @@ final class SettingsStore: ObservableObject {
     }
 
     var boardCanvas: BoardCanvas { BoardCanvas(screen: boardTargetSize ?? BoardCanvas.classicSize) }
+
+    private static func isSpendID(_ id: String) -> Bool {
+        id.utf8.count == 64 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    func setSpendAccount(_ id: String?, for provider: CostProvider) {
+        if let id, id != "unknown", !Self.isSpendID(id) { return }
+        spendAccounts[provider.rawValue] = id
+    }
+
+    private static func isSpendAlias(_ text: String) -> Bool {
+        text.count <= 16 && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && text.rangeOfCharacter(from: .controlCharacters.union(CharacterSet(charactersIn: "@/=:"))) == nil
+    }
+
+    func setSpendAlias(_ text: String, for id: String) {
+        guard Self.isSpendID(id) else { return }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            spendAliases[id] = nil
+        } else if Self.isSpendAlias(text) {
+            spendAliases[id] = text
+        }
+    }
 
     func planLabel(for provider: QuotaProvider) -> String {
         switch provider {

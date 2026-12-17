@@ -86,6 +86,7 @@ defaults delete com.local.reverie 2>/dev/null || true
 - 使用量は `claude -p`（制御リクエスト `get_usage`。プロンプトは送らず、クォータも消費しません）、`codex app-server`（`account/rateLimits/read`）、`agy usage --json` を起動して読みます。Reverie はそれらのトークンを使いも保存もしません。Claude のプラン倍率を得るため、Claude Code がキーチェーンに保存している項目を `/usr/bin/security` で読み、プラン欄だけを取り出します。項目内のトークンは使わず、キャッシュもログ出力もしません。プランバッジは 設定 → Accounts で手動でも選べます。
 - 任意の使用量 API は、入力したキーで各社の API を呼びます。キーは macOS のキーチェーンにだけ保存し、設定・レイアウト・ログには残しません。
 - 支出は `~/.claude/projects/**/*.jsonl`、`~/.codex/sessions/**/*.jsonl`、`~/.codex/archived_sessions/**/*.jsonl`、Antigravity のローカルセッション DB（読み取りのみ）から計算し、料金は [models.dev](https://models.dev) を使います。差分キャッシュは `~/Library/Application Support/Reverie/` にあります。
+- **設定 → Usage & Spend → Spend accounts** では初期状態ですべてのアカウントを合算します。サービスごとに絞り込み、ローカルの別名や専用設定フォルダを指定できます。Orca のローカル Antigravity セッション DB も対象とし、セッションとターンの情報から判別できる場合は匿名のアカウント別に集計します。帰属不明分は合計に含め、価格不明のリクエストは件数のみ表示します。契約の利用枠は合算しません。
 
 ## 開発
 

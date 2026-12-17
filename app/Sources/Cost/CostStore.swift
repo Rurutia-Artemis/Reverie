@@ -8,12 +8,30 @@ import Darwin
 /// 只看最近 35 天改过的文件（够覆盖「本月」）。
 final class CostStore: ObservableObject {
     @Published private(set) var summary: CostSummary?
+    @Published private(set) var accounts: [CostProvider: [SpendAccount]] = [:]
+    private var selection: [String: String] = [:]
+    private var folders: [SpendFolder] = []
+
+    func setSpendAccounts(_ value: [String: String], now: Date = Date()) {
+        guard value != selection else { return }
+        selection = value
+        publish(now: now)
+    }
+
+    func setSpendFolders(_ value: [SpendFolder]) {
+        guard folders != value else { return }
+        folders = value
+        scanGeneration &+= 1
+        if inFlight { pendingForceRescan = true }
+        else if cacheLoaded { rescan() }
+    }
+
     private var alternateSummary: CostSummary?
     func summary(for period: CostPeriod) -> CostSummary? {
         guard let summary else { return nil }
         if summary.period == period { return summary }
         if let alternateSummary { return alternateSummary }
-        let alternate = CostSummary.build(rows: cache.files.values.flatMap(\.rows), period: period, now: Date())
+        let alternate = CostSummary.build(rows: Self.accountRows(cache, selection: selection), period: period, now: Date())
         alternateSummary = alternate
         return alternate
     }
@@ -57,6 +75,7 @@ final class CostStore: ObservableObject {
         var pricedWith: [String: Price]? = nil
         var usesModifiedDate: Bool? = nil
         var sqliteDateVersion: Int? = nil
+        var spend = SpendState()
 
         mutating func trimSeen(before cutoff: Double) -> Bool {
             guard mtime < cutoff, seen.count > 8 else { return false }
@@ -132,6 +151,7 @@ final class CostStore: ObservableObject {
         summary = nil
         alternateSummary = nil
         totals = nil
+        accounts = [:]
         scanning = true
         if inFlight {
             pendingForceRescan = true
@@ -212,12 +232,12 @@ final class CostStore: ObservableObject {
         inFlight = true
         scanning = summary == nil
         lastScan = Date()
-        let snapshot = cache
+        let snapshot = cache, folders = self.folders
         let prices = Pricing.dynamicSnapshot()
         let generation = scanGeneration
         let expectedTZ = publishedTimeZone
         queue.async { [weak self] in
-            let result = Self.scan(from: snapshot, dynamicPrices: prices)
+            let result = Self.scan(from: snapshot, folders: folders, dynamicPrices: prices)
             DispatchQueue.main.async {
                 guard let self else { return }
                 let applied = self.applyScanResult(result, generation: generation, expectedTimeZone: expectedTZ)
@@ -266,14 +286,15 @@ final class CostStore: ObservableObject {
     private func publish(now: Date = Date()) {
         publishedDay = CostParse.dayKey(now)
         guard !cache.files.isEmpty || summary != nil || (hasScanned && incompleteRoots.isEmpty) else { return }
-        let publication = Self.publication(cache, period: period, now: now)
+        let publication = Self.publication(cache, period: period, now: now, selection: selection)
+        accounts = Self.breakdown(cache, days: publication.summary.days)
         alternateSummary = nil
         summary = publication.summary
         totals = publication.totals
     }
 
-    static func publication(_ cache: Cache, period: CostPeriod, now: Date) -> (summary: CostSummary, totals: CostTotals) {
-        let rows = cache.files.values.flatMap(\.rows)
+    static func publication(_ cache: Cache, period: CostPeriod, now: Date, selection: [String: String] = [:]) -> (summary: CostSummary, totals: CostTotals) {
+        let rows = accountRows(cache, selection: selection)
         return (CostSummary.build(rows: rows, period: period, now: now), CostTotals.build(rows: rows, now: now))
     }
 
@@ -290,19 +311,13 @@ final class CostStore: ObservableObject {
         between()
         return (rows(of: first), rows(of: scan(from: first, home: home).cache))
     }
-    private static func rows(of cache: Cache) -> [CostRow] { cache.files.keys.sorted().flatMap { cache.files[$0]!.rows } }
+    private static func rows(of cache: Cache) -> [CostRow] { accountRows(cache, selection: [:]) }
 
     struct ScanResult {
         var cache: Cache
         var unpriced: Set<String> = []
         var dirty: Bool
         var incompleteRoots: Set<String> = []
-    }
-
-    private struct Root {
-        let provider: CostProvider
-        let logical: String
-        var resolved: String?
     }
 
     private struct PendingRootScan {
@@ -325,26 +340,6 @@ final class CostStore: ObservableObject {
             size = Int(info.st_size)
             modified = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9
             inode = UInt64(info.st_ino)
-        }
-    }
-
-    private enum Directory: Equatable {
-        case missing, unavailable
-        case present(URL, device: Int32, inode: UInt64)
-
-        static func check(_ url: URL) -> Self {
-            var info = stat()
-            if lstat(url.path, &info) != 0 {
-                guard errno == ENOENT else { return .unavailable }
-                // ENOENT 也可能来自悬空的上级链接。找到最近的实际父目录才确认缺失。
-                let parent = url.deletingLastPathComponent()
-                guard parent.path != url.path else { return .unavailable }
-                return check(parent) == .unavailable ? .unavailable : .missing
-            }
-            guard fstatat(AT_FDCWD, url.path, &info, 0) == 0, info.st_mode & S_IFMT == S_IFDIR else {
-                return .unavailable
-            }
-            return .present(url.resolvingSymlinksInPath(), device: info.st_dev, inode: UInt64(info.st_ino))
         }
     }
 
@@ -376,7 +371,7 @@ final class CostStore: ObservableObject {
     }
 
     static func scan(from old: Cache, home: String = NSHomeDirectory(), now: Date = Date(),
-                     dynamicPrices: [String: Price] = Pricing.dynamicSnapshot(),
+                     folders: [SpendFolder] = [], dynamicPrices: [String: Price] = Pricing.dynamicSnapshot(),
                      readBirthDate: (URL) throws -> Date? = AntigravityReader.birthDate(of:),
                      beforeJSONLCommit: (URL) -> Void = { _ in },
                      onDiagnostic: (String) -> Void = CostStore.log) -> ScanResult {
@@ -391,6 +386,15 @@ final class CostStore: ObservableObject {
         let coldBefore = now.timeIntervalSince1970 - 86_400
         var roots = roots(home: home).map { Root(provider: $0.0, logical: $0.1) }
         roots.append(Root(provider: .antigravity, logical: AntigravityReader.root(home: home)))
+        let orca = OrcaRoots(home: home)
+        orca.add(to: &roots)
+        var included = [SpendFolder]()
+        for folder in folders where !folder.overlapsDefaults(home: home) && !included.contains(where: folder.overlaps) {
+            let id = folder.id
+            roots += folder.roots.map { Root(provider: folder.provider, logical: $0, folderID: id) }
+            included.append(folder)
+        }
+        let accounts = OrcaAccountIndex(home: home)
         var pendingScans: [PendingRootScan] = []
 
         // 先读完所有来源，活动和归档目录共同决定哪些旧路径仍须保留。
@@ -400,6 +404,10 @@ final class CostStore: ObservableObject {
             let initial = Directory.check(logical)
             guard case .present(let directory, _, _) = initial else {
                 if initial == .unavailable { result.incompleteRoots.insert(root.logical) }
+                continue
+            }
+            if orca.owns(root.logical), !orca.accepts(directory, logical: root.logical) {
+                result.incompleteRoots.insert(root.logical)
                 continue
             }
             roots[index].resolved = directory.path
@@ -422,6 +430,11 @@ final class CostStore: ObservableObject {
                 autoreleasepool {
                     guard let url = entries.nextObject() as? URL else { more = false; return }
                     guard url.pathExtension == (sqlite ? "db" : "jsonl") else { return }
+                    if root.folderID != nil || orca.owns(root.logical) {
+                        var entry = stat()
+                        guard lstat(url.path, &entry) == 0 else { complete = false; return }
+                        if entry.st_mode & S_IFMT == S_IFLNK { return }
+                    }
                     let path = url.path
                     let jsonStamp = sqlite ? nil : FileStamp(url)
                     let stamp = sqlite
@@ -435,16 +448,33 @@ final class CostStore: ObservableObject {
                     observed.insert(path)
                     let previous = original[path]
                     // 先判计价变化，再允许两个扫描入口按文件属性直接复用旧结果。
-                    let reprice = previous.map(pricing.needsBackfill) ?? false
+                    let needsCounts = !sqlite && previous?.unpriced.isEmpty == false && previous?.spend.missing.isEmpty == true
+                    let reprice = needsCounts || (previous.map(pricing.needsBackfill) ?? false)
+                    let info = SpendMapping(index: accounts, root: root, path: path)
+                    let remap = info.available && previous?.spend.signature != info.signature
                     let next: FileState?
                     if let jsonStamp {
-                        next = scanJSONL(url, provider: root.provider, previous: reprice ? nil : previous, stamp: jsonStamp,
+                        // 已按轮次拆过的日志在索引离线时不能用空映射重放，保留至下轮。
+                        if !info.available, let prior = previous, prior.spend.signature != nil,
+                           reprice || prior.size != stamp.size || prior.mtime != stamp.modified || prior.inode != stamp.inode {
+                            complete = false
+                            return
+                        }
+                        next = scanJSONL(url, provider: root.provider, previous: reprice || remap ? nil : previous, stamp: jsonStamp, mapping: info,
                                          pricing: pricing, beforeCommit: beforeJSONLCommit, onDiagnostic: onDiagnostic)
                     } else {
                         next = scanDatabase(url, previous: previous, size: stamp.size, modified: stamp.modified,
                                             inode: stamp.inode, reprice: reprice, pricing: pricing, readBirthDate: readBirthDate)
                     }
                     guard var next else { complete = false; return }
+                    if sqlite && info.available && (remap || next.spend.ledger != previous?.spend.ledger) {
+                        next.spend.ledger?.assign(info.resolve)
+                    } else if sqlite && !info.available, previous?.inode == stamp.inode,
+                              let ledger = previous?.spend.ledger, next.spend.ledger != ledger {
+                        next.spend.ledger?.restoreAssignments(from: ledger)
+                    }
+                    if info.available { next.spend.signature = info.signature }
+                    else if next.parsed != previous?.parsed { next.spend.signature = nil }
                     next.sourceRoot = root.logical
                     _ = next.trimSeen(before: coldBefore)
                     if next != previous { changes[path] = next }
@@ -461,6 +491,13 @@ final class CostStore: ObservableObject {
         }
 
         // 只按实际读取失败判断归属，不能让处置顺序改变其他目录的结论。
+        if !orca.complete {
+            result.incompleteRoots.insert(orca.parent.path)
+            pendingScans.removeAll { orca.owns(roots[$0.index].logical) }
+            for state in original.values {
+                if let source = state.sourceRoot, orca.owns(source) { result.incompleteRoots.insert(source) }
+            }
+        }
         let unavailable = result.incompleteRoots
         var live: Set<String> = []
         for pending in pendingScans {
@@ -488,6 +525,8 @@ final class CostStore: ObservableObject {
             result.cache.files[path] = nil     // 完整扫完后缺失或过期，才剔除旧记录。
             result.dirty = true
         }
+        reconcileSpend(&result, previousPrices: pricing.previous)
+        reconcileCopies(&result, original: original, roots: roots, index: accounts)
         var usedPrices: [String: Price] = [:]
         for file in result.cache.files.values {
             result.unpriced.formUnion(file.unpriced)
@@ -511,7 +550,8 @@ final class CostStore: ObservableObject {
     }
 
     private static func belongsToUnavailableRoot(_ path: String, state: FileState, roots: [Root], incomplete: Set<String>) -> Bool {
-        !incomplete.isEmpty && possibleRoots(for: path, state: state, roots: roots).contains { incomplete.contains($0.logical) }
+        if let root = state.sourceRoot { return incomplete.contains(root) }
+        return !incomplete.isEmpty && possibleRoots(for: path, state: state, roots: roots).contains { incomplete.contains($0.logical) }
     }
 
     private static func possibleRoots(for path: String, state: FileState, roots: [Root]) -> [Root] {
@@ -527,7 +567,7 @@ final class CostStore: ObservableObject {
         }
     }
 
-    private static func scanJSONL(_ url: URL, provider: CostProvider, previous: FileState?, stamp: FileStamp,
+    private static func scanJSONL(_ url: URL, provider: CostProvider, previous: FileState?, stamp: FileStamp, mapping: SpendMapping,
                                   pricing: ScanPricing, beforeCommit: (URL) -> Void, onDiagnostic: (String) -> Void) -> FileState? {
         var state = previous ?? FileState(size: 0, mtime: 0, parsed: 0, rows: [])
         let size = stamp.size, modified = stamp.modified
@@ -555,7 +595,7 @@ final class CostStore: ObservableObject {
         }
         var unpriced = Set(state.unpriced)
         if size > state.parsed {
-            guard parse(url: url, provider: provider, through: size, into: &state, fingerprint: fingerprint,
+            guard parse(url: url, provider: provider, through: size, into: &state, mapping: mapping, fingerprint: fingerprint,
                         unpriced: &unpriced, price: pricing.price, onDiagnostic: onDiagnostic) else { return nil }
         }
         let digest = fingerprint.digest
@@ -590,7 +630,7 @@ final class CostStore: ObservableObject {
         let changedDay = prior.map {
             $0.usesModifiedDate == true && CostParse.dayKey(Date(timeIntervalSince1970: $0.mtime)) != CostParse.dayKey(modifiedDate)
         } ?? false
-        let rebuild = reprice || rebuildDates || changedDay
+        let rebuild = reprice || rebuildDates || changedDay || state.spend.ledger == nil
         guard rebuild || prior?.size != size || prior?.mtime != modified else {
             state.inode = inode
             return state
@@ -612,9 +652,14 @@ final class CostStore: ObservableObject {
             let events = CostParse.antigravity(records: batch, seen: &state.seen) {
                 if !historical { usesModifiedDate = true }
             }
-            if !historical { merge(CostParse.rows(events, unpriced: &unpriced, price: pricing.price), into: &state.rows) }
+            if !historical {
+                if state.spend.ledger == nil { state.spend.ledger = AgyLedger() }
+                state.spend.ledger?.append(events)
+                merge(CostParse.rows(events, unpriced: &unpriced, price: pricing.price), into: &state.rows)
+            }
         })
         guard let read else { return nil }
+        if state.spend.ledger == nil { state.spend.ledger = AgyLedger() }
         if let last = read.lastRead { state.parsed = last + 1 }
         state.size = size
         state.mtime = modified
@@ -625,7 +670,7 @@ final class CostStore: ObservableObject {
         return state
     }
 
-    private static func parse(url: URL, provider: CostProvider, through size: Int, into state: inout FileState,
+    static func parse(url: URL, provider: CostProvider, through size: Int, into state: inout FileState, mapping: SpendMapping,
                               fingerprint: JSONLReader.Fingerprint, unpriced: inout Set<String>, price: (String) -> Price?, onDiagnostic: (String) -> Void) -> Bool {
         var rejectedOffset: Int?
         func unprojectable(_ offset: Int) { rejectedOffset = rejectedOffset ?? offset }
@@ -651,7 +696,17 @@ final class CostStore: ObservableObject {
             case .codex: events = CostParse.codex(lines: lines, model: &state.model)
             case .antigravity: events = []   // 走 scanAntigravity，不读 jsonl
             }
-            merge(CostParse.rows(events, unpriced: &unpriced, price: price), into: &state.rows)
+            let groups = Dictionary(grouping: events) { mapping.resolve($0.date) }
+            for (id, group) in groups {
+                var rows = CostParse.rows(group, unpriced: &unpriced, price: price)
+                for i in rows.indices { rows[i].accountID = id }
+                merge(rows, into: &state.rows)
+                if !unpriced.isEmpty {
+                    for e in group where unpriced.contains(e.model) {
+                        state.spend.missing[id ?? "unknown", default: [:]][CostParse.dayKey(e.date), default: 0] += 1
+                    }
+                }
+            }
         }
         guard rejectedOffset == nil, let end else { return false }
         state.parsed = end
@@ -660,7 +715,7 @@ final class CostStore: ObservableObject {
 
     private static func merge(_ rows: [CostRow], into target: inout [CostRow]) {
         for r in rows {
-            if let i = target.firstIndex(where: { $0.day == r.day && $0.provider == r.provider && $0.model == r.model }) {
+            if let i = target.firstIndex(where: { $0.day == r.day && $0.provider == r.provider && $0.model == r.model && $0.accountID == r.accountID }) {
                 target[i].input += r.input; target[i].cacheWrite += r.cacheWrite; target[i].cacheRead += r.cacheRead
                 target[i].output += r.output; target[i].usd += r.usd; target[i].requests += r.requests
             } else {
@@ -712,7 +767,8 @@ extension CostStore.FileState {
                   unpriced: try values.decodeIfPresent([String].self, forKey: .unpriced) ?? [],
                   pricedWith: try values.decodeIfPresent([String: Price].self, forKey: .pricedWith),
                   usesModifiedDate: try values.decodeIfPresent(Bool.self, forKey: .usesModifiedDate),
-                  sqliteDateVersion: try values.decodeIfPresent(Int.self, forKey: .sqliteDateVersion))
+                  sqliteDateVersion: try values.decodeIfPresent(Int.self, forKey: .sqliteDateVersion),
+                  spend: try values.decodeIfPresent(CostStore.SpendState.self, forKey: .spend) ?? .init())
     }
 }
 

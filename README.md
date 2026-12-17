@@ -84,6 +84,7 @@ Everything runs locally.
 - Usage is read by spawning `claude -p` (control request `get_usage`; no prompt is sent, no quota is used), `codex app-server` (`account/rateLimits/read`) and `agy usage --json`. Reverie does not use or store their tokens. For the Claude plan multiplier it reads the Keychain item Claude Code stores (via `/usr/bin/security`) and keeps only the tier field; the token in that item is never used, cached or logged. You can also pick the plan badge by hand in Settings → Accounts.
 - Optional usage APIs call each provider's own endpoint with the key you enter; keys live only in the macOS Keychain, never in settings, layouts or logs.
 - Spend is computed from `~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**/*.jsonl`, `~/.codex/archived_sessions/**/*.jsonl` and Antigravity's local session database (read-only), with prices from [models.dev](https://models.dev); an incremental cache lives in `~/Library/Application Support/Reverie/`.
+- **Settings → Usage & Spend → Spend accounts** combines accounts by default. Filter each provider separately, assign local nicknames or add a dedicated configuration folder per account. Reverie also reads Orca’s local Antigravity session databases and, when available, matches session and turn metadata to anonymized accounts. Unassigned records stay in the total. Unpriced requests are flagged and excluded. This does not combine subscription quotas.
 
 ## Development
 

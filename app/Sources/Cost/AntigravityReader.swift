@@ -91,12 +91,12 @@ enum AntigravityReader {
             return stmt
         }
         // <= 同时覆盖精确命中；如果其 metadata 没有有效时间，就继续找更早的一步。
-        let step = statement("SELECT metadata FROM steps WHERE idx <= ? AND metadata IS NOT NULL ORDER BY idx DESC")
+        let step = statement("SELECT metadata, idx FROM steps WHERE idx <= ? AND metadata IS NOT NULL ORDER BY idx DESC")
         defer { sqlite3_finalize(step) }
-        func stepDate(_ stmt: OpaquePointer?) -> Date? {
+        func stepDate(_ stmt: OpaquePointer?) -> (Date, Int64)? {
             guard let stmt else { return nil }
             while sqlite3_step(stmt) == SQLITE_ROW {
-                if let data = blob(stmt, 0), let date = CostParse.agyTimestamp(data, field: 1) { return date }
+                if let data = blob(stmt, 0), let date = CostParse.agyTimestamp(data, field: 1) { return (date, sqlite3_column_int64(stmt, 1)) }
             }
             return nil
         }
@@ -122,16 +122,19 @@ enum AntigravityReader {
                     let historical = mode == .restore && idx <= after
                     if !historical { lastRead = idx }
                     guard let data = blob(gen, 1) else { continue }
-                    var date: Date?
+                    var date: Date?, exact: Date?
                     if let step, let n = CostParse.agyLastStepIndex(data) {
                         sqlite3_reset(step)
                         sqlite3_bind_int64(step, 1, Int64(n))
-                        date = stepDate(step)
+                        if let (found, index) = stepDate(step) {
+                            date = found
+                            if index == Int64(n) { exact = found }
+                        }
                     }
                     let internalDate = date ?? conversationDate
                     let record = CostParse.AgyRecord(idx: idx, data: data, stepMeta: nil,
                                                      fallback: internalDate ?? birth ?? fallback,
-                                                     usesModifiedDate: internalDate == nil && birth == nil)
+                                                     usesModifiedDate: internalDate == nil && birth == nil, stepTime: exact)
                     if historical { history.append(record) } else { fresh.append(record) }
                 }
                 if !history.isEmpty { consume(history, true) }

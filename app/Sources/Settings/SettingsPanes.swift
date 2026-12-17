@@ -333,34 +333,34 @@ struct SettingsUsage: View {
                     }
                 }
             }
-            SettingsSection(title: L("消费页", "Spend page"), trailing: {
+            SettingsSection(title: L("消费页", "Spend page"), meta: scanText, trailing: {
                 Button { cost.rescan() } label: {
                     Label(L("重新扫描本机记录", "Rescan local records"), systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(SettingsButtonStyle())
-                .disabled(cost.scanning)
+                .disabled(cost.scanning || cost.scanInFlight)
             }) {
                 SettingsGroup {
-                    SettingsItem(title: L("统计周期", "Period")) {
-                        SettingsSegments(choices: CostPeriod.allCases, value: $settings.costPeriod, label: \.longTitle)
-                    }
-                    SettingsHairline()
-                    SettingsItem(title: L("默认样式", "Default style")) {
-                        SettingsSegments(choices: CostStyle.allCases, value: $settings.costStyle, label: \.title)
-                    }
-                    SettingsHairline()
-                    SettingsItem(title: L("本机记录", "Local records")) {
-                        SettingsValue(text: scanText)
+                    HStack(spacing: 0) {
+                        SettingsItem(title: L("统计周期", "Period")) {
+                            SettingsSegments(choices: CostPeriod.allCases, value: $settings.costPeriod, label: \.longTitle)
+                        }
+                        Rectangle().fill(theme.text.opacity(0.07)).frame(width: 1, height: 28)
+                        SettingsItem(title: L("默认样式", "Default style")) {
+                            SettingsSegments(choices: CostStyle.allCases, value: $settings.costStyle, label: \.title)
+                        }
                     }
                 }
             }
+            CostAccountSettings(settings: settings, accounts: cost.accounts, snapshot: snapshot)
         }
     }
 
     private var scanText: String {
         if snapshot { return L("3 家 · 2 分钟前扫描", "3 apps · scanned 2 min ago") }
-        if cost.scanning { return L("正在扫描…", "Scanning…") }
-        let count = cost.summary?.providers.count ?? 0
+        if cost.scanning || cost.scanInFlight { return L("正在扫描…", "Scanning…") }
+        if !cost.incompleteRoots.isEmpty { return L("部分记录未读取", "Some records unavailable") }
+        let count = cost.accounts.values.filter { !$0.isEmpty }.count
         guard let at = cost.updatedAt else { return L("还没扫描", "Not scanned yet") }
         let minutes = max(0, Int(Date().timeIntervalSince(at) / 60))
         let when = minutes < 1 ? L("刚刚", "just now") : L("\(minutes) 分钟前", "\(minutes) min ago")
