@@ -1,5 +1,6 @@
 // reverie:logic 纯逻辑，单元测试会编进来，不许依赖 SwiftUI / AppKit。
 import Foundation
+import CryptoKit
 
 /// 分块读 JSONL；每块结束释放解析临时对象，不把已读文件内容留在内存。
 enum JSONLReader {
@@ -9,7 +10,7 @@ enum JSONLReader {
 
     /// 只查新块里的换行。超长行只投影计价字段；不能投影的完整行通知调用方，半行不推进位置。
     static func read(url: URL, from offset: Int, upTo end: Int? = nil, chunkSize: Int = chunkSize,
-                     onOversize: ((Int) -> Void)? = nil, body: ([Data]) -> Void) -> Int? {
+                     fingerprint: Fingerprint? = nil, onOversize: ((Int) -> Void)? = nil, body: ([Data]) -> Void) -> Int? {
         guard offset >= 0, chunkSize > 0, (end ?? offset) >= offset,
               let h = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? h.close() }
@@ -27,12 +28,27 @@ enum JSONLReader {
                     var lines: [Data] = []
                     var start = chunk.startIndex
                     while start < chunk.endIndex {
-                        let newline = chunk[start...].firstIndex(of: 0x0A)
+                        let newline = chunk.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Int? in
+                            let base = bytes.baseAddress!
+                            let i = start - chunk.startIndex
+                            guard let hit = memchr(base + i, 0x0A, bytes.count - i) else { return nil }
+                            return chunk.startIndex + base.distance(to: UnsafeRawPointer(hit))
+                        }
                         let stop = newline ?? chunk.endIndex
                         if !dropping {
                             let segment = chunk[start..<stop]
                             if projection == nil, segment.count <= maxLineSize - pending.count {
-                                pending.append(contentsOf: segment)
+                                // 整行在当前块内时直接用切片，跨块只保留独立的尾巴。
+                                if pending.isEmpty, newline != nil { pending = segment }
+                                else {
+                                    // 跨块长行反复扩容会让分配器滞留大量不同尺寸的大块。
+                                    // 只在长行首次跨过半块时预留统一上限，普通短行不付这笔开销。
+                                    let threshold = JSONLReader.chunkSize / 2
+                                    if pending.count <= threshold, pending.count + segment.count > threshold {
+                                        pending.reserveCapacity(maxLineSize)
+                                    }
+                                    pending.append(contentsOf: segment)
+                                }
                             } else {
                                 if projection == nil {
                                     projection = CostProjection()
@@ -58,6 +74,7 @@ enum JSONLReader {
                         start = newline + 1
                         position = cursor + (start - chunk.startIndex)
                     }
+                    fingerprint?.consume(chunk, completeBytes: max(0, position - cursor))
                     body(lines)
                     cursor += chunk.count
                     return false
@@ -70,31 +87,46 @@ enum JSONLReader {
         return position
     }
 
-    /// FNV-1a 覆盖原始字节（含换行）；给定已有前缀的哈希可继续处理新增完整行。
-    static func hash(url: URL, from offset: Int = 0, through end: Int, seed: UInt64 = emptyHash) -> UInt64? {
-        guard offset >= 0, offset <= end else { return nil }
-        if end == offset { return seed }
-        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? file.close() }
-        do {
-            try file.seek(toOffset: UInt64(offset))
-            var hash = seed
-            var remaining = end - offset
-            while remaining > 0 {
-                let read = try autoreleasepool {
-                    guard let bytes = try file.read(upToCount: min(remaining, chunkSize)), !bytes.isEmpty else { return 0 }
-                    hash = bytes.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
-                        var result = hash
-                        for byte in buffer { result = (result ^ UInt64(byte)) &* 1099511628211 }
-                        return result
-                    }
-                    return bytes.count
-                }
-                guard read > 0 else { return nil }
-                remaining -= read
+    /// 一次读同时解析并校验原始字节。跨块半行参与后续计算，但落盘的指纹只到最后一个换行。
+    final class Fingerprint {
+        private var running = SHA256()
+        private var committed = SHA256()
+        var digest: Data { Data(committed.finalize()) }
+
+        fileprivate func consume(_ bytes: Data, completeBytes: Int) {
+            if completeBytes > 0 {
+                running.update(data: bytes.prefix(completeBytes))
+                committed = running
             }
-            return hash
-        } catch { return nil }
+            if completeBytes < bytes.count { running.update(data: bytes.dropFirst(completeBytes)) }
+        }
+
+        /// 追加前仍核对整个历史前缀，防止中段改写。只有从旧缓存迁移的文件兼算一次 FNV。
+        static func prefix(url: URL, through end: Int, legacy: UInt64? = nil) -> (hash: Fingerprint, matchesLegacy: Bool)? {
+            guard end >= 0, let file = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? file.close() }
+            let hash = Fingerprint()
+            var fnv = emptyHash
+            var remaining = end
+            do {
+                while remaining > 0 {
+                    let count = try autoreleasepool {
+                        guard let bytes = try file.read(upToCount: min(remaining, chunkSize)), !bytes.isEmpty else { return 0 }
+                        hash.running.update(data: bytes)
+                        if legacy != nil {
+                            bytes.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
+                                for byte in buffer { fnv = (fnv ^ UInt64(byte)) &* 1099511628211 }
+                            }
+                        }
+                        return bytes.count
+                    }
+                    guard count > 0 else { return nil }
+                    remaining -= count
+                }
+                hash.committed = hash.running
+                return (hash, legacy == fnv)
+            } catch { return nil }
+        }
     }
 
     /// 流式验证整行的 JSON 语法，只留下 CostParse 读取的对象路径和标量。

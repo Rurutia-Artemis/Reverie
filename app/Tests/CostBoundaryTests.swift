@@ -1,6 +1,8 @@
 import Foundation
 
 func verifyCostBoundaries() throws {
+    try concurrentJSONLChanges()
+    try migrateLegacyFingerprint()
     try middleRewriteThenAppend()
     try temporarilyUnavailableRoots()
     try legacyCacheOnIncompleteRelocation()
@@ -283,4 +285,87 @@ private func unprojectableRecordDoesNotCommit() throws {
     let cold = CostStore.scan(from: .init(), home: home.path, now: now, onDiagnostic: { _ in })
     expectEqual(cold.incompleteRoots, [folder.path], "a cold scan reports the same corruption")
     expectTrue(cold.cache.files.isEmpty && !cold.dirty, "a cold scan does not commit a partial charge")
+}
+
+private func concurrentJSONLChanges() throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("reverie-race-\(UUID())").resolvingSymlinksInPath()
+    let root = home.appendingPathComponent(".claude/projects")
+    try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: home) }
+    let url = root.appendingPathComponent("active.jsonl")
+    let ts = ISO8601DateFormatter().string(from: Date())
+    let first = claudeLine(id: 1, timestamp: ts)
+    let second = claudeLine(id: 2, timestamp: ts, padding: String(repeating: "x", count: JSONLReader.chunkSize))
+    let third = claudeLine(id: 3, timestamp: ts)
+    try first.write(to: url)
+    let initial = CostStore.scan(from: .init(), home: home.path)
+    func append(_ bytes: Data) throws {
+        let writer = try FileHandle(forWritingTo: url)
+        defer { try? writer.close() }
+        try writer.seekToEnd()
+        try writer.write(contentsOf: bytes)
+    }
+    try append(second + third.prefix(10))
+    let growing = CostStore.scan(from: initial.cache, home: home.path, beforeJSONLCommit: { _ in
+        try! append(third.dropFirst(10))
+    })
+    expectTrue(growing.incompleteRoots.isEmpty, "a verified append does not invalidate the original snapshot")
+    let frozen = growing.cache.files.values.first
+    expectEqual(frozen?.parsed, first.count + second.count, "only complete lines advance the cursor")
+    expectEqual(frozen?.size, first.count + second.count + 10, "retain original stamp so the next scan finds the tail")
+    expectEqual(frozen?.rows.first?.requests, 2, "snapshot includes the second record, not the partial third")
+    let resumed = CostStore.scan(from: growing.cache, home: home.path)
+    expectEqual(resumed.cache.files, CostStore.scan(from: .init(), home: home.path).cache.files, "resumed digest and totals match cold scan")
+    expectEqual(resumed.cache.files.values.first?.rows.first?.requests, 3, "next scan charges the completed tail once")
+    let fourth = claudeLine(id: 4, timestamp: ts)
+    try append(fourth)
+    let conflict = CostStore.scan(from: resumed.cache, home: home.path, beforeJSONLCommit: { path in
+        let writer = try! FileHandle(forWritingTo: path)
+        try! writer.write(contentsOf: claudeLine(id: 1, timestamp: ts, tokens: 500_000))
+        try! writer.close()
+        try! append(claudeLine(id: 5, timestamp: ts))
+    })
+    expectEqual(conflict.incompleteRoots, [root.path], "a prefix edit plus growth is not an append")
+    expectEqual(conflict.cache.files, resumed.cache.files, "changed prefix keeps old totals and offset")
+    let recovered = CostStore.scan(from: conflict.cache, home: home.path)
+    expectEqual(recovered.cache.files, CostStore.scan(from: .init(), home: home.path).cache.files, "rewrite recovers once stable")
+    try append(claudeLine(id: 6, timestamp: ts))
+    let truncated = CostStore.scan(from: recovered.cache, home: home.path, beforeJSONLCommit: { path in try! first.write(to: path) })
+    expectEqual(truncated.incompleteRoots, [root.path], "truncation is not an append")
+    expectEqual(truncated.cache.files, recovered.cache.files, "truncation cannot commit a stale total")
+}
+
+private func migrateLegacyFingerprint() throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("reverie-fnv-\(UUID())").resolvingSymlinksInPath()
+    let root = home.appendingPathComponent(".claude/projects")
+    try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: home) }
+    let url = root.appendingPathComponent("legacy.jsonl")
+    let ts = ISO8601DateFormatter().string(from: Date())
+    let first = claudeLine(id: 1, timestamp: ts)
+    try first.write(to: url)
+    var old = CostStore.scan(from: .init(), home: home.path).cache
+    let key = old.files.keys.first!
+    old.files[key]?.prefixSHA256 = nil
+    old.files[key]?.prefixHash = first.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }
+    let legacy = try JSONDecoder().decode(CostStore.Cache.self, from: JSONEncoder().encode(old))
+    expectFalse(CostStore.scan(from: legacy, home: home.path).dirty, "unchanged legacy file needs no migration scan")
+    let second = claudeLine(id: 2, timestamp: ts)
+    let writer = try FileHandle(forWritingTo: url)
+    try writer.seekToEnd()
+    try writer.write(contentsOf: second)
+    try writer.close()
+    let migrated = CostStore.scan(from: legacy, home: home.path)
+    let saved = try JSONDecoder().decode(CostStore.Cache.self, from: JSONEncoder().encode(migrated.cache))
+    expectEqual(saved.files[key]?.prefixHash, nil, "no double fingerprint stored")
+    expectEqual(saved.files[key]?.prefixSHA256?.count, 32, "new fingerprint round-trips")
+    expectEqual(saved.files, CostStore.scan(from: .init(), home: home.path).cache.files, "legacy append matches fresh scan")
+    let changed = claudeLine(id: 1, timestamp: ts, tokens: 500_000)
+    let edit = try FileHandle(forWritingTo: url)
+    try edit.write(contentsOf: changed)
+    try edit.close()
+    let rebuilt = CostStore.scan(from: legacy, home: home.path)
+    expectEqual(rebuilt.cache.files[key]?.rows.first?.tokens, 750_000, "legacy prefix mismatch rebuilds the edited file")
 }

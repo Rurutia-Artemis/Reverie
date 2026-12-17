@@ -37,6 +37,7 @@ func runCostMemoryTests() {
     expectEqual(events, repeats * 100, "every token_count counted once")
     expectTrue(peak - before < 48, "full read of \(size >> 20)MB must stay under +48MB, grew \(Int(peak - before))MB — 读 jsonl 必须走 JSONLReader（每块一个 autoreleasepool）")
     print("CostMemoryTests passed (read \(size >> 20)MB, peak +\(Int(peak - before))MB)")
+    try! verifyRepeatedLongLines(in: dir)
     try! verifyOversizedValidRecords(in: dir)
     try! verifyOversizedStructuredRecords(in: dir)
 }
@@ -176,4 +177,34 @@ private func footprintMB() -> Double {
         exit(1)
     }
     return Double(info.phys_footprint) / 1_048_576
+}
+
+/// 大于一块但还不到投影阈值，行长略有不同。旧版每个文件约滞留一整行。
+private func verifyRepeatedLongLines(in directory: URL) throws {
+    let url = directory.appendingPathComponent("long-line.jsonl")
+    let block = Data(repeating: 0x78, count: 1 << 20)
+    let before = footprintMB()
+    var peak = before
+    for i in 1...12 {
+        let padding = i * 7991
+        try autoreleasepool {
+            try Data("{\"content\":\"".utf8).write(to: url)
+            let h = try FileHandle(forWritingTo: url)
+            try h.seekToEnd()
+            for _ in 0..<10 { try h.write(contentsOf: block) }
+            try h.write(contentsOf: block.prefix(padding))
+            try h.write(contentsOf: Data("\"}\n".utf8))
+            let size = Int(try h.offset())
+            try h.close()
+            var lengths: [Int] = []
+            let end = JSONLReader.read(url: url, from: 0) { lines in
+                peak = max(peak, footprintMB())
+                lengths.append(contentsOf: lines.map(\.count))
+            }
+            expectEqual(end, size, "long line consumes every raw byte")
+            expectEqual(lengths, [size - 1], "long line below projection limit remains intact")
+        }
+    }
+    expectTrue(peak - before < 48, "repeated long lines grew by \(Int(peak - before)) MB")
+    print("CostMemoryTests passed (12 variable long lines, peak +\(Int(peak - before))MB)")
 }

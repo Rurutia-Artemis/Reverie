@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-enum StuckReason: Equatable { case noAccessibility, matchFailed, moveFailed, fighting, notManaged }
+enum StuckReason: Equatable { case noAccessibility, matchFailed, moveFailed, fighting }
 struct StuckWindow: Equatable {
     let pid: pid_t
     let appName: String
@@ -16,26 +16,7 @@ final class WindowEvictor {
     private let ownPID: pid_t
     private let targetBoundsCG: () -> CGRect?
     private let mainVisibleCG: () -> CGRect?
-    var isEnabled = true {
-        didSet {
-            precondition(Thread.isMainThread)
-            guard oldValue != isEnabled else { return }
-            invalidateScan()
-            if isEnabled {
-                if timer != nil { scanNow() }
-            } else {
-                publish([])
-            }
-        }
-    }
-    var movesWindows: Bool = true {
-        didSet {
-            precondition(Thread.isMainThread)
-            guard oldValue != movesWindows else { return }
-            invalidateScan()
-            scanNow()
-        }
-    }
+    var isRunning: Bool { timer != nil }
     var onStuckChanged: (([StuckWindow]) -> Void)?
     private var timer: Timer?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -103,10 +84,15 @@ final class WindowEvictor {
         self.mainVisibleCG = mainVisibleCG
     }
 
-    func start() {
+    /// 面板的保活和鼠标隔栏独立运行；没开自动挪窗或没有副屏时不需要窗口列表。
+    func update(enabled: Bool, targetPresent: Bool) {
         precondition(Thread.isMainThread)
-        guard timer == nil else { return }
-        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.scanNow() }
+        guard enabled && targetPresent else { stop(); return }
+        guard !isRunning else { return }
+        // 下面会立即扫一次，第一次定时回调留到半秒后。
+        let timer = Timer(fire: Date(timeIntervalSinceNow: 0.5), interval: 0.5, repeats: true) {
+            [weak self] _ in self?.scanNow()
+        }
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
         let center = NSWorkspace.shared.notificationCenter
@@ -128,6 +114,7 @@ final class WindowEvictor {
 
     func stop() {
         precondition(Thread.isMainThread)
+        guard isRunning else { return }
         timer?.invalidate()
         timer = nil
         observers.forEach { $0.0.removeObserver($0.1) }
@@ -147,9 +134,9 @@ final class WindowEvictor {
         scanningTarget = nil
     }
 
-    func scanNow() {
+    private func scanNow() {
         precondition(Thread.isMainThread)
-        guard isEnabled else { publish([]); return }
+        guard isRunning else { return } // stop() 前已排队的回调
         guard let target = targetBoundsCG(), !target.isEmpty else {
             invalidateScan()
             publish([])
@@ -162,11 +149,6 @@ final class WindowEvictor {
         }
         guard let candidates = candidates(on: target) else { return }
         generation += 1
-        if !movesWindows {
-            candidates.forEach { log($0, result: "notManaged") }
-            publish(candidates.map { $0.failure(.notManaged) })
-            return
-        }
         // While dragging, only refresh known failures. Never consume the retry budget.
         if NSEvent.pressedMouseButtons != 0 {
             let keys = Set(candidates.map(\.key))
@@ -197,7 +179,7 @@ final class WindowEvictor {
     /// Main thread only. A changed screen invalidates the whole round, including partial reports.
     private func isCurrent(_ scan: Scan) -> Bool {
         precondition(Thread.isMainThread)
-        guard generation == scan.token, isEnabled, movesWindows else { return false }
+        guard generation == scan.token, isRunning else { return false }
         guard targetBoundsCG() == scan.target, mainVisibleCG() == scan.visible else {
             invalidateScan()
             scanNow()

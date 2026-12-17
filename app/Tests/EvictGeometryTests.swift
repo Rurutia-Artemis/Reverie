@@ -1,7 +1,45 @@
 import Foundation
 import CoreGraphics
+import AppKit
+
+private func checkEvictorLifecycle() {
+    // 用空边界统计扫描入口，不枚举真实窗口、不接触辅助功能。
+    var probes = 0
+    let evictor = WindowEvictor(targetBoundsCG: { probes += 1; return nil }, mainVisibleCG: { nil })
+    func screenChanged() {
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    evictor.update(enabled: false, targetPresent: true)
+    screenChanged()
+    expectFalse(evictor.isRunning, "disabled at launch has no timer")
+    expectEqual(probes, 0, "disabled at launch does not scan")
+
+    evictor.update(enabled: true, targetPresent: true)
+    evictor.update(enabled: true, targetPresent: true)
+    expectTrue(evictor.isRunning, "enable starts timer")
+    expectEqual(probes, 1, "only one initial scan across repeated target refreshes")
+    screenChanged()
+    expectEqual(probes, 2, "enabled screen event scans once")
+
+    evictor.update(enabled: false, targetPresent: true)
+    screenChanged()
+    expectFalse(evictor.isRunning, "disable stops timer immediately")
+    expectEqual(probes, 2, "disabled screen event does not probe target")
+    evictor.update(enabled: true, targetPresent: false)
+    expectFalse(evictor.isRunning, "enabling while disconnected stays idle")
+    evictor.update(enabled: true, targetPresent: true)
+    screenChanged()
+    expectEqual(probes, 4, "reconnect scans immediately and restores just one observer")
+    evictor.update(enabled: true, targetPresent: false)
+    screenChanged()
+    expectFalse(evictor.isRunning, "disconnect stops timer")
+    expectEqual(probes, 4, "disconnect stops event scans")
+    evictor.stop()
+}
 
 func runEvictGeometryTests() {
+    checkEvictorLifecycle()
     let target = CGRect(x: -1280, y: 0, width: 1280, height: 720)
     let appKitTarget = CGRect(x: -1280, y: 549, width: 1280, height: 720)
     let primaryHeight: CGFloat = 1269

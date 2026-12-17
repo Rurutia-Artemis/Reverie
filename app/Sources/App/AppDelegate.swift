@@ -136,9 +136,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.$codexPlanLabel.dropFirst().sink { [weak self] v in self?.quota.planOverrides[.codex] = v }.store(in: &bag)
         // 换语言：额度项名字是取数时写进去的，马上重取一次换成新语言。
         settings.$language.dropFirst().sink { [weak self] lang in self?.quota.languageChanged(lang) }.store(in: &bag)
-        // 关掉「接管副屏」= 只观察不挪：副屏上有别的窗口时不挪它，Reverie 照样盖在上面。
+        // @Published 在写回前通知，直接用新值停扫，不能再读设置里的旧值。
         settings.$evictorEnabled.dropFirst().sink { [weak self] on in
-            self?.evictor?.movesWindows = on
+            self?.evictor?.update(enabled: on, targetPresent: self?.target != nil)
             DispatchQueue.main.async { self?.updateStatusIcon() }
         }.store(in: &bag)
         settings.$targetDisplayUUID.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.refreshTarget() } }.store(in: &bag)
@@ -229,6 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if settings.boardTargetSize != t?.frame.size { settings.boardTargetSize = t?.frame.size }
         app.targetName = t?.name
         send(.displaysChanged(target: t))
+        evictor?.update(enabled: settings.evictorEnabled, targetPresent: t != nil)
         edgeGuard.refresh()
         refreshFence()
     }
@@ -294,8 +295,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for s in stuck where !names.contains(s.appName) { names.append(s.appName) }
             self?.send(.stuckChanged(apps: names))
         }
-        ev.movesWindows = settings.evictorEnabled
-        ev.start()
         evictor = ev
     }
 

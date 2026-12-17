@@ -48,7 +48,8 @@ final class CostStore: ObservableObject {
         var seen: [String] = []      // Claude：最近的消息 key；Antigravity：request_id，跨块去重
         var seenTrimmed: Bool? = nil // 旧版 v3 没有此字段；冷文件恢复追加时先从历史补齐去重范围
         var inode: UInt64? = nil
-        var prefixHash: UInt64? = nil
+        var prefixHash: UInt64? = nil   // 旧版 FNV，首次续写校验后迁移
+        var prefixSHA256: Data? = nil
         var sourceRoot: String? = nil
         var model: String? = nil     // Codex：最近一次 turn_context 的模型
         var unpriced: [String] = []
@@ -377,6 +378,7 @@ final class CostStore: ObservableObject {
     static func scan(from old: Cache, home: String = NSHomeDirectory(), now: Date = Date(),
                      dynamicPrices: [String: Price] = Pricing.dynamicSnapshot(),
                      readBirthDate: (URL) throws -> Date? = AntigravityReader.birthDate(of:),
+                     beforeJSONLCommit: (URL) -> Void = { _ in },
                      onDiagnostic: (String) -> Void = CostStore.log) -> ScanResult {
         let currentTZ = CostParse.timeZone.identifier
         let reset = !cacheCompatible(old, currentTimeZone: currentTZ)
@@ -437,7 +439,7 @@ final class CostStore: ObservableObject {
                     let next: FileState?
                     if let jsonStamp {
                         next = scanJSONL(url, provider: root.provider, previous: reprice ? nil : previous, stamp: jsonStamp,
-                                         pricing: pricing, onDiagnostic: onDiagnostic)
+                                         pricing: pricing, beforeCommit: beforeJSONLCommit, onDiagnostic: onDiagnostic)
                     } else {
                         next = scanDatabase(url, previous: previous, size: stamp.size, modified: stamp.modified,
                                             inode: stamp.inode, reprice: reprice, pricing: pricing, readBirthDate: readBirthDate)
@@ -526,7 +528,7 @@ final class CostStore: ObservableObject {
     }
 
     private static func scanJSONL(_ url: URL, provider: CostProvider, previous: FileState?, stamp: FileStamp,
-                                  pricing: ScanPricing, onDiagnostic: (String) -> Void) -> FileState? {
+                                  pricing: ScanPricing, beforeCommit: (URL) -> Void, onDiagnostic: (String) -> Void) -> FileState? {
         var state = previous ?? FileState(size: 0, mtime: 0, parsed: 0, rows: [])
         let size = stamp.size, modified = stamp.modified
         let replaced = state.inode.map { $0 != stamp.inode } ?? false
@@ -537,32 +539,40 @@ final class CostStore: ObservableObject {
             return state
         }
 
-        var seed = JSONLReader.emptyHash
+        var fingerprint = JSONLReader.Fingerprint()
         let rewritten = replaced || (previous != nil && size <= state.size) || size < state.parsed
         if rewritten {
             state = FileState(size: 0, mtime: 0, parsed: 0, rows: [])
         } else if state.parsed > 0 {
-            if let expected = state.prefixHash {
-                guard let current = JSONLReader.hash(url: url, through: state.parsed) else { return nil }
-                if current == expected { seed = current }
-                else { state = FileState(size: 0, mtime: 0, parsed: 0, rows: []) }
+            guard let prefix = JSONLReader.Fingerprint.prefix(url: url, through: state.parsed, legacy: state.prefixHash) else {
+                return nil
+            }
+            if state.prefixSHA256.map({ $0 == prefix.hash.digest }) ?? prefix.matchesLegacy {
+                fingerprint = prefix.hash
             } else {
-                // 旧缓存的首尾指纹不能为中段担保。该文件发生变化后，从头补一次完整哈希。
                 state = FileState(size: 0, mtime: 0, parsed: 0, rows: [])
             }
         }
-        let start = state.parsed
         var unpriced = Set(state.unpriced)
-        if size > start {
-            guard parse(url: url, provider: provider, through: size, into: &state, unpriced: &unpriced,
-                        price: pricing.price, onDiagnostic: onDiagnostic) else { return nil }
+        if size > state.parsed {
+            guard parse(url: url, provider: provider, through: size, into: &state, fingerprint: fingerprint,
+                        unpriced: &unpriced, price: pricing.price, onDiagnostic: onDiagnostic) else { return nil }
         }
-        guard let hash = JSONLReader.hash(url: url, from: start, through: state.parsed, seed: seed),
-              FileStamp(url) == stamp else { return nil }
+        let digest = fingerprint.digest
+        beforeCommit(url)
+        guard let current = FileStamp(url) else { return nil }
+        if current != stamp {
+            // 活跃会话可能边读边写。只接受同一文件增长且完整行原文未变的快照。
+            // 保留扫描开始时的长度和时间，让下一轮从最后一个完整换行补读。
+            guard current.inode == stamp.inode, current.size > size,
+                  let verified = JSONLReader.Fingerprint.prefix(url: url, through: state.parsed),
+                  verified.hash.digest == digest, FileStamp(url) == current else { return nil }
+        }
         state.size = size
         state.mtime = modified
         state.inode = stamp.inode
-        state.prefixHash = hash
+        state.prefixHash = nil
+        state.prefixSHA256 = digest
         pricing.finish(&state, unpriced: unpriced)
         return state
     }
@@ -616,7 +626,7 @@ final class CostStore: ObservableObject {
     }
 
     private static func parse(url: URL, provider: CostProvider, through size: Int, into state: inout FileState,
-                              unpriced: inout Set<String>, price: (String) -> Price?, onDiagnostic: (String) -> Void) -> Bool {
+                              fingerprint: JSONLReader.Fingerprint, unpriced: inout Set<String>, price: (String) -> Price?, onDiagnostic: (String) -> Void) -> Bool {
         var rejectedOffset: Int?
         func unprojectable(_ offset: Int) { rejectedOffset = rejectedOffset ?? offset }
         defer {
@@ -634,7 +644,7 @@ final class CostStore: ObservableObject {
             state.seen = seen
             state.seenTrimmed = nil
         }
-        let end = JSONLReader.read(url: url, from: state.parsed, upTo: size, onOversize: unprojectable) { lines in
+        let end = JSONLReader.read(url: url, from: state.parsed, upTo: size, fingerprint: fingerprint, onOversize: unprojectable) { lines in
             let events: [CostEvent]
             switch provider {
             case .claude: events = CostParse.claude(lines: lines, seen: &state.seen)
@@ -696,6 +706,7 @@ extension CostStore.FileState {
                   seenTrimmed: try values.decodeIfPresent(Bool.self, forKey: .seenTrimmed),
                   inode: try values.decodeIfPresent(UInt64.self, forKey: .inode),
                   prefixHash: try values.decodeIfPresent(UInt64.self, forKey: .prefixHash),
+                  prefixSHA256: try values.decodeIfPresent(Data.self, forKey: .prefixSHA256),
                   sourceRoot: try values.decodeIfPresent(String.self, forKey: .sourceRoot),
                   model: try values.decodeIfPresent(String.self, forKey: .model),
                   unpriced: try values.decodeIfPresent([String].self, forKey: .unpriced) ?? [],
