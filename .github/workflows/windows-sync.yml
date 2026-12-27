@@ -1,0 +1,184 @@
+# Windows release sync · DUOROUNAI/Reverie → Rurutia-Artemis/Reverie:windows
+# Only stable windows-vX.Y.Z releases with a matching x64 installer qualify.
+# Rehearsals never publish. To pause, disable this workflow in Actions.
+name: Windows 正式版同步
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '只做演练，不写入 windows'
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-sync.yml']
+
+permissions: {}
+concurrency:
+  group: reverie-windows-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository_id == '1388497489' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.find.outputs.base }}
+      source: ${{ steps.find.outputs.source }}
+      tag: ${{ steps.find.outputs.tag }}
+      publish: ${{ steps.find.outputs.publish }}
+      release: ${{ steps.find.outputs.release }}
+    steps:
+      - id: find
+        name: 检查正式版本、发行标签和分支变动
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        run: |
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process')
+          const { appendFileSync } = require('node:fs')
+          const env = process.env
+          const get = path => JSON.parse(execFileSync('gh', ['api', 'repos/' + path], { encoding:'utf8', maxBuffer:8*1024*1024 }))
+          const from = 'DUOROUNAI/Reverie'
+          const to = 'Rurutia-Artemis/Reverie'
+          const start = '997fb4337e3318e474a4857cffc107431dc266da'
+          const semver = /^windows-v((?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8}))$/
+          const compare = (a,b) => {
+            const x=a.split('.').map(Number), y=b.split('.').map(Number)
+            return x[0]-y[0] || x[1]-y[1] || x[2]-y[2]
+          }
+          function plan() {
+            if (get(from).id !== 1513965074) throw Error('Windows source repository changed')
+            const target = get(to + '/commits/windows')
+            const base = target.sha
+            const marker = target.commit.message.trim().match(/\nWindows-Sync: (\d+\.\d+\.\d+) ([a-f0-9]{40})$/)
+            if (base !== start && (!marker || target.committer?.login !== 'github-actions[bot]'))
+              throw Error('Independent changes on windows. Review them before resuming sync.')
+            const previous = base === start ? '0.2.0' : marker[1]
+            const last = base === start ? '8335fbe94bec01e0060771e0caa2b4250b07da7b' : marker[2]
+            let best
+            for (let page=1; ; page++) {
+              const rows = get(from + '/releases?per_page=100&page=' + page)
+              for (const r of rows) {
+                const v = semver.exec(r.tag_name)?.[1]
+                if (!v || r.draft !== false || r.prerelease !== false || !r.published_at) continue
+                if (!r.assets.some(a => a.name === 'Reverie-'+v+'-win-x64.exe' && a.state === 'uploaded' && a.size>0)) continue
+                if (!best || compare(v,best.v)>0) best = {v, tag:r.tag_name, id:r.id}
+              }
+              if (rows.length < 100) break
+            }
+            const check = env.DRY_RUN === 'true'
+            const next = best && (compare(best.v,previous)>0 || (base === start && best.v===previous))
+            if (!next && !check) {
+              console.log('没有新的 Windows 正式发行版。已跳过草稿、预览版和无安装包的版本。')
+              return
+            }
+            // Without a new release, exercise the Windows build on the last public preview.
+            const tag = next ? best.tag : 'windows-v0.2.0-preview.2'
+            const source = get(from + '/commits/' + tag).sha
+            if (!/^[a-f0-9]{40}$/.test(source) || !/^[a-f0-9]{40}$/.test(base)) throw Error('Invalid commit')
+            if (!next && source !== '8335fbe94bec01e0060771e0caa2b4250b07da7b') throw Error('Preview tag moved')
+            if (next) {
+              const compareTo = (a,b) => get(from + '/compare/' + a + '...' + b).status
+              if (compareTo(last,source) !== 'ahead' || !['ahead','identical'].includes(compareTo(source,'windows-preview')))
+                throw Error('Release must advance the previous version and belong to windows-preview')
+            }
+            const publish = !check && !!next
+            console.log(tag, source, publish ? '测试通过后只更新 windows 目录' : '只读演练，不写入仓库')
+            for (const [key,val] of Object.entries({tag, source, base, publish, release:next ? best.id : 0}))
+              appendFileSync(env.GITHUB_OUTPUT, key+'='+val+'\n')
+          }
+          plan()
+          NODE
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.source != ''
+    runs-on: windows-2022
+    timeout-minutes: 35
+    permissions: {}
+    steps:
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: '9.0.x'
+      - name: 在隔离环境构建候选版本并执行离线测试
+        shell: pwsh
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          SOURCE: ${{ needs.plan.outputs.source }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          git init -q .
+          git config core.autocrlf false
+          git fetch -q --no-tags --depth=1 https://github.com/Rurutia-Artemis/Reverie.git refs/heads/windows
+          if ((git rev-parse FETCH_HEAD) -ne $env:BASE) { throw 'windows moved before tests' }
+          git checkout -q --detach $env:BASE
+          git fetch -q --no-tags --depth=1 https://github.com/DUOROUNAI/Reverie.git "refs/tags/$env:TAG"
+          if ((git rev-parse 'FETCH_HEAD^{commit}') -ne $env:SOURCE) { throw 'Release tag moved' }
+          git restore "--source=$env:SOURCE" --staged --worktree -- windows/
+          if ((git write-tree | ForEach-Object { git rev-parse "$($_):windows" }) -ne (git rev-parse "$($env:SOURCE):windows")) {
+            throw 'Staged files differ from the release'
+          }
+          Set-Location windows
+          $version = ([xml](Get-Content -Raw ReverieWin/ReverieWin.csproj)).Project.PropertyGroup.Version | Where-Object { $_ }
+          if ("windows-v$version" -cne $env:TAG) { throw 'Project version differs from tag' }
+          node distribution/sync-design.mjs --check
+          node distribution/check-comparison.mjs
+          dotnet restore ReverieWin/ReverieWin.csproj
+          dotnet build ReverieWin -c Release --no-restore
+          & ./tests/Calibration/RunOffline.ps1 -TimeoutSeconds 180
+
+  publish:
+    needs: [plan, test]
+    if: needs.plan.outputs.publish == 'true' && needs.test.result == 'success' && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - name: 复核发行版，只提交 windows 目录
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ needs.plan.outputs.base }}
+          SOURCE: ${{ needs.plan.outputs.source }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE: ${{ needs.plan.outputs.release }}
+        run: |
+          set -euo pipefail
+          target=https://github.com/Rurutia-Artemis/Reverie.git
+          source=https://github.com/DUOROUNAI/Reverie.git
+          [[ $TAG =~ ^windows-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${TAG#windows-v}"
+          gh api "repos/DUOROUNAI/Reverie/releases/tags/$TAG" |
+            jq -e --arg id "$RELEASE" --arg name "Reverie-$version-win-x64.exe" '
+              (.id|tostring) == $id and .draft == false and .prerelease == false and .published_at != null and
+              any(.assets[]; .name == $name and .state == "uploaded" and .size > 0)' >/dev/null
+          # Rebuild the exact tested tree without checking out or executing any source on this runner.
+          git init -q --bare sync.git
+          cd sync.git
+          git fetch -q --no-tags --depth=1 "$target" refs/heads/windows
+          test "$(git rev-parse FETCH_HEAD)" = "$BASE"
+          git fetch -q --no-tags --depth=1 "$source" "refs/tags/$TAG"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$SOURCE"
+          test "$(git cat-file -t "$SOURCE:windows")" = tree
+          tree=$({
+            git ls-tree -z "$BASE" | grep -zv $'\twindows$'
+            git ls-tree -z "$SOURCE" -- windows
+          } | git mktree -z)
+          test "$(git rev-parse "$tree:windows")" = "$(git rev-parse "$SOURCE:windows")"
+          git diff-tree --exit-code --quiet -r "$BASE" "$tree" -- . ':(exclude)windows/**'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit=$(git commit-tree "$tree" -p "$BASE" -m "同步 Windows 正式版 $version" -m "Windows-Sync: $version $SOURCE")
+          # A normal push rejects concurrent edits. Never update main, tags or release assets.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push "$target" "$commit:refs/heads/windows"
