@@ -1,0 +1,431 @@
+<Window x:Class="ReverieWin.MainWindow" xmlns:local="clr-namespace:ReverieWin"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ReverieWin"
+        Width="1920" Height="462"
+        WindowStyle="None" AllowsTransparency="False"
+        ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize"
+        Background="#07080A"
+        FontFamily="{StaticResource UiFont}"
+        Foreground="{DynamicResource Ink}"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="ClearType">
+    <Window.Resources>
+        <!-- Rounded filled mark with transparent counters, independent of installed emoji fonts. -->
+        <Style x:Key="UsageWarningMark" TargetType="Path">
+            <Setter Property="Data" Value="F0 M10,2 Q12,-1 14,2 L23.5,18 Q25,21 21,21 H3 Q-1,21 .5,18 Z M10.7,7 A1.3,1.3 0 0 1 13.3,7 L13,13 A1,1 0 0 1 11,13 Z M10.5,17 A1.5,1.5 0 1 1 13.5,17 A1.5,1.5 0 1 1 10.5,17 Z"/>
+            <Setter Property="Fill" Value="{DynamicResource Warn}"/>
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="21"/>
+            <Setter Property="Stretch" Value="Uniform"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <ControlTemplate x:Key="PeriodButtonTemplate" TargetType="Button">
+            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+        </ControlTemplate>
+        <Style TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+    </Window.Resources>
+    <Viewbox x:Name="StageView" Stretch="Uniform">
+        <Grid x:Name="Root" Width="2304" Height="528" Background="#07080A">
+            <!-- ======================================================= MUSIC -->
+            <Grid x:Name="PageMusic" TextElement.FontFamily="{DynamicResource UsageFont}">
+                <!-- Upstream CoverBackdrop: 96px gaussian-blurred cover, centre 2304:528 band, page-coloured shade. -->
+                <Grid x:Name="MusicBackdrop">
+                    <Image x:Name="MusicBg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Rectangle x:Name="MusicShade"/>
+                    <Rectangle x:Name="MusicBottomShade" Visibility="Collapsed"/>
+                </Grid>
+                <!-- Upstream AlbumGlow fallback when there is no cover. -->
+                <Grid x:Name="AlbumGlowLayer" Visibility="Collapsed">
+                    <Rectangle x:Name="GlowR1"/>
+                    <Rectangle x:Name="GlowR2"/>
+                    <Rectangle x:Name="GlowBottom"/>
+                </Grid>
+
+                <Rectangle x:Name="AlbumFinish" Fill="{DynamicResource AlbumFinishBrush}" IsHitTestVisible="False"/>
+                <Border x:Name="CoverGlow" Width="480" Height="480" CornerRadius="0,32,32,0"
+                        HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,0,0,0">
+                    <Border.Background>
+                        <SolidColorBrush Color="#FF5A36"/>
+                    </Border.Background>
+                    <Border.Effect>
+                        <DropShadowEffect Color="#FF5A36" Opacity="0.28" BlurRadius="60" ShadowDepth="10" Direction="270"/>
+                    </Border.Effect>
+                </Border>
+
+                <Border x:Name="CoverFrame" Width="480" Height="480" CornerRadius="0,32,32,0" ClipToBounds="False"
+                        HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,0,0,0">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#000000" Opacity="0.6" BlurRadius="30" ShadowDepth="18" Direction="270"/>
+                    </Border.Effect>
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#20231F" Offset="0"/>
+                            <GradientStop Color="#111312" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <Image x:Name="CoverArt" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" SizeChanged="CoverArt_SizeChanged"/>
+                </Border>
+
+                <!-- info column: upstream geometry — frame 640x444 at (584,44); controls pinned to the bottom -->
+                <Grid x:Name="InfoColumn" Width="640" Height="444" Margin="584,44,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal">
+                        <TextBlock x:Name="ClockText" FontSize="40" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
+                        <TextBlock x:Name="ClockDateText" FontSize="26" Foreground="{DynamicResource Ink2}" Margin="14,7,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Margin="0,4,0,0">
+                        <TextBlock x:Name="TrackTitle" FontFamily="{DynamicResource JpFont}" FontSize="72" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="TrackArtist" FontSize="36" Foreground="#CFCFD5"
+                                   Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="AlbumText" FontSize="26" Foreground="#7C7C84"
+                                   Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="3">
+                        <Grid x:Name="ProgressRow" Height="20" Background="Transparent" Cursor="Hand">
+                            <Border Height="10" VerticalAlignment="Center" CornerRadius="5" Background="{DynamicResource InkTrackStrong}"/>
+                            <Border x:Name="ProgressFill" Height="10" HorizontalAlignment="Left" CornerRadius="5" Opacity="0.95"
+                                    Background="#FFFFFF"/>
+                            <Ellipse x:Name="ProgressKnob" Width="20" Height="20" Fill="#FFFFFF"
+                                     HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Grid x:Name="RemainRow" Margin="0,10,0,0">
+                            <TextBlock x:Name="ElapsedText" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Ink2}" HorizontalAlignment="Left"/>
+                            <TextBlock x:Name="RemainText" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Ink2}" HorizontalAlignment="Right"/>
+                        </Grid>
+
+                        <Grid x:Name="ControlRow" Margin="0,10,0,0">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                <Button x:Name="PrevButton" Width="88" Height="88"
+                                        Style="{StaticResource IconGhost}" Margin="94,0,0,0" Click="Prev_Click">
+                                    <Viewbox Width="52" Height="31">
+                                        <Canvas Width="52" Height="31">
+                                            <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  StrokeThickness="4.6" StrokeLineJoin="Round"
+                                                  Data="M25,3 L6,15.5 L25,28 Z M47,3 L28,15.5 L47,28 Z"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                                <Button x:Name="PlayButton" Width="88" Height="88" Foreground="#111114"
+                                        Margin="94,0,0,0" Style="{StaticResource PlayRound}" Click="Play_Click">
+                                    <Grid>
+                                        <Viewbox x:Name="PlayGlyph" Width="27" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,0,0,0">
+                                            <Canvas Width="27" Height="30">
+                                                <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                      StrokeThickness="4" StrokeLineJoin="Round"
+                                                      Data="M4,3 L24,15 L4,27 Z"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                        <Viewbox x:Name="PauseGlyph" Width="21" Height="29" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                                            <Canvas Width="21" Height="29">
+                                                <Rectangle Width="8" Height="29" RadiusX="3" RadiusY="3" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                                <Rectangle Canvas.Left="13" Width="8" Height="29" RadiusX="3" RadiusY="3" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="NextButton" Width="88" Height="88"
+                                        Style="{StaticResource IconGhost}" Margin="94,0,0,0" Click="Next_Click">
+                                    <Viewbox Width="52" Height="31">
+                                        <Canvas Width="52" Height="31">
+                                            <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  StrokeThickness="4.6" StrokeLineJoin="Round"
+                                                  Data="M5,3 L24,15.5 L5,28 Z M27,3 L46,15.5 L27,28 Z"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                            </StackPanel>
+                            <Button x:Name="ListButton" Width="72" Height="72"
+                                    Style="{StaticResource IconGhost}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-16,0,0,0"
+                                    Click="LyricToggle_Click">
+                                <Viewbox Width="30" Height="30">
+                                    <Canvas Width="24" Height="24">
+                                        <Path x:Name="ListIcon" Fill="#FFFFFF"
+                                              Data="M5.6,3.0 C3.4,3.6 1.8,5.4 1.8,7.8 C1.8,9.6 3.0,10.8 4.7,10.8 C6.2,10.8 7.3,9.7 7.3,8.2 C7.3,6.9 6.3,6.0 4.9,6.0 C4.6,6.0 4.3,6.1 4.1,6.2 C4.3,5.2 5.0,4.4 6.0,4.0 Z M10.8,3.0 C8.6,3.6 7.0,5.4 7.0,7.8 C7.0,9.6 8.2,10.8 9.9,10.8 C11.4,10.8 12.5,9.7 12.5,8.2 C12.5,6.9 11.5,6.0 10.1,6.0 C9.8,6.0 9.5,6.1 9.3,6.2 C9.5,5.2 10.2,4.4 11.2,4.0 Z M13.0,3.6 H21.6 V5.2 H13.0 Z M14.2,8.0 H21.6 V9.6 H14.2 Z M2.0,13.2 H21.6 V14.8 H2.0 Z M2.0,18.4 H21.6 V20.0 H2.0 Z"/>
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+
+                <!-- lyric column: upstream geometry — 88px rows, current block 126/170px, whole column vertically centered -->
+                <Grid x:Name="LyricColumn" Width="960" Height="528" Margin="1306,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" MouseLeftButtonDown="LyricColumn_Click">
+                    <StackPanel VerticalAlignment="Center">
+                        <Grid Height="88">
+                            <TextBlock x:Name="Lyric0" HorizontalAlignment="Left" VerticalAlignment="Center" FontFamily="{DynamicResource JpFont}" FontSize="44" Foreground="#40FFFFFF" LineHeight="54" LineStackingStrategy="BlockLineHeight" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
+                        <Grid Height="88">
+                            <TextBlock x:Name="Lyric1" HorizontalAlignment="Left" VerticalAlignment="Center" FontFamily="{DynamicResource JpFont}" FontSize="44" Foreground="#6EFFFFFF" LineHeight="54" LineStackingStrategy="BlockLineHeight" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
+                        <Grid x:Name="LyricCurrentBlock" Height="126">
+                            <StackPanel VerticalAlignment="Center">
+                                <Canvas x:Name="LyricViewport" Width="960" Height="86" HorizontalAlignment="Left" ClipToBounds="False">
+                                    <TextBlock x:Name="Lyric2" FontFamily="{DynamicResource JpFont}" FontSize="70" FontWeight="SemiBold" Foreground="#F5F5F7" LineHeight="86" LineStackingStrategy="BlockLineHeight"/>
+                                </Canvas>
+                                <TextBlock x:Name="LyricTr" FontFamily="{DynamicResource JpFont}" FontSize="32" Foreground="#B8B8C0" TextTrimming="CharacterEllipsis" Margin="0,14,0,0" LineHeight="40" LineStackingStrategy="BlockLineHeight" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Grid>
+                        <Grid Height="88">
+                            <TextBlock x:Name="Lyric3" HorizontalAlignment="Left" VerticalAlignment="Center" FontFamily="{DynamicResource JpFont}" FontSize="44" Foreground="#6EFFFFFF" LineHeight="54" LineStackingStrategy="BlockLineHeight" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
+                        <Grid Height="88">
+                            <TextBlock x:Name="Lyric4" HorizontalAlignment="Left" VerticalAlignment="Center" FontFamily="{DynamicResource JpFont}" FontSize="44" Foreground="#40FFFFFF" LineHeight="54" LineStackingStrategy="BlockLineHeight" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+
+                <!-- beat bars: upstream MusicPage.MiddleBeat — shown when the track has no lyrics, or right side = live spectrum -->
+                <Grid x:Name="BeatColumn" Width="960" Height="528" Margin="1306,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
+                    <Canvas x:Name="BeatCanvas" Width="960" Height="220" HorizontalAlignment="Left" VerticalAlignment="Center" ClipToBounds="True"/>
+                </Grid>
+
+                <!-- idle clock, shown when nothing is playing (upstream MusicPage idleBody / IdleMusicClock) -->
+                <Grid x:Name="IdlePanel" Width="2304" Height="528" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" TextElement.FontFamily="{DynamicResource UsageFont}">
+                    <Canvas Width="2304" Height="528" ClipToBounds="True" IsHitTestVisible="False">
+                        <Ellipse x:Name="IdleGlowWarm" Width="1440" Height="1440" Canvas.Left="-29" Canvas.Top="-192"/>
+                        <Ellipse x:Name="IdleGlowCool" Width="1440" Height="1440" Canvas.Left="893" Canvas.Top="-720"/>
+                    </Canvas>
+                    <Rectangle x:Name="IdleFinish" Fill="{DynamicResource PanelFinishBrush}" IsHitTestVisible="False"/>
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock x:Name="IdleClock" FontSize="220" FontWeight="Bold" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
+                            <Rectangle Width="2" Height="150" Margin="40,0,40,0" VerticalAlignment="Center" Opacity="0.14" Fill="{DynamicResource Ink}"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="IdleDate" FontSize="46" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+                                <TextBlock x:Name="IdleWeekday" FontSize="36" FontWeight="Normal" Foreground="{DynamicResource Ink2}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock x:Name="IdleHint" FontSize="24" FontWeight="Normal" Foreground="{DynamicResource Ink2}" HorizontalAlignment="Center" Margin="0,18,0,0" Visibility="Collapsed"/>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+                        <!-- ======================================================= USAGE -->
+            <Grid x:Name="PageUsage" Visibility="Collapsed">
+                <Grid.Resources>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="FontFamily" Value="{DynamicResource UsageFont}"/>
+                        <Setter Property="FontWeight" Value="SemiBold"/>
+                        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                    </Style>
+                </Grid.Resources>
+
+                <!-- ambient glows (upstream: warm / cool / violet radial gradients) -->
+                <Canvas Width="2304" Height="528" HorizontalAlignment="Left" VerticalAlignment="Top" ClipToBounds="True" IsHitTestVisible="False">
+                    <Ellipse x:Name="UsageGlowWarm" Width="1400" Height="1400" Canvas.Left="-239" Canvas.Top="-172"/>
+                    <Ellipse x:Name="UsageGlowBlue" Width="1280" Height="1280" Canvas.Left="627" Canvas.Top="-640"/>
+                    <Ellipse x:Name="UsageGlowViolet" Width="1400" Height="1400" Canvas.Left="1374" Canvas.Top="-172"/>
+                </Canvas>
+                <Rectangle Fill="{DynamicResource PanelFinishBrush}" IsHitTestVisible="False"/>
+
+                <!-- side rail -->
+                <Grid Width="224" Margin="36,26,0,26" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0">
+                        <TextBlock Text="Usage" FontSize="46" FontWeight="SemiBold" Margin="0,-4,0,0"/>
+                        <TextBlock x:Name="UsageUpdated" FontSize="24" FontWeight="Normal" Foreground="{DynamicResource Ink2}" Margin="0,0,0,0" TextWrapping="Wrap"/>
+                        <StackPanel x:Name="UsageStaleRow" Orientation="Horizontal" Margin="0,8,0,0" Visibility="Collapsed">
+                            <Path Style="{StaticResource UsageWarningMark}"/>
+                            <TextBlock x:Name="UsageStaleLabel" Text="刷新失败" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Warn}" Margin="8,0,0,0"/>
+                        </StackPanel>
+                        <TextBlock x:Name="UsageStaleText" FontSize="24" FontWeight="Normal" Foreground="{DynamicResource Ink2}" Margin="0,2,0,0" Visibility="Collapsed"/>
+                        <StackPanel x:Name="UsageWarnRow" Orientation="Horizontal" Margin="0,5,0,0" Visibility="Collapsed">
+                            <Path Style="{StaticResource UsageWarningMark}"/>
+                            <TextBlock x:Name="UsageWarn" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Warn}" Margin="8,0,0,0"/>
+                        </StackPanel>
+                        <Rectangle Style="{StaticResource Hairline}" Width="204" HorizontalAlignment="Left" Margin="0,16,0,16"/>
+                        <Button x:Name="UsageTodayBtn" Click="UsageToday_Click" Cursor="Hand"
+                                HorizontalAlignment="Left" Background="Transparent" BorderThickness="0" Padding="0">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="Transparent">
+                                        <ContentPresenter/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <StackPanel Orientation="Horizontal" Height="48">
+                                <TextBlock x:Name="UsageTodayLabel" Text="今天" FontSize="26" FontWeight="Normal" Foreground="{DynamicResource Ink2}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="UsageToday" FontSize="34" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="›" FontSize="34" FontWeight="SemiBold" Foreground="{DynamicResource Ink3}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Grid.Row="2">
+                        <TextBlock x:Name="UsageClock" FontSize="46" FontWeight="Bold"/>
+                        <TextBlock x:Name="UsageDate" FontSize="24" FontWeight="Normal" Foreground="{DynamicResource Ink2}" Margin="0,-6,0,0"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- provider tiles are built in code (upstream QuotaPage / ProviderTile) -->
+                <Canvas x:Name="UsageTiles" Width="2304" Height="528" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+            </Grid>
+
+<!-- ======================================================= SPEND -->
+            <Grid x:Name="PageSpend" Visibility="Collapsed">
+                <Grid.Resources>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="FontFamily" Value="{DynamicResource UsageFont}"/>
+                        <Setter Property="FontWeight" Value="SemiBold"/>
+                        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                    </Style>
+                </Grid.Resources>
+
+                <!-- ambient glows (upstream CostPage: #FF6A3D warm @ (0.27,1.0) r760, #2F7BFF cool @ (0.82,0) r760) -->
+                <Canvas Width="2304" Height="528" HorizontalAlignment="Left" VerticalAlignment="Top" ClipToBounds="True" IsHitTestVisible="False">
+                    <Ellipse x:Name="SpendGlowWarm" Width="1520" Height="1520" Canvas.Left="-138" Canvas.Top="-232"/>
+                    <Ellipse x:Name="SpendGlowCool" Width="1520" Height="1520" Canvas.Left="1129" Canvas.Top="-760"/>
+                </Canvas>
+                <Rectangle Fill="{DynamicResource PanelFinishBrush}" IsHitTestVisible="False"/>
+
+                <!-- side rail -->
+                <Grid Width="224" Margin="36,26,0,26" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <!-- Fixed classic canvas. Keep the 44 px amount and the optional
+                         comparison independent of the previous row's measured height. -->
+                    <Canvas Grid.Row="0" Height="304">
+                        <TextBlock Text="Spend" FontSize="46" FontWeight="SemiBold" Canvas.Top="-3"/>
+                        <Border CornerRadius="27" Background="{DynamicResource CapsuleBg}" BorderBrush="{DynamicResource CapsuleBorder}"
+                                BorderThickness="1" Padding="4" Canvas.Top="56" Height="44" HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="Spend7" Content="7 天" FontSize="24" Padding="18,6" Style="{StaticResource NavTab}" Click="Spend7_Click"/>
+                                <Button x:Name="SpendMonth" Content="本月" FontSize="24" Padding="18,6" Style="{StaticResource NavTab}" Margin="4,0,0,0" Click="SpendMonth_Click"/>
+                            </StackPanel>
+                        </Border>
+                        <Rectangle Style="{StaticResource Hairline}" Width="204" HorizontalAlignment="Left" Canvas.Top="116"/>
+                        <TextBlock Canvas.Top="129" x:Name="SpendTodayLabel" Text="今天" FontSize="26" FontWeight="Normal" Foreground="{DynamicResource Ink2}"/>
+                        <TextBlock x:Name="SpendToday" FontSize="44" FontWeight="Bold" Canvas.Top="157" MaxWidth="224"/>
+                        <StackPanel x:Name="SpendCompareBlock" Canvas.Top="218">
+                            <TextBlock x:Name="SpendCompareLabel" Text="本周比上周" FontSize="26" FontWeight="Normal" Foreground="{DynamicResource Ink2}"/>
+                            <TextBlock x:Name="SpendCompare" FontSize="34" FontWeight="Bold" Margin="0,-5,0,0"/>
+                        </StackPanel>
+                    </Canvas>
+                    <StackPanel Grid.Row="2">
+                        <TextBlock x:Name="SpendClock" FontSize="46" FontWeight="Bold"/>
+                        <TextBlock x:Name="SpendDate" FontSize="24" FontWeight="Normal" Foreground="{DynamicResource Ink2}" Margin="0,-6,0,0"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- total ring hero (464x480) -->
+                <local:PanelSurface x:Name="SpendRingHero" Style="{StaticResource Card}" Width="464" Height="480" Margin="272,24,0,0" Padding="0"
+                        HorizontalAlignment="Left" VerticalAlignment="Top">
+                    <Grid>
+                        <Canvas x:Name="SpendRing" Width="364" Height="364" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,10,0,0">
+                            <TextBlock x:Name="SpendTotal" FontSize="80" FontWeight="Bold" Width="250" TextAlignment="Center" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="SpendTotalLabel" FontSize="26" FontWeight="Normal" Foreground="{DynamicResource Ink2}" TextAlignment="Center" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                </local:PanelSurface>
+
+                <!-- three provider columns (1528x480) -->
+                <local:PanelSurface x:Name="SpendRingCards" Style="{StaticResource Card}" Width="1528" Height="480" Margin="752,24,0,0" Padding="0"
+                        HorizontalAlignment="Left" VerticalAlignment="Top">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid x:Name="SpendCol1" Margin="38,30,38,26">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                        </Grid>
+                        <Grid x:Name="SpendCol2" Grid.Column="1" Margin="38,30,38,26">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                        </Grid>
+                        <Grid x:Name="SpendCol3" Grid.Column="2" Margin="38,30,38,26">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                        </Grid>
+                        <Rectangle Grid.Column="1" Width="1" HorizontalAlignment="Left" Fill="{DynamicResource InkLine}" IsHitTestVisible="False"/>
+                        <Rectangle Grid.Column="2" Width="1" HorizontalAlignment="Left" Fill="{DynamicResource InkLine}" IsHitTestVisible="False"/>
+                    </Grid>
+                </local:PanelSurface>
+
+                <!-- rank layout: hero (464x480) + lanes (1528x480) -->
+                <local:PanelSurface x:Name="SpendRankHero" Style="{StaticResource Card}" Width="464" Height="480" Margin="272,24,0,0" Padding="0"
+                        HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
+                    <Grid x:Name="SpendRankHeroHost" Margin="40,32,40,32"/>
+                </local:PanelSurface>
+                <local:PanelSurface x:Name="SpendRankLanes" Style="{StaticResource Card}" Width="1528" Height="480" Margin="752,24,0,0" Padding="0"
+                        HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
+                    <Grid x:Name="SpendRankLanesHost"/>
+                </local:PanelSurface>
+
+                <!-- trend layout: hero (464x480) + chart (1528x480) -->
+                <local:PanelSurface x:Name="SpendTrendHero" Style="{StaticResource Card}" Width="464" Height="480" Margin="272,24,0,0" Padding="0"
+                        HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
+                    <Grid x:Name="SpendTrendHeroHost" Margin="40,32,40,32"/>
+                </local:PanelSurface>
+                <local:PanelSurface x:Name="SpendTrendChart" Style="{StaticResource Card}" Width="1528" Height="480" Margin="752,24,0,0" Padding="0"
+                        HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
+                    <Grid x:Name="SpendTrendChartHost"/>
+                </local:PanelSurface>
+            </Grid>
+
+            <!-- top-right hover chrome (matches mac HoverNav / PageSwitch) -->
+            <Grid x:Name="HoverZone" Width="760" Height="140" HorizontalAlignment="Right" VerticalAlignment="Top"
+                  Background="Transparent" MouseEnter="HoverZone_Enter" MouseLeave="HoverZone_Leave" MouseLeftButtonDown="HoverZone_MouseDown">
+                <Border x:Name="HoverNav" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,18,48,0"
+                        CornerRadius="24" Background="{DynamicResource CapsuleBg}" BorderBrush="{DynamicResource CapsuleBorder}"
+                        BorderThickness="1" Opacity="0" IsHitTestVisible="False">
+                    <Border.RenderTransform>
+                        <TranslateTransform x:Name="HoverNavShift" Y="-8"/>
+                    </Border.RenderTransform>
+                    <StackPanel Orientation="Horizontal" Margin="5">
+                        <Viewbox x:Name="HoverTabsFit" Stretch="Uniform" StretchDirection="DownOnly">
+                            <StackPanel x:Name="HoverTabs" Orientation="Horizontal"/>
+                        </Viewbox>
+                        <Rectangle Width="1" Height="26" Fill="{DynamicResource InkLine}" Margin="6,0"/>
+                        <Button x:Name="HoverWallpaperMute" Style="{StaticResource NavIcon}" Visibility="Collapsed"
+                                Click="WallpaperMute_Click">
+                            <TextBlock x:Name="WallpaperSpeaker" FontFamily="Segoe MDL2 Assets" FontSize="20"/>
+                        </Button>
+                        <Button x:Name="HoverNavSettings" Style="{StaticResource NavIcon}" Click="HoverNavSettings_Click">
+                            <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="20" FontWeight="SemiBold"/>
+                        </Button>
+                        <Button x:Name="HoverNavQuit" Style="{StaticResource NavIcon}" Margin="0,0,4,0" Click="HoverNavQuit_Click">
+                            <TextBlock Text="&#xE7E8;" FontFamily="Segoe MDL2 Assets" FontSize="20" FontWeight="Bold"/>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+        </Grid>
+    </Viewbox>
+</Window>

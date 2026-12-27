@@ -1,0 +1,55 @@
+# Local builds and calibration runs
+[Bb]in/
+[Oo]bj/
+.vs/
+Preview/
+_shots/
+-Out
+*.log
+*.tmp
+*.bak*
+*.user
+*.pdb
+*_wpftmp.csproj
+# Personal handoffs, machine settings and caches
+HANDOFF*.md*
+settings*.json
+credentials*.json
+credentials*.dat
+remote.json
+*usage-index.json
+cost-cache.json
+pricing-catalog.json
+tools/ls_hits.txt
+# Review redistribution separately before including fonts in public releases.
+ReverieWin/Resources/Fonts/*.ttf
+/DualPreview/
+# Local-only recovery data, diagnostics and historical captures
+/.recovery/
+/tools/*
+!/tools/MiniPanel/
+!/tools/PanelVersion.ps1
+/tools/MiniPanel/rotate.flag
+/tools/MiniPanel/status.txt
+/docs/dispatch/
+/docs/calibration/
+*.bundle
+*.zip
+*.trace
+*.elog
+*.jsonl
+*.local
+*.ttf
+*.otf
+*.db
+*.sqlite*
+*.env
+*.key
+*.pem
+*.pfx
+*.dump
+*.dmp
+*.exe
+*.dll
+/.agents/
+/.codex/

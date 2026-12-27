@@ -2,7 +2,7 @@
   <img src="./assets/readme/hero.svg" width="100%" alt="Reverie：一块闲置的小副屏，变成音乐面板和 AI 用量面板">
 </p>
 
-<p align="center"><a href="./README.md">English</a> · <b>中文</b> · <a href="./README.ja.md">日本語</a></p>
+<p align="center"><a href="./README.md">English</a> · <b>中文</b> · <a href="./README.ja.md">日本語</a> · <a href="./windows/">Windows</a></p>
 
 # Reverie
 
@@ -62,7 +62,7 @@ bash scripts/install.sh app/Reverie.app --enable-autostart  # 首次安装：装
 
 第一次运行会自动选最小的那块**外接非主屏**（跳过笔记本自带屏）并记住，可以在 设置 → 屏幕与通用 里改；鼠标隔栏与全局翻页快捷键 `⌥↑ / ⌥↓` 新装默认关闭，按需在设置里打开即可。
 
-只支持 macOS：界面和系统接入都用 SwiftUI / AppKit 写，Windows 版要重写，欢迎有兴趣的人移植（注意许可证不许商用）。
+这里介绍 macOS 原版。[Windows 适配版](./windows/)有独立的中文展示页、构建说明和[两端功能对照](./windows/docs/comparison.md)，沿用原作的非商业许可。
 
 **副屏硬件提醒**：副屏需要能被 macOS 识别为标准扩展显示器，优先推荐 HDMI 或 USB-C 视频直连的小屏（如便携屏、带鱼条形屏、随航 iPad 等）；部分仅靠 USB 传图且需专用驱动的百元机箱屏可能无法直接免驱使用。
 

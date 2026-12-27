@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Resources\Reverie.ico</ApplicationIcon>
+    <AssemblyName>ReverieWin</AssemblyName>
+    <RootNamespace>ReverieWin</RootNamespace>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <Version>0.2.0-preview.2</Version>
+    <AssemblyTitle>Reverie</AssemblyTitle>
+    <Product>Reverie for Windows</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="Resources\Fonts\*.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Condition="Exists('Resources\LiveFonts\live-fonts.py')" Include="Resources\LiveFonts\live-fonts.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Resources\Reverie.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Resource Include="Resources\icon.png" />
+    <Resource Include="..\..\app\Resources\Fonts\MPLUSRounded1c-*.ttf" Link="Resources\Fonts\%(Filename)%(Extension)" />
+    <Resource Include="Resources\PanelTone.ps" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(Calibration)' == 'true'">
+    <StartupObject>ReverieWin.Calibration</StartupObject>
+    <DefineConstants>$(DefineConstants);CALIBRATION</DefineConstants>
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Calibration)' == 'true'">
+    <Compile Include="..\tests\Calibration\Calibration.cs" Link="Calibration.cs" />
+  </ItemGroup>
+</Project>

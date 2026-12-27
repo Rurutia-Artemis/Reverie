@@ -2,7 +2,7 @@
   <img src="./assets/readme/hero.svg" width="100%" alt="Reverie: a spare second screen becomes a music panel and an AI usage dashboard">
 </p>
 
-<p align="center"><b>English</b> · <a href="./README.zh-CN.md">中文</a> · <a href="./README.ja.md">日本語</a></p>
+<p align="center"><b>English</b> · <a href="./README.zh-CN.md">中文</a> · <a href="./README.ja.md">日本語</a> · <a href="./windows/">Windows</a></p>
 
 A macOS menu-bar app that turns a small secondary display into a now-playing panel and an AI-usage dashboard.
 
@@ -60,7 +60,7 @@ Why the certificate: macOS ties Accessibility grants to the signing identity. A 
 
 First launch picks the smallest **external** non-primary display (skipping a laptop's built-in screen) and remembers it. Change it in Settings → Display & System. Pointer lock and global `⌥↑ / ⌥↓` page shortcuts are off by default on fresh installs and can be toggled in Settings.
 
-macOS only: the interface and system integration are SwiftUI and AppKit, so a Windows version would be a rewrite. Ports are welcome under the same noncommercial license.
+This guide covers the macOS app. The [Windows port](./windows/) has a separate preview, build guide and feature comparison in Chinese. Both versions use the same noncommercial license.
 
 **Display hardware note**: the secondary screen must be recognized by macOS as a standard extended display (HDMI or USB-C video displays, ultrawide bar displays, Sidecar iPads, etc.). Budget USB-only screens that rely on proprietary vendor drivers may not work out of the box.
 

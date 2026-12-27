@@ -2,7 +2,7 @@
   <img src="./assets/readme/hero.svg" width="100%" alt="Reverie：余っている小さなサブディスプレイが、音楽パネルと AI 使用量ダッシュボードになる">
 </p>
 
-<p align="center"><a href="./README.md">English</a> · <a href="./README.zh-CN.md">中文</a> · <b>日本語</b></p>
+<p align="center"><a href="./README.md">English</a> · <a href="./README.zh-CN.md">中文</a> · <b>日本語</b> · <a href="./windows/">Windows</a></p>
 
 # Reverie
 
@@ -62,7 +62,7 @@ bash scripts/install.sh app/Reverie.app --enable-autostart  # 初回インスト
 
 初回起動時に、メイン以外の最も小さい**外部**ディスプレイ（ノート Mac の内蔵画面は除外）を選んで記憶します。変更は 設定 → Display & System から。新規インストールではポインタロックと `⌥↑ / ⌥↓` グローバルショートカットは既定でオフです。
 
-macOS 専用です。画面もシステム連携も SwiftUI / AppKit で書いているため、Windows 版は作り直しになります。移植は歓迎します（非商用ライセンスのまま）。
+このページでは macOS 版を紹介します。[Windows 移植版](./windows/)のプレビューとビルド手順は中国語でご覧いただけます。同じ非商用ライセンスが適用されます。
 
 **ディスプレイ要件**：macOS が標準の拡張ディスプレイとして認識できる画面（HDMI / USB-C 接続のサブ画面、バー型ディスプレイ、Sidecar iPad など）が必要です。専用ドライバが必要な一部 USB 画面ではそのまま使えない場合があります。
 

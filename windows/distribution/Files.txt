@@ -1,0 +1,14 @@
+ReverieWin.exe
+ReverieWin.dll
+ReverieWin.runtimeconfig.json
+ReverieWin.deps.json
+Microsoft.Windows.SDK.NET.dll
+WinRT.Runtime.dll
+NAudio.dll
+NAudio.Asio.dll
+NAudio.Core.dll
+NAudio.Midi.dll
+NAudio.Wasapi.dll
+NAudio.WinForms.dll
+NAudio.WinMM.dll
+Resources/Reverie.ico

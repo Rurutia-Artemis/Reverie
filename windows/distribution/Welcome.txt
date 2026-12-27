@@ -1,0 +1,33 @@
+Reverie for Windows
+
+这份离线安装包面向 Windows 10 版本 2004 及以上的 x64 电脑。
+请提前安装 .NET 9 桌面运行时 x64。安装器不会下载组件、申请管理员权限或自动启动程序。
+https://dotnet.microsoft.com/download/dotnet/9.0
+
+首次使用
+  在开始菜单搜索 Reverie。没有音响屏时可先打开「Reverie Simulator」。
+  「离线示例」使用演示数据。「跟随本机」读取已保存设置和真实数据，播放按钮直接控制本机播放器。
+  F11 收起控制栏，Esc 恢复。模拟器不会接管显示器，也不会保存对原设置的修改。
+  正常启动后选择屏幕、内容与轮播。只用时钟、音乐和壁纸时无需登录。
+  从托盘的「设置」调整显示目标或页面。退出时请点托盘菜单里的「退出」。
+
+维护
+  请保留安装器。退出程序后，双击新版安装器可更新，也可回退到前一个版本或卸载。
+  更新和回退只替换程序。卸载会保留 %LOCALAPPDATA%\ReverieWin 中的偏好、凭据和缓存。
+  如需清除密钥，请先在「账号与接口」中操作。不要分享个人设置目录。
+
+字体和组件
+  内嵌原作的 Rounded M+ 1c 字体，许可见 Rounded-Mplus-OFL.txt。中文使用本机字体回退。
+  原项目采用 PolyForm Noncommercial 1.0.0 非商业许可，详见 Reverie-LICENSE.txt。
+  Reverie-MIT.txt 保留早期版本的声明。NAudio 的版权说明见 NAudio-MIT.txt。
+  网易云播放进度适配参考 dsh-cloudmusic-player，许可见 CloudMusicPlayer-MIT.txt。
+  Windows SDK for .NET 组件归 Microsoft 所有。
+  https://aka.ms/WinSDKLicenseURL
+
+English
+  Requires Windows 10 version 2004 or newer, x64, with .NET 9 Desktop Runtime x64.
+  Search Start for Reverie or Reverie Simulator. Open Settings or Exit from the tray.
+  No account is needed for the clock, wallpaper or music. Includes Rounded M+ 1c under the SIL OFL.
+  Keep the installer to update, roll back one version or uninstall after exiting the app.
+  App settings, credentials and caches stay in %LOCALAPPDATA%\ReverieWin.
+  Clear saved keys in Accounts before removal if needed. Do not share your preferences folder.
