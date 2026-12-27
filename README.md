@@ -1,45 +1,107 @@
-<p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="Reverie: a spare second screen becomes a music panel and an AI usage dashboard">
-</p>
+<p align="center"><img src="./app/Resources/Reverie.iconset/icon_256x256.png" width="96" alt="Reverie"></p>
+
+<h1 align="center">Reverie</h1>
+
+<p align="center"><strong>Music, AI limits and spend estimates on a spare screen.</strong></p>
 
 <p align="center"><b>English</b> · <a href="./README.zh-CN.md">中文</a> · <a href="./README.ja.md">日本語</a></p>
 
-A macOS menu-bar app that turns a small secondary display into a now-playing panel and an AI-usage dashboard.
+<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/latest">Mac DMG</a> · <a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2">Windows x64&nbsp;preview</a></strong></p>
 
-<p align="center"><img src="docs/screenshots/music.gif" width="100%" alt="Music page: cover art, title, progress, controls and synced lyrics"></p>
-<p align="center"><img src="docs/screenshots/quota.png" width="100%" alt="Usage page: Claude, Codex and Antigravity rate-limit rings with plan badges"></p>
-<p align="center"><img src="docs/screenshots/cost.png" width="100%" alt="Spend page: total ring and per-model spend with daily bars for Claude, Codex and Antigravity"></p>
+<p align="center">macOS 14+ · Notarized by Apple<br>Windows 10 version 2004 or later · x64 · Unsigned installer</p>
 
-**Three pages**, switched from the menu-bar icon (optional global `⌥↑ / ⌥↓` shortcuts and pointer lock can be toggled in Settings):
+<p align="center">Mac source in this repo · Windows by <a href="https://github.com/DUOROUNAI/Reverie">@DUOROUNAI</a></p>
 
-- **Music** — cover art, title, synced lyrics (with translation), progress and prev / play / next. Fresh installs enable NetEase Cloud Music, Apple Music, Spotify and QQ Music by default; choose which apps count in Settings. The background is the cover art blurred, so every song recolors the page. Optional real-time audio spectrum (currently supports NetEase Cloud Music and Apple Music; other players or tracks without lyrics fall back cleanly to an animated waveform).
-- **Usage** — rate limits for Claude Code, Codex and Antigravity (5-hour, weekly, per model such as Fable, Codex credits), plan badge, cycle progress and a "running fast" warning. Read from the `claude`, `codex` and `agy` command-line tools on this Mac (proxy environment variables are forwarded). 21 more usage / balance APIs (DeepSeek, Kimi, Z.ai GLM, MiniMax, OpenRouter …) can be switched on with your own key.
-- **Spend** — what your local Claude Code, Codex and Antigravity usage *would* cost at API prices, per model, grouped by your system timezone for the last 7 days or this month. Three styles: ring, ranking, trend. (Subscribers pay a flat fee; this is a reference number, not a bill.)
+You’re halfway through a function. What’s that song? And when does your Claude limit reset? Neither question should cost you a window switch.
 
-Themes: dark, light, butter, pink, or follow the system. Defaults to Chinese UI with one-click switching to English in Settings; rendered with bundled Alimama FangYuanTi VF.
+**Reverie puts the answers on a second screen.** Use the bar under your monitor, a small speaker display or a spare portable screen. Try the simulator before connecting a screen.
 
-## Any screen size, your own layout
+<p align="center"><img src="docs/screenshots/music.gif" width="100%" alt="Music with synced lyrics and playback controls"></p>
 
-Designed on a 2304×528 ultrawide bar display. On any other display (16:9, 4:3, portrait …) the pages are laid out on a snap grid, and you can rearrange them in the **Layout Studio** on your main screen: drag a widget in from the box, pull an edge to resize, drag to move. The preview is the panel itself, drawn at the real size. Layouts fill the screen on anything from an 800×480 mini display to 1920×480 and 2560×720 bars and 480×1920 portrait strips.
+## When the track changes
 
-There are 13 widgets: provider limits, next resets, spend total, spend detail, cover, player, lyrics and spectrum, status overview, clock, weather, month calendar, system status (CPU, memory, network, disk, battery) and a focus timer. Provider limits, spend detail, next resets, weather, calendar, system status and the focus timer each have a small, medium and large design; switch with one click in the studio.
+On Mac, play a song in NetEase Cloud Music, Apple Music, Spotify or QQ Music. The cover fades into the next one, taking the background colors with it. Each line of lyrics scrolls into focus as it’s sung, with a translation when available. Pause or skip a track without bringing the player to the front.
 
-<p align="center"><img src="docs/screenshots/widgets.png" width="100%" alt="A page built from the focus timer, system status, weather, next resets and calendar widgets"></p>
+Music works without an AI account. For a live spectrum, enable Real Spectrum for NetEase Cloud Music or Apple Music on macOS 14.2 or later.
 
-<p align="center"><img src="docs/screenshots/studio.png" width="80%" alt="Layout Studio in Settings: live preview of the Usage page and a widget box with thumbnails"></p>
-<p align="center"><img src="docs/screenshots/grid.png" width="60%" alt="The Usage page laid out on a 16:9 display in the pink theme"></p>
+## Build your own screen
 
-## How it works
+<p align="center"><img src="docs/screenshots/widgets.png" width="100%" alt="Focus timer, system status, weather, reset countdowns and calendar"></p>
 
-<p align="center">
-  <img src="./assets/readme/workflow.svg" width="100%" alt="Three local sources feed three pages: macOS Now Playing feeds Music; the claude, codex and agy CLIs plus optional usage APIs feed Usage; local session logs priced with models.dev feed Spend">
-</p>
+**Mac v0.2.0 adds five widgets**: next quota resets, system status, weather, a monthly calendar and a focus timer. That brings the total to **13**, including music controls, lyrics, usage and spend.
+
+Try putting a focus timer on the left, with the weather and your next reset beside it. Drag a widget into **Layout Studio** on your main display. Its neighbors make room, then it snaps into place. Pick S, M or L for the new widgets, or drag an edge to resize. Save different arrangements for a bar, a 16:9 or 4:3 display, or a portrait screen.
+
+<details>
+<summary>Layout Studio and a 16:9 layout</summary>
+
+<p align="center"><img src="docs/screenshots/studio.png" width="90%" alt="Layout Studio and a 16:9 layout"></p>
+
+<p align="center"><img src="docs/screenshots/grid.png" width="75%" alt="Layout Studio and a 16:9 layout"></p>
+
+</details>
+
+## What’s left, and what would it cost?
+
+<p align="center"><img src="docs/screenshots/quota.png" width="100%" alt="Usage: Claude, Codex and Antigravity limits and resets"></p>
+
+**Usage tracks limits.** Check Claude Code, Codex and Antigravity usage, reset times and warnings when you’re using your quota unusually fast. Bring your own keys for 21 optional integrations, including DeepSeek, Kimi and OpenRouter.
+
+<p align="center"><img src="docs/screenshots/cost.png" width="100%" alt="Spend: API estimates by provider, model and day"></p>
+
+**Spend estimates API costs.** Price local sessions for the last seven days or this month, broken down by model and day. Switch between a ring, ranking and trend view. **This isn’t your subscription bill.**
+
+Two accounts? In **Settings → Usage & Spend → Spend accounts**, combine or filter accounts separately for each provider, add nicknames or point to another profile folder. Orca’s Antigravity sessions count too. Unassigned usage stays in the total. Requests without a known price are counted but excluded from the estimate. Subscription quotas never stack.
+
+## On Windows, let the wallpaper take over
+
+<a href="https://github.com/DUOROUNAI/Reverie"><img src="https://raw.githubusercontent.com/DUOROUNAI/Reverie/33a7014955fde10dccbf72e2ddaab07fd6c8e75b/windows/showcase/clock.png" width="100%" alt="Windows preview: a clock over a sunset wallpaper, by DUOROUNAI"></a>
+
+[DUOROUNAI](https://github.com/DUOROUNAI/Reverie) develops and releases the Windows edition in a separate fork. Show lyrics while music plays, then rotate through wallpapers and a clock when idle. Connect Wallpaper Engine, switch pages based on the foreground app or let the clock move out of a desktop pet’s way.
+
+The Windows preview has **31 widgets**: 13 counterparts to the Mac originals and 18 Windows additions. Spend reports local token usage, with separate ledgers. The clock above is a Windows example. See the [feature comparison](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/docs/comparison.md), [source](https://github.com/DUOROUNAI/Reverie) and [Windows build instructions](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/README.md).
 
 ## Install
 
-**[Download the latest release](https://github.com/Rurutia-Artemis/Reverie/releases/latest)** (`Reverie-*.dmg`, macOS 14 or later, Apple silicon and Intel). Open it, drag Reverie into Applications, and run it. The app is notarized by Apple, so it opens without a security warning.
+**[Mac · v0.2.0](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.2.0)** · macOS 14 or later. Open the notarized universal DMG and drag Reverie into Applications. The package includes Apple silicon and Intel builds. Intel hardware hasn’t been tested yet.
 
-On first launch Reverie finds your second display and opens the Layout Studio: pick a preset and you're done. No second display yet? Preview everything on a simulated one. Turn on launch at login in Settings → Display & System. The usage and spend pages need [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex) or Antigravity (`agy`) logged in; the music page needs nothing. The live spectrum needs macOS 14.2 or later.
+1. Launch Reverie and pick a preset in Layout Studio. No second screen yet? Use the simulated display. Switch between Music, Usage and Spend from the menu bar.
+2. Set your screen to **extended** mode in macOS. For USB-only panels with proprietary drivers, check that macOS recognizes the device as a display.
+3. Choose the target in **Settings → Display & System**. To leave your other windows alone, turn off **Move stray windows off the display**. Pointer lock, global page shortcuts (`⌥↑ / ⌥↓`) and launch at login are independent switches.
+
+The interface starts in Chinese. Switch to English in Settings and pick dark, light, butter, pink or system appearance. To show AI limits, sign in to the relevant local tool: [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex) or Antigravity (`agy`).
+
+**[Windows x64 · 0.2.0-preview.2](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2)** · Windows 10 version 2004 or later, including Windows 11. Install [.NET 9 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/9.0), then choose the `.exe` on the release page. The installer is **unsigned**. A SHA-256 checksum is provided alongside it. Try the offline samples in Reverie Simulator without a second screen.
+
+Permissions, privacy and build instructions below apply to **Mac**. [Windows setup guide](https://github.com/DUOROUNAI/Reverie#第一次使用) · [Changelog](CHANGELOG.md)
+
+> [!TIP]
+> Want to change something — a widget, a color, a new data source? Point an AI coding agent at this repo. See **[Customize Reverie with an AI agent](docs/customize-with-ai.md)**.
+
+<details>
+<summary><strong>Mac permissions and data sources</strong></summary>
+
+### Permissions it asks for
+
+- **Accessibility** — to move stray windows off the secondary display and (if enabled) keep the pointer off it.
+- **System audio recording** — only when you explicitly switch to Real Spectrum mode; listens to the playing music app only (NetEase Cloud Music or Apple Music), nothing is recorded or saved. Missing lyrics never trigger audio capture.
+- **Login item** — if you enable autostart. The menu bar warns you if macOS disables the login item.
+
+### Data sources and network requests
+
+- Now-playing data comes from macOS MediaRemote via [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter).
+- Lyrics and hi-res covers are fetched from NetEase's public API by title + artist.
+- Weather comes from [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Only the city's coordinates, rounded to two decimals, are sent. Searching for a city sends the name you type to Open-Meteo and Apple's place lookup; your location is never used. With no city chosen, nothing is requested.
+- Once a day Reverie asks GitHub whether there is a newer release. It only tells you, it never downloads anything. Turn it off in Settings → Display & System.
+- Usage is read by spawning `claude -p` (control request `get_usage`; no prompt is sent, no quota is used), `codex app-server` (`account/rateLimits/read`) and `agy usage --json`. Reverie does not use or store their tokens. For the Claude plan multiplier it reads the Keychain item Claude Code stores (via `/usr/bin/security`) and keeps only the tier field; the token in that item is never used, cached or logged. You can also pick the plan badge by hand in Settings → Accounts & APIs.
+- Optional usage APIs call each provider's own endpoint with the key you enter; keys live only in the macOS Keychain, never in settings, layouts or logs.
+- Spend is computed from `~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**/*.jsonl`, `~/.codex/archived_sessions/**/*.jsonl` and Antigravity's local session database (read-only), with prices from [models.dev](https://models.dev); an incremental cache lives in `~/Library/Application Support/Reverie/`.
+- **Settings → Usage & Spend → Spend accounts** combines accounts by default. Filter each provider separately, assign local nicknames or add a dedicated configuration folder per account. Reverie also reads Orca’s local Antigravity session databases and, when available, matches session and turn metadata to anonymized accounts. Unassigned records stay in the total. Unpriced requests are flagged and excluded. This does not combine subscription quotas.
+
+</details>
+
+<details>
+<summary><strong>Build, test or uninstall on macOS</strong></summary>
 
 ### Build from source
 
@@ -50,19 +112,37 @@ git clone https://github.com/Rurutia-Artemis/Reverie.git
 cd Reverie
 bash scripts/setup.sh        # fetches and builds mediaremote-adapter (pinned commit)
 bash scripts/make-cert.sh    # one-time: a self-signed "Reverie Local" code-signing certificate
-bash app/build.sh            # app/Reverie.app
+REVERIE_ALLOW_ADHOC=0 bash app/build.sh            # app/Reverie.app
+bash app/test.sh
+codesign --verify --deep --strict app/Reverie.app
+```
+
+For a first install from source, run the following only after the checks pass. Omit `--enable-autostart` to start manually.
+
+```bash
 bash scripts/install.sh app/Reverie.app --enable-autostart  # first install: /Applications + start at login
 ```
 
 To update later, rebuild and run `bash scripts/deploy.sh app/Reverie.app`: it swaps in the new build, checks the panel window and rolls back if the check fails.
 
-Why the certificate: macOS ties Accessibility grants to the signing identity. A stable self-signed identity keeps those grants across rebuilds; without it `build.sh` falls back to ad-hoc signing and you re-grant after every build.
+Why the certificate: macOS ties Accessibility grants to the signing identity. A stable self-signed identity keeps those grants across rebuilds; the build command above stops if that identity is missing.
 
 First launch picks the smallest **external** non-primary display (skipping a laptop's built-in screen) and remembers it. Change it in Settings → Display & System. Pointer lock and global `⌥↑ / ⌥↓` page shortcuts are off by default on fresh installs and can be toggled in Settings.
 
-macOS only: the interface and system integration are SwiftUI and AppKit, so a Windows version would be a rewrite. Ports are welcome under the same noncommercial license.
-
 **Display hardware note**: the secondary screen must be recognized by macOS as a standard extended display (HDMI or USB-C video displays, ultrawide bar displays, Sidecar iPads, etc.). Budget USB-only screens that rely on proprietary vendor drivers may not work out of the box.
+
+AI assistants: build in a permanent folder. Check the test output for failures and verify the app signature. Ask before installing or enabling launch at login. Leave account sign-in and macOS permissions to the user.
+
+### Development
+
+```bash
+bash app/test.sh                                              # unit tests
+REVERIE_FIXTURE=quota-design REVERIE_SNAPSHOT=/tmp/x.png app/Reverie.app/Contents/MacOS/Reverie   # deterministic render
+REVERIE_SNAPSHOT=/tmp/x.png REVERIE_PAGE=cost REVERIE_SNAPSHOT_SIZE=1920x1080 app/Reverie.app/Contents/MacOS/Reverie   # live render at any size
+swift scripts/check-window.swift                              # what is on the target display right now
+```
+
+`AGENTS.md` holds the project rules, `docs/模块地图.md` the module map and `docs/design.md` the design spec (all in Chinese; AI agents read them fine). Design tokens live in `app/Sources/UI/Theme.swift`.
 
 ### Uninstall
 
@@ -76,42 +156,14 @@ rm -rf ~/Library/Application\ Support/Reverie ~/Library/Logs/Reverie
 defaults delete com.local.reverie 2>/dev/null || true
 ```
 
-> [!TIP]
-> Want to change something — a widget, a color, a new data source? Point an AI coding agent at this repo. See **[Customize Reverie with an AI agent](docs/customize-with-ai.md)**.
+</details>
 
-## Android LAN Companion (Experimental)
+<details>
+<summary><strong>Android companion (experimental)</strong></summary>
 
-The repository retains an experimental native Android companion client (`android/`, Kotlin + Jetpack Compose) and its macOS LAN WebSocket server (`app/Sources/Remote/`), documented in [docs/android/README.md](docs/android/README.md) and [docs/android/protocol.md](docs/android/protocol.md). It has not been verified on physical Android hardware and is disabled in the macOS settings UI by default, left in place for anyone interested in continuing it.
+The repository retains an experimental native Android companion client (`android/`, Kotlin + Jetpack Compose) and its macOS LAN WebSocket server (`app/Sources/Remote/`), documented in [docs/android/README.md](docs/android/README.md) and [docs/android/protocol.md](docs/android/protocol.md). It has not been verified on physical Android hardware and is off by default. There is no switch in the Mac settings yet.
 
-## Permissions it asks for
-
-- **Accessibility** — to move stray windows off the secondary display and (if enabled) keep the pointer off it.
-- **System audio recording** — only when you explicitly switch to Real Spectrum mode; listens to the playing music app only (NetEase Cloud Music or Apple Music), nothing is recorded or saved. Never triggered in Lyrics mode.
-- **Login item** — if you enable autostart.
-
-## Privacy
-
-Everything runs locally.
-
-- Now-playing data comes from macOS MediaRemote via [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter).
-- Lyrics and hi-res covers are fetched from NetEase's public API by title + artist.
-- Weather comes from [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Only the city's coordinates, rounded to two decimals, are sent. Searching for a city sends the name you type to Open-Meteo and Apple's place lookup; your location is never used. With no city chosen, nothing is requested.
-- Once a day Reverie asks GitHub whether there is a newer release. It only tells you, it never downloads anything. Turn it off in Settings → Display & System.
-- Usage is read by spawning `claude -p` (control request `get_usage`; no prompt is sent, no quota is used), `codex app-server` (`account/rateLimits/read`) and `agy usage --json`. Reverie does not use or store their tokens. For the Claude plan multiplier it reads the Keychain item Claude Code stores (via `/usr/bin/security`) and keeps only the tier field; the token in that item is never used, cached or logged. You can also pick the plan badge by hand in Settings → Accounts.
-- Optional usage APIs call each provider's own endpoint with the key you enter; keys live only in the macOS Keychain, never in settings, layouts or logs.
-- Spend is computed from `~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**/*.jsonl`, `~/.codex/archived_sessions/**/*.jsonl` and Antigravity's local session database (read-only), with prices from [models.dev](https://models.dev); an incremental cache lives in `~/Library/Application Support/Reverie/`.
-- **Settings → Usage & Spend → Spend accounts** combines accounts by default. Filter each provider separately, assign local nicknames or add a dedicated configuration folder per account. Reverie also reads Orca’s local Antigravity session databases and, when available, matches session and turn metadata to anonymized accounts. Unassigned records stay in the total. Unpriced requests are flagged and excluded. This does not combine subscription quotas.
-
-## Development
-
-```bash
-bash app/test.sh                                              # unit tests
-REVERIE_FIXTURE=quota-design REVERIE_SNAPSHOT=/tmp/x.png app/Reverie.app/Contents/MacOS/Reverie   # deterministic render
-REVERIE_SNAPSHOT=/tmp/x.png REVERIE_PAGE=cost REVERIE_SNAPSHOT_SIZE=1920x1080 app/Reverie.app/Contents/MacOS/Reverie   # live render at any size
-swift scripts/check-window.swift                              # what is on the target display right now
-```
-
-`AGENTS.md` holds the project rules, `docs/模块地图.md` the module map and `docs/design.md` the design spec (all in Chinese; AI agents read them fine). Design tokens live in `app/Sources/UI/Theme.swift`.
+</details>
 
 ## Credits
 

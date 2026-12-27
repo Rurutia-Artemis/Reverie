@@ -1,5 +1,11 @@
 # 更新日志
 
+## 2026-12-28 · 主页与 Windows 预览版入口
+
+- 英、中、日主页并列提供 [Mac 正式版](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.2.0) 和 [DUOROUNAI 的 Windows x64 预览版](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2) 入口。Windows 版单独维护，安装器未签名；本次没有合并 Windows 源码或变更安装包。
+- Mac v0.2.0 的 13 种积木（新增 5 种）见发行说明和 `BoardModel.swift`，21 个可选接口见 `ExtraProviders.swift` 与 `ExtraProvidersTests.swift`。Windows 预览版的 31 种积木（13 + 18）、系统要求、模拟器及功能差异见[适配版说明](https://github.com/DUOROUNAI/Reverie/tree/33a7014955fde10dccbf72e2ddaab07fd6c8e75b)。时钟示例引用该版本的原图。
+- 核对了两端发行资产、三语图文、桌面和手机宽度的排版。未在 Windows 或 Intel Mac 上运行安装器。
+
 ## 2026-12-22 · 副屏动效、首次引导和免编译安装包（v0.2.0）
 
 - **下载就能用**：Releases 提供经过苹果公证的安装包，Apple 芯片和 Intel 通用，macOS 14 以上，拖进「应用程序」即可。从源码编译不再需要 cmake。

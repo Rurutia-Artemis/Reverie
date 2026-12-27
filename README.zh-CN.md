@@ -1,47 +1,107 @@
-<p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="Reverie：一块闲置的小副屏，变成音乐面板和 AI 用量面板">
-</p>
+<p align="center"><img src="./app/Resources/Reverie.iconset/icon_256x256.png" width="96" alt="Reverie"></p>
+
+<h1 align="center">Reverie</h1>
+
+<p align="center"><strong>把歌词、AI 额度和消费估算放到副屏上。</strong></p>
 
 <p align="center"><a href="./README.md">English</a> · <b>中文</b> · <a href="./README.ja.md">日本語</a></p>
 
-# Reverie
+<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/latest">下载 Mac 版</a>　·　<a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2">Windows x64 预览版</a></strong></p>
 
-一个 macOS 菜单栏小程序，把一块小副屏变成「正在播放」面板和 AI 用量面板。
+<p align="center">macOS 14 及以上 · 已获 Apple 公证<br>Windows 10 版本 2004 及以上 · x64 · 安装器未签名</p>
 
-<p align="center"><img src="docs/screenshots/music.gif" width="100%" alt="音乐页：封面、歌名、进度、播放控制和同步歌词"></p>
-<p align="center"><img src="docs/screenshots/quota.zh.png" width="100%" alt="额度页：Claude、Codex、Antigravity 的额度圆环和订阅档位"></p>
-<p align="center"><img src="docs/screenshots/cost.zh.png" width="100%" alt="消费页：总环和三家各模型花费、按天柱状图"></p>
+<p align="center">本仓库维护 Mac 版。Windows 版由 <a href="https://github.com/DUOROUNAI/Reverie">@DUOROUNAI</a> 独立维护。</p>
 
-**三页**，通过菜单栏图标切换（也可在设置里开启全局快捷键 `⌥↑ / ⌥↓` 和「阻止光标移入副屏」）：
+写代码写到一半，想知道这首歌叫什么，或者 Claude 的额度还要多久才重置。以前得切两次窗口，现在往旁边看一眼就够了。
 
-- **音乐** — 封面、歌名、同步歌词（可带翻译）、进度，上一首 / 播放 / 下一首。新装默认支持网易云音乐、Apple Music、Spotify、QQ 音乐，认哪几个由你勾。背景是封面模糊后铺开的，每首歌都换一种颜色。可选显示真实音频频谱（当前支持网易云音乐和 Apple Music，其余播放器或无歌词时自动显示动态示意波形）。
-- **额度** — Claude Code、Codex、Antigravity 的额度（5 小时、每周、按模型如 Fable、Codex 余额）、订阅档位、周期进度和「用得偏快」提醒。直接问本机的 `claude`、`codex`、`agy` 命令行（自动继承网络代理环境变量）。另有 21 家额度 / 余额接口（DeepSeek、Kimi、智谱 GLM、MiniMax、OpenRouter 等）填自己的密钥就能开。
-- **消费** — 本机 Claude Code、Codex、Antigravity 的用量**按 API 价格折算**要花多少钱，按模型拆开，按你的系统时区归日统计近 7 天或本月；总环、排行、趋势三种样式。（订阅用户付的是固定月费，这只是参考数，不是账单。）
+**Reverie 把这些小事放到副屏上。** 显示器下面那条窄屏、音响上的小屏，或是闲置的便携屏，都可以试试。没接副屏？先在主屏上试排。
 
-主题：黑、白、奶黄、淡粉，或跟随系统。界面默认中文，可在设置右上角切换 English；全界面统一采用内嵌阿里妈妈方圆体。
+<p align="center"><img src="docs/screenshots/music.gif" width="100%" alt="音乐页：封面、播放控制和同步歌词"></p>
 
-## 什么尺寸的屏都行，版式自己摆
+## 一首歌的时间
 
-按 2304×528 的带鱼副屏设计。换成别的屏（16:9、4:3、竖屏……）时，页面排在磁吸格子上，你可以在主屏的**版式工作台**里自己摆：从积木盒拖一块进画面、拉边改大小、拖着换位置。预览就是副屏本身，按真实尺寸画。从 800×480 的小屏、1920×480 和 2560×720 的长条屏，到 480×1920 的竖条屏，都按屏幕比例铺满。
+Mac 上打开网易云音乐、Apple Music、Spotify 或 QQ 音乐。换歌时，旧封面慢慢淡出，整块屏跟着新封面换色。歌词唱到哪一行，哪一行就放大亮起，有翻译时可以一起看。暂停、切歌都不用把播放器拉回主屏。
 
-积木有 13 块：额度卡、额度重置倒计时、消费总额、消费明细、封面、音乐控制、歌词与频谱、今日速览、时钟、天气、月历、电脑状态（处理器、内存、网速、磁盘、电池）、专注计时。其中额度卡、重置倒计时、消费明细、天气、月历、电脑状态和专注计时都有大、中、小三种排法，工作台里点一下就换。
+只想听歌，不用登录任何 AI 服务。喜欢看频谱，可以为网易云音乐或 Apple Music 开启「真实频谱」（macOS 14.2+）。
 
-<p align="center"><img src="docs/screenshots/widgets.zh.png" width="100%" alt="用专注计时、电脑状态、天气、重置倒计时和月历拼出的一页"></p>
+## 这块屏，自己拼
 
-<p align="center"><img src="docs/screenshots/studio.zh.png" width="80%" alt="设置里的版式工作台：额度页实时预览和带缩略图的积木盒"></p>
-<p align="center"><img src="docs/screenshots/grid.zh.png" width="60%" alt="16:9 屏上的额度页，淡粉主题"></p>
+<p align="center"><img src="docs/screenshots/widgets.zh.png" width="100%" alt="专注计时、电脑状态、天气、额度重置倒计时和月历"></p>
 
-## 数据从哪来
+**Mac 版 v0.2.0 新增了五种积木**：额度重置倒计时、电脑状态、天气、月历和专注计时。加上原有的播放、歌词、额度和消费等，一共 **13 种**。
 
-<p align="center">
-  <img src="./assets/readme/workflow.svg" width="100%" alt="三个本机来源对应三页：macOS 正在播放 → 音乐；claude、codex、agy 命令行和可选额度接口 → 额度；本机会话记录按 models.dev 价格折算 → 消费">
-</p>
+试着把专注计时放在左边，旁边留给天气和下一次额度重置。在主屏的「版式工作台」里直接拖，周围的积木会让位，松手就吸附。新积木可以一键切换大、中、小，也能拖边调整。换成 16:9、4:3 或竖屏，还能按比例分别排版。
+
+<details>
+<summary>版式工作台和 16:9 效果</summary>
+
+<p align="center"><img src="docs/screenshots/studio.zh.png" width="90%" alt="版式工作台和 16:9 效果"></p>
+
+<p align="center"><img src="docs/screenshots/grid.zh.png" width="75%" alt="版式工作台和 16:9 效果"></p>
+
+</details>
+
+## 额度还剩多少？用量折合多少钱？
+
+<p align="center"><img src="docs/screenshots/quota.zh.png" width="100%" alt="额度页：Claude、Codex 和 Antigravity 的用量与重置时间"></p>
+
+**Usage 看额度。** Claude Code、Codex 和 Antigravity 的用量、重置时间和消耗过快提醒都在这里。也可用自己的密钥接入 DeepSeek、Kimi、OpenRouter 等 21 个可选接口。
+
+<p align="center"><img src="docs/screenshots/cost.zh.png" width="100%" alt="消费页：按来源、模型和日期折算 API 价格"></p>
+
+**Spend 看估算。** 把近 7 天或本月的本机会话按 API 单价折算，按模型、按天看，也能切换总环、排行和趋势。**这不是订阅账单。**
+
+用两个账号？在「设置 → 额度与消费 → 消费账号」里，三家都能各自选「全部合并」或按账号看，也能起别名、加独立配置目录。Orca 的 Antigravity 会话也统计在内。未识别账号的记录计入合计，缺价请求只标数量，不猜金额。订阅额度不会相加。
+
+## Windows 上，停歌后换一幅风景
+
+<a href="https://github.com/DUOROUNAI/Reverie"><img src="https://raw.githubusercontent.com/DUOROUNAI/Reverie/33a7014955fde10dccbf72e2ddaab07fd6c8e75b/windows/showcase/clock.png" width="100%" alt="多肉奈的 Windows 预览版：日落壁纸上的时钟"></a>
+
+[多肉奈（@DUOROUNAI）](https://github.com/DUOROUNAI/Reverie) 独立开发和发布 Windows 适配版。听歌时显示歌词，空闲后轮播壁纸和时钟。可以接入 Wallpaper Engine，按前台应用切页，还能让时钟给桌宠让个位置。
+
+Windows 预览版有 **31 种积木**，其中 13 种对应 Mac 原版，18 种是 Windows 扩展。Windows 的 Spend 按本机 Token 汇总，独立账本另列。上图是 Windows 版示例，代码、[功能对照](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/docs/comparison.md)和[构建说明](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/README.md)在独立仓库。
 
 ## 安装
 
-**[下载最新安装包](https://github.com/Rurutia-Artemis/Reverie/releases/latest)**（`Reverie-*.dmg`，macOS 14 以上，Apple 芯片和 Intel 都能用）：打开后把 Reverie 拖进「应用程序」，双击就能运行。安装包经过苹果公证，不会被系统拦下。
+**[Mac 正式版 · v0.2.0](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.2.0)**　macOS 14 及以上。下载经 Apple 公证的通用 DMG，打开后把 Reverie 拖进「应用程序」。支持 Apple 芯片和 Intel 架构，尚未在 Intel 真机验收。
 
-第一次打开会检测副屏并弹出版式工作台，选一套版式就能用；还没接副屏也可以先用模拟屏看效果。开机自启在 设置 → 屏幕与通用 里开。额度和消费页要用到已登录的 [Claude Code](https://claude.com/claude-code)、[Codex CLI](https://github.com/openai/codex) 或 Antigravity（`agy`），只用音乐页就不需要。真实频谱需要 macOS 14.2 以上。
+1. 首次打开会进入「版式工作台」。选一套预设，没接副屏就用模拟屏预览。菜单栏可以切换 Music、Usage 和 Spend。
+2. 接上小屏，在 macOS 里设为扩展显示器。只靠专用 USB 驱动传图的小屏，请先确认系统能把它识别为显示器。
+3. 在「设置 → 屏幕与通用」选屏。只想显示面板、不想动其他窗口，就关掉「自动挪开误入副屏的窗口」。鼠标隔栏、全局翻页快捷键 `⌥↑ / ⌥↓` 和开机自启可分别设置。
+
+界面默认中文，可切换英文。主题有深色、浅色、奶油黄和粉色，也能跟随系统。要看本机 AI 额度，先在对应的 [Claude Code](https://claude.com/claude-code)、[Codex CLI](https://github.com/openai/codex) 或 Antigravity（`agy`）中登录。
+
+**[Windows x64 预览版 · 0.2.0-preview.2](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2)**　Windows 10 版本 2004 及以上（含 Windows 11）。先安装 [.NET 9 桌面运行时 x64](https://dotnet.microsoft.com/download/dotnet/9.0)，再从发行页选择 `.exe`。安装器**尚未签名**，同页提供 SHA-256。没接屏可以先用 Reverie Simulator 的「离线示例」。
+
+以下权限、隐私和源码步骤适用于 **Mac 版**。[Windows 安装及使用说明](https://github.com/DUOROUNAI/Reverie#第一次使用) · [更新日志](CHANGELOG.md)
+
+> [!TIP]
+> 想改点什么——换个积木、改个颜色、接一个新的数据来源？让 AI 编程助手来改。看 **[用 AI 助手改造 Reverie](docs/customize-with-ai.zh-CN.md)**。
+
+<details>
+<summary><strong>Mac 权限与数据来源</strong></summary>
+
+### 会请求的授权
+
+- **辅助功能** — 用于把落到副屏的其它窗口挪回主屏，以及（开启鼠标隔栏时）防止光标进入副屏。
+- **系统录音** — 仅在你手动切换到「真实频谱」模式时才触发；只监听正在播放的音乐应用（网易云音乐或 Apple Music），不录音、不存盘。歌词缺失不会自动触发录音权限。
+- **登录项** — 开了开机自启才会有。要是在系统设置里把它关掉了，菜单栏会提醒。
+
+### 数据来源与联网请求
+
+- 正在播放的信息来自 macOS MediaRemote，经 [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) 读取。
+- 歌词和高清封面按「歌名 + 歌手」向网易云公开接口取。
+- 额度通过调用 `claude -p`（控制请求 `get_usage`，不发提问、不耗额度）、`codex app-server`（`account/rateLimits/read`）和 `agy usage --json` 读取。Reverie 不使用也不保存它们的令牌。为了拿 Claude 的订阅倍数，会用 `/usr/bin/security` 读 Claude Code 存在钥匙串里的凭证项，只取档位字段，里面的令牌不使用、不缓存、不写日志；档位铭牌也可以在 设置 → 账号与接口 里手选。
+- 可选的额度接口用你填的密钥调各家自己的接口；密钥只存在 macOS 钥匙串，不进设置、版式或日志。
+- 天气来自 [Open-Meteo](https://open-meteo.com)（CC BY 4.0），只发城市坐标（两位小数）。搜城市时把输入的城市名发给 Open-Meteo 和苹果的地名查询，不用定位。没选城市就不联网。
+- 每天向 GitHub 问一次有没有新版本，只提醒，不自动下载；在 设置 → 屏幕与通用 里可以关。
+- 消费由 `~/.claude/projects/**/*.jsonl`、`~/.codex/sessions/**/*.jsonl`、`~/.codex/archived_sessions/**/*.jsonl` 和 Antigravity 本机会话库（只读）算出，价格来自 [models.dev](https://models.dev)；增量缓存在 `~/Library/Application Support/Reverie/`。
+- **设置 → 额度与消费 → 消费账号** 默认合并，可分别筛选三家的账号、设置本机别名，或为独立账号添加配置目录。自动纳入 Orca 的本地 Antigravity 会话库；有对应的会话和轮次元数据时，按匿名账号归属。未识别的记录仍计入合计，缺价请求只提示、不折算。不合并订阅额度。
+
+</details>
+
+<details>
+<summary><strong>Mac 源码编译、测试与卸载</strong></summary>
 
 ### 从源码编译
 
@@ -52,19 +112,37 @@ git clone https://github.com/Rurutia-Artemis/Reverie.git
 cd Reverie
 bash scripts/setup.sh        # 拉取并编译 mediaremote-adapter（固定到指定提交）
 bash scripts/make-cert.sh    # 只做一次：自签一个「Reverie Local」代码签名证书
-bash app/build.sh            # 产出 app/Reverie.app
+REVERIE_ALLOW_ADHOC=0 bash app/build.sh            # 产出 app/Reverie.app
+bash app/test.sh
+codesign --verify --deep --strict app/Reverie.app
+```
+
+首次从源码安装，请在上面的检查通过后再运行下面的命令。不需要开机自启就去掉 `--enable-autostart`。
+
+```bash
 bash scripts/install.sh app/Reverie.app --enable-autostart  # 首次安装：装到「应用程序」并开机自启
 ```
 
 以后更新：重新编译后跑 `bash scripts/deploy.sh app/Reverie.app`，它会换上新版、检查副屏窗口，检查不过自动退回旧版。
 
-为什么要证书：macOS 把「辅助功能」授权绑在签名身份上。签名身份稳定，重编也不用重新授权；没有证书时 `build.sh` 会退回临时签名，每次编完都得重新点授权。
+为什么要证书：macOS 把「辅助功能」授权绑在签名身份上。签名身份稳定，重编也不用重新授权；上面的构建命令在找不到稳定签名时会停止。
 
 第一次运行会自动选最小的那块**外接非主屏**（跳过笔记本自带屏）并记住，可以在 设置 → 屏幕与通用 里改；鼠标隔栏与全局翻页快捷键 `⌥↑ / ⌥↓` 新装默认关闭，按需在设置里打开即可。
 
-只支持 macOS：界面和系统接入都用 SwiftUI / AppKit 写，Windows 版要重写，欢迎有兴趣的人移植（注意许可证不许商用）。
-
 **副屏硬件提醒**：副屏需要能被 macOS 识别为标准扩展显示器，优先推荐 HDMI 或 USB-C 视频直连的小屏（如便携屏、带鱼条形屏、随航 iPad 等）；部分仅靠 USB 传图且需专用驱动的百元机箱屏可能无法直接免驱使用。
+
+给 AI 助手：在长期目录编译，核对测试无失败、签名验证通过。安装和开启自启前先询问；账号登录和系统授权交给本人。
+
+### 开发
+
+```bash
+bash app/test.sh                                              # 单元测试
+REVERIE_FIXTURE=quota-design REVERIE_SNAPSHOT=/tmp/x.png app/Reverie.app/Contents/MacOS/Reverie   # 固定数据出图，逐字节可复现
+REVERIE_SNAPSHOT=/tmp/x.png REVERIE_PAGE=cost REVERIE_SNAPSHOT_SIZE=1920x1080 app/Reverie.app/Contents/MacOS/Reverie   # 实时数据按任意分辨率出图
+swift scripts/check-window.swift                              # 副屏上现在有哪些窗口
+```
+
+项目规矩在 `AGENTS.md`，模块地图在 `docs/模块地图.md`，样式规范在 `docs/design.md`；字号颜色常量在 `app/Sources/UI/Theme.swift`。
 
 ### 卸载
 
@@ -78,42 +156,14 @@ rm -rf ~/Library/Application\ Support/Reverie ~/Library/Logs/Reverie
 defaults delete com.local.reverie 2>/dev/null || true
 ```
 
-> [!TIP]
-> 想改点什么——换个积木、改个颜色、接一个新的数据来源？让 AI 编程助手来改。看 **[用 AI 助手改造 Reverie](docs/customize-with-ai.zh-CN.md)**。
+</details>
 
-## 安卓局域网副屏（实验性 · 社区可继续开发）
+<details>
+<summary><strong>安卓局域网副屏（实验性）</strong></summary>
 
 仓库里保留了完整编写的原生安卓客户端（`android/`，Kotlin + Jetpack Compose）与 macOS 局域网 WebSocket 服务端（`app/Sources/Remote/`），通信协议与示例报文见 [docs/android/README.md](docs/android/README.md) 与 [docs/android/protocol.md](docs/android/protocol.md)。该模块尚未在真机环境完成验收，目前 macOS 端默认关闭未在设置界面开放开关，留给有安卓闲置设备或有兴趣的开发者继续完善。
 
-## 会请求的授权
-
-- **辅助功能** — 用于把落到副屏的其它窗口挪回主屏，以及（开启鼠标隔栏时）防止光标进入副屏。
-- **系统录音** — 仅在你手动切换到「真实频谱」模式时才触发；只监听正在播放的音乐应用（网易云音乐或 Apple Music），不录音、不存盘。歌词模式或无歌词时绝不触发。
-- **登录项** — 开了开机自启才会有。要是在系统设置里把它关掉了，菜单栏会提醒。
-
-## 隐私
-
-全部在本机运行。
-
-- 正在播放的信息来自 macOS MediaRemote，经 [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) 读取。
-- 歌词和高清封面按「歌名 + 歌手」向网易云公开接口取。
-- 额度靠起 `claude -p`（控制请求 `get_usage`，不发提问、不耗额度）、`codex app-server`（`account/rateLimits/read`）和 `agy usage --json` 读取。Reverie 不使用也不保存它们的令牌。为了拿 Claude 的订阅倍数，会用 `/usr/bin/security` 读 Claude Code 存在钥匙串里的凭证项，只取档位字段，里面的令牌不使用、不缓存、不写日志；档位铭牌也可以在 设置 → 账号 里手选。
-- 可选的额度接口用你填的密钥调各家自己的接口；密钥只存在 macOS 钥匙串，不进设置、版式或日志。
-- 天气来自 [Open-Meteo](https://open-meteo.com)（CC BY 4.0），只发城市坐标（两位小数）。搜城市时把输入的城市名发给 Open-Meteo 和苹果的地名查询，不用定位。没选城市就不联网。
-- 每天向 GitHub 问一次有没有新版本，只提醒，不自动下载；在 设置 → 屏幕与通用 里可以关。
-- 消费由 `~/.claude/projects/**/*.jsonl`、`~/.codex/sessions/**/*.jsonl`、`~/.codex/archived_sessions/**/*.jsonl` 和 Antigravity 本机会话库（只读）算出，价格来自 [models.dev](https://models.dev)；增量缓存在 `~/Library/Application Support/Reverie/`。
-- **设置 → 额度与消费 → 消费账号** 默认合并，可分别筛选三家的账号、设置本机别名，或为独立账号添加配置目录。自动纳入 Orca 的本地 Antigravity 会话库；有对应的会话和轮次元数据时，按匿名账号归属。未识别的记录仍计入合计，缺价请求只提示、不折算。不合并订阅额度。
-
-## 开发
-
-```bash
-bash app/test.sh                                              # 单元测试
-REVERIE_FIXTURE=quota-design REVERIE_SNAPSHOT=/tmp/x.png app/Reverie.app/Contents/MacOS/Reverie   # 固定数据出图，逐字节可复现
-REVERIE_SNAPSHOT=/tmp/x.png REVERIE_PAGE=cost REVERIE_SNAPSHOT_SIZE=1920x1080 app/Reverie.app/Contents/MacOS/Reverie   # 实时数据按任意分辨率出图
-swift scripts/check-window.swift                              # 副屏上现在有哪些窗口
-```
-
-项目规矩在 `AGENTS.md`，模块地图在 `docs/模块地图.md`，样式规范在 `docs/design.md`；字号颜色常量在 `app/Sources/UI/Theme.swift`。
+</details>
 
 ## 致谢
 
