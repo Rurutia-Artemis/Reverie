@@ -11,9 +11,6 @@ on:
         description: '只做演练，不写入 windows'
         type: boolean
         default: true
-  push:
-    branches: [main]
-    paths: ['.github/workflows/windows-sync.yml']
 
 permissions: {}
 concurrency:
@@ -117,6 +114,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
+          # The calibration fixtures use UTC+08:00 day boundaries on this disposable runner.
+          Set-TimeZone -Id 'China Standard Time'
+          [TimeZoneInfo]::ClearCachedData()
           git init -q .
           git config core.autocrlf false
           git fetch -q --no-tags --depth=1 https://github.com/Rurutia-Artemis/Reverie.git refs/heads/windows
