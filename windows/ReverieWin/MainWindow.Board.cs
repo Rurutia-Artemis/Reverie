@@ -238,6 +238,7 @@ public partial class MainWindow
         var board = _boardSettings;
         if (board is null)
         {
+            _watchPetUntil=0;
             _boardVisible = false;
             if (_boardLayer is not null) _boardLayer.Visibility = Visibility.Collapsed;
             _boardLayout = null; _boardPage = null;
@@ -254,6 +255,9 @@ public partial class MainWindow
         _boardLayout = layout;
         _page = ((page % layout.Pages.Count) + layout.Pages.Count) % layout.Pages.Count;
         var pg = layout.Pages[_page];
+        // DPI, theme and startup layout passes can rebuild the same clock page.
+        // Only a real departure ends the live preview early.
+        if(pg.Id!=AmbientPlan.Clock)_watchPetUntil=0;
         if (_boardPage?.Id != pg.Id)
         {
             _chartValues.Clear();

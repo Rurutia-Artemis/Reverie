@@ -103,6 +103,14 @@ internal sealed class AmbientPlan
     internal static BoardPage Extra(string key) => new(){Id=key,Source="ambient",Role=BoardPageRole.mixed};
     internal string IdleTarget => ClockOverWallpaper && WallpaperSelection==WallpaperPages.Clock ? Clock : Wall;
     internal bool CanRestOnWallpaper => Order.Contains(Music) && (Style=="behind" || Order.Contains(IdleTarget));
+    // The idle switch owns the resting page. Do not pause a clock-only
+    // rotation, a mixed dashboard or a schedule whose target is unavailable.
+    internal int RestIndex(List<BoardPage> pages)
+    {
+        if (!Enabled || !IdleWallpaper || !CanRestOnWallpaper ||
+            !pages.Any(p=>p.Role==BoardPageRole.music && p.OnlyMusic)) return -1;
+        return pages.FindIndex(p=>p.Id==IdleTarget);
+    }
 
     // Keep the player and its tab at all times. A background-only schedule
     // also needs a destination for stop; never duplicate an existing wallpaper.

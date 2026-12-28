@@ -141,7 +141,7 @@ public partial class MainWindow
             Click("壁纸与轮播");
             bool Selected(string label)=>Descendants(card).OfType<Button>()
                 .Single(b=>AutomationProperties.GetName(b)==label).Content is Grid;
-            Check(Selected("两页轮播"),"legacy wallpaper and clock schedule is labeled as both");
+            Check(Selected("保留两页"),"both pages are kept without promising rotation during idle hold");
             Verify(.5);
             // Force overflow independently of the host monitor's size and DPI.
             var viewport = Descendants(card).OfType<ScrollViewer>().Single(s => Descendants(s).Contains(Slider()));
@@ -228,7 +228,7 @@ public partial class MainWindow
             Check(new AmbientPlan{ClockX=2,ClockY=double.NaN}.Normalized() is {ClockX:1,ClockY:.5},
                 "clamp or default damaged clock positions");
             Click("氛围模式");
-            Check(Selected("两页轮播"),"presets and the mode switch agree");
+            Check(Selected("保留两页"),"presets and the mode switch agree");
             Click("仅壁纸");
             Check(Selected("仅壁纸") && !Clock().IsVisible && AppSettings.Ambient.WallpaperSelection==WallpaperPages.Clock,
                 "wallpaper only changes the draft until apply");
@@ -246,9 +246,19 @@ public partial class MainWindow
             Check(Selected("仅壁纸") && !Clock().IsVisible,"reopened editor matches saved wallpaper only");
             Click("带时钟");
             Check(Clock().Bounds==moved,"reenabling a clock restores its original placement");
-            Click("两页轮播"); Click("应用到屏幕");
+            Click("保留两页"); Click("应用到屏幕");
             Check(AppSettings.Ambient.WallpaperSelection==WallpaperPages.Both &&
                 AppSettings.Ambient.Order.Count==3,"two separate pages remain available");
+            Click("安静时钟");
+            Check(Selected("两页轮播"),"no Music page means both pages rotate");
+            AppSettings.Ambient.Auto=false;
+            Click("撤销修改");
+            Click("安静时钟");
+            Check(Selected("保留两页"),"presets do not silently reactivate rotation");
+            Click("氛围模式");
+            Click("应用到屏幕");
+            Check(!AppSettings.Ambient.Auto && AppSettings.Ambient.IdleWallpaper,
+                "preserves manual navigation and idle preference on apply");
             Console.WriteLine($"PASS {_checks} local framing checks");
         }
         finally

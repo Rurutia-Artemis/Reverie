@@ -2,7 +2,7 @@
 
 [两端功能、来源和未对齐项](comparison.md) · [Windows 首页](../README.md)
 
-基准为 [Rurutia-Artemis/Reverie 的 de4ff85](https://github.com/Rurutia-Artemis/Reverie/tree/de4ff855f2bf65e2a989e1e8b838e75484998874)，`app/VERSION` 为 0.2.0。Windows 正式版为 0.2.0，后续版本单独编号。原作的界面定义优先。Windows 自有功能保留独立入口。
+基准为 [Rurutia-Artemis/Reverie 的 de4ff85](https://github.com/Rurutia-Artemis/Reverie/tree/de4ff855f2bf65e2a989e1e8b838e75484998874)，`app/VERSION` 为 0.2.0。Windows 正式版为 0.2.1，后续版本单独编号。原作的界面定义优先。Windows 自有功能保留独立入口。
 
 ## 从原作取哪些内容
 

@@ -20,6 +20,7 @@ internal sealed class DayPlan
     public bool Night {get;set;}
     public bool Pets {get;set;}
     public bool AvoidPet {get;set;}
+    public bool InspectPetLayer {get;set;}
     public string QuietApp {get;set;}="";
     public string App {get;set;}="";
     public string Target {get;set;}=Key;

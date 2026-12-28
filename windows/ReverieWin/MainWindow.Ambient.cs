@@ -153,10 +153,9 @@ public partial class MainWindow
             int music = pages.FindIndex(pg=>pg.Role==BoardPageRole.music);
             if (music >= 0) return music;
         }
-        if (!_playing && plan.IdleWallpaper && plan.CanRestOnWallpaper &&
-            pages.ElementAtOrDefault(requested) is { Role:BoardPageRole.music, OnlyMusic:true })
+        if (!_playing)
         {
-            int wall = pages.FindIndex(pg=>pg.Id==plan.IdleTarget);
+            int wall = plan.RestIndex(pages);
             if (wall>=0) return wall;
         }
         return requested;
@@ -172,7 +171,7 @@ public partial class MainWindow
         _musicWasPlaying = _playing;
         bool stopped = _pauseSince is long since && (!hasTrack || now - since >= 5000);
         if (stopped) _pauseSince = null;
-        if ((!started && !stopped) || _pinned || !plan.Enabled || _boardLayout?.Pages is not {} pages) return;
+        if ((!started && !stopped) || _pinned || _watchPetUntil!=0 || !plan.Enabled || _boardLayout?.Pages is not {} pages) return;
         int music = pages.FindIndex(p=>p.Role==BoardPageRole.music);
         if (music<0) return;
         int index;
@@ -246,9 +245,9 @@ public partial class MainWindow
         else if(!_released) { _usageTimer.Start();_ = RefreshUsageAsync(); }
         InitBoard();
         // Start with the previewed page without reordering the rest of the schedule.
-        int index=selectedPage==null || _boardSettings==null ? 0 :
+        int index=selectedPage==null || _boardSettings==null ? -1 :
             PanelLayout(_boardSettings).Pages.FindIndex(p=>p.Id==selectedPage);
-        SwitchPage(index<0 ? StartPage(0) : index);
+        SwitchPage(StartPage(index<0 ? 0 : index));
         if(!WantsMusic)UpdateSpectrum();
         _manualUntil=DateTime.MinValue;
     }
@@ -328,10 +327,14 @@ public partial class MainWindow
             if(_priorityPlaying && _page==music)return;
         }
         if(!(_simulation?.AutoOverride ?? plan.Auto) || DateTime.Now<_manualUntil || pages.Count<2 || _hoverShown)return;
+        // A paused player used to return once, then advance again after
+        // 30 seconds. A manual detour can still use its configured dwell.
+        int rest = !_playing && _simulation?.AutoOverride!=true ? plan.RestIndex(pages) : -1;
+        if (rest>=0 && (_page==rest || _pauseSince.HasValue)) { _dwell=0; return; }
         var key = AmbientPlan.Key(pages[_page]);
         if (key == AmbientPlan.Wall && !plan.Order.Contains(key)) key = AmbientPlan.Music;
         if(++_dwell<plan.Stay(key))return;
-        Go(AmbientPlan.Advance(pages,_page,_playing));
+        Go(rest>=0 ? rest : AmbientPlan.Advance(pages,_page,_playing));
     }
 
     private static bool BehindPage(BoardPage pg) => AppSettings.Ambient is { Enabled:true,Style:"behind" }

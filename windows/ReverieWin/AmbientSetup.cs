@@ -280,6 +280,8 @@ internal sealed partial class AmbientEditor : IDisposable
         WallpaperPages.Clock when !_draft.ClockOverWallpaper && _draft.Style=="classic"=>Tr("要把时钟叠在壁纸上，请在「背景方式」选择「整页背景」。",
             "Choose Full page under Backdrop to put the clock over your wallpaper."),
         WallpaperPages.Clock=>Tr("只保留带时钟的页面，其他轮播内容不变。","The clock replaces the plain wallpaper page. Other pages are unchanged."),
+        WallpaperPages.Both when _draft.IdleWallpaper && _draft.Order.Contains(AmbientPlan.Music)
+            =>Tr("停播时停留在纯壁纸。可手动翻到时钟页，或在「轮播」中关闭停留。","Stay on wallpaper when idle. Turn to the clock manually or disable the hold in Rotation."),
         WallpaperPages.Both=>Tr("壁纸和时钟分两页显示。点击预览切换查看，选「仅壁纸」可关闭时钟页。",
             "Wallpaper and clock are separate pages. Click the preview to switch. Wallpaper only turns the clock page off."),
         _=>Tr("壁纸和时钟均未加入轮播。选择上方模式即可添加。","Choose a mode above to add wallpaper or clock to the rotation.")
@@ -289,7 +291,8 @@ internal sealed partial class AmbientEditor : IDisposable
     {
         var choices=new List<(string,string)>{(Tr("仅壁纸","Wallpaper only"),nameof(WallpaperPages.Wall))};
         choices.Add((_draft.ClockOverWallpaper?Tr("带时钟","With clock"):Tr("时钟页","Clock page"),nameof(WallpaperPages.Clock)));
-        choices.Add((_draft.Auto?Tr("两页轮播","Both pages"):Tr("保留两页","Both pages"),nameof(WallpaperPages.Both)));
+        choices.Add((_draft.Auto && !(_draft.IdleWallpaper && _draft.Order.Contains(AmbientPlan.Music))
+            ?Tr("两页轮播","Rotate both"):Tr("保留两页","Both pages"),nameof(WallpaperPages.Both)));
         var modes=_b.Segments(choices,_draft.WallpaperSelection.ToString(),k=>select(Enum.Parse<WallpaperPages>(k)),true);
         if(!_showClock)return modes;
         var reset=ActionButton(Tr("时钟归位","Reset clock"),()=>{
@@ -433,7 +436,7 @@ internal sealed partial class AmbientEditor : IDisposable
             _=>[AmbientPlan.Wall,AmbientPlan.Music,AmbientPlan.Clock]
         };
         _draft.Order.AddRange(other);
-        _draft.MusicFirst=key!="quiet";_draft.Auto=true;
+        _draft.MusicFirst=key!="quiet";
         Build();
     }
 
@@ -456,8 +459,10 @@ internal sealed partial class AmbientEditor : IDisposable
             card.Click+=(_,_)=>SetPreset(id);
             cards.Children.Add(card);
         }
-        Card("mood",Tr("氛围模式","Ambient"),Tr("听歌看音乐，空闲看壁纸和时钟。","Music while playing, then wallpaper and clock."));
-        Card("quiet",Tr("安静时钟","Quiet clock"),Tr("只轮播时钟和壁纸。","Alternate the clock and wallpaper."));
+        Card("mood",Tr("氛围模式","Ambient"),_draft.IdleWallpaper
+            ? Tr("听歌看音乐，停播后停留在壁纸。","Music while playing, then stay on wallpaper.")
+            : Tr("听歌看音乐，保留壁纸和时钟页。","Music, wallpaper and clock pages."));
+        Card("quiet",Tr("安静时钟","Quiet clock"),Tr("保留时钟和壁纸，移除音乐页。","Clock and wallpaper without Music."));
         Card("music",Tr("只看音乐","Music"), _draft.IdleWallpaper && _draft.Style=="behind"
             ? Tr("停歌回到带时钟的壁纸。","Return to the wallpaper clock when idle.")
             : Tr("听歌看播放器，停播后看时钟。","Player during music, clock when idle."));
@@ -661,10 +666,10 @@ internal sealed partial class AmbientEditor : IDisposable
             _b.Text(Tr("播放时优先显示音乐","Prefer music when playing"),14,550),
             _b.Switch(_draft.MusicFirst,v=>{_draft.MusicFirst=v;Build();},enabled:active.Contains(AmbientPlan.Music))),line:_first);
         if (_draft.CanRestOnWallpaper)
-            Item(rows,_draft.IdleTarget==AmbientPlan.Clock ? Tr("停播后显示带时钟的壁纸","Show wallpaper with clock when idle")
-                    : Tr("停播后显示纯壁纸","Show wallpaper when idle"),
+            Item(rows,_draft.IdleTarget==AmbientPlan.Clock ? Tr("停播后停留在壁纸时钟","Stay on the wallpaper clock when idle")
+                    : Tr("停播后停留在纯壁纸","Stay on wallpaper when idle"),
                 _b.Switch(_draft.IdleWallpaper,v=>{_draft.IdleWallpaper=v;Build();}),
-                Tr("停歌或暂停约 5 秒后切回壁纸。手动打开音乐页可继续播放暂停的歌。","Return to wallpaper on stop or after a 5-second pause. Open Music to resume."));
+                Tr("停歌或暂停约 5 秒后回到壁纸，暂停自动轮播。仍可手动翻页。","Hold after stop or a 5-second pause. You can still turn pages manually."));
         Item(rows,Tr("显示 AI 用量和桌宠","Include AI usage and pets"),_b.Switch(_draft.IncludeUsage,v=>{
             _draft.IncludeUsage=v;Build();
         }),Tr("关闭后隐藏相关设置和页面，保留原来的账本与版式。","Hide usage settings and pages while keeping your ledgers and layouts."));
@@ -713,7 +718,9 @@ internal sealed partial class AmbientEditor : IDisposable
             ActionButton(Tr("试放 30 秒","Try for 30s"),()=>TryPanel(30)),
             _draft.EngineScene?SceneHint:
             Tr("试放上方的画面，按 Esc 提前结束。","Try the picture above. Press Esc to stop."));
-        Item(rows,_draft.Auto?Tr("自动轮播","Automatic rotation"):Tr("手动翻页","Manual paging"),
+        Item(rows,_draft.IdleWallpaper && _draft.CanRestOnWallpaper
+            ? Tr("停播后停留在壁纸","Stay on wallpaper when idle")
+            : _draft.Auto?Tr("自动轮播","Automatic rotation"):Tr("手动翻页","Manual paging"),
             ActionButton(Tr("调整","Edit"),()=>Step(2)),_draft.IncludeUsage?Tr("保留用量和桌宠入口。","Usage and pet settings enabled."):
             Tr("只使用普通桌搭功能。","Usage and pet settings hidden."));
         Hint(rows,Tr("以后可在设置里直接调整屏幕、壁纸和轮播。","Edit your display, wallpaper and rotation in Settings anytime."));

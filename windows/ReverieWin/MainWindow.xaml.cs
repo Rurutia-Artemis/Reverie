@@ -262,6 +262,7 @@ public partial class MainWindow : Window
         _usageTimer.Tick += OnUsageTick;
         _quotaStore.Changed += OnQuotaChanged;
         _rotate.Tick += RotateTick;
+        _petTimer.Tick += PollClockObstacles;
     }
 
     // ------------------------------------------------------------ boot
@@ -369,6 +370,8 @@ public partial class MainWindow : Window
         ApplyLayout();
         if (_shotPath is null)
         {
+            if(Environment.GetCommandLineArgs().Contains("--show-pet-clock"))
+                Dispatcher.InvokeAsync(()=>WatchPetClock(),DispatcherPriority.ContextIdle);
             InstallWheelHook();
             PreviewMouseWheel += OnPreviewWheel;
             StartRemoteBridge();
@@ -383,6 +386,7 @@ public partial class MainWindow : Window
         DayWeather.Clear();
         _usageTimer.Stop();
         _rotate.Stop();
+        _petTimer.Stop();
         _clock.Stop();
         StopAmbient();
         _smtc.CancelSeek();

@@ -97,8 +97,21 @@ public sealed partial class SettingsPanes
                 var pick=new Microsoft.Win32.OpenFileDialog{Filter="Application|*.exe"};
                 if(pick.ShowDialog(_w)==true){d.QuietApp=Path.GetFileNameWithoutExtension(pick.FileName);_w.RebuildAll();}
             }),_b.Button(L("清除","Clear"),()=>{d.QuietApp="";_w.RebuildAll();})));
-        Row(scenes,L("时钟避让桌宠","Clock avoidance"),L("时钟页遇到 Coopanion 透明小窗时临时让位，不改保存的位置。","Move the clock away from a transparent Coopanion window until it passes."),
-            _b.Switch(d.AvoidPet,v=>d.AvoidPet=v));
+        Row(scenes,L("时钟避让桌宠","Clock avoidance"),L("桌宠挡住壁纸上的大时钟时，时钟暂时让位，离开后复位。","The wallpaper clock moves aside for Coopanion and returns when clear."),
+            _b.Switch(d.AvoidPet,v=>{d.AvoidPet=v;_w.RebuildAll();}));
+        if(d.AvoidPet)
+        {
+            Row(scenes,L("识别整屏桌宠","Full-screen pets"),L("仅在时钟页分析 Coopanion 透明层，识别桌宠位置。画面不保存、不上传。","On the clock page, check the Coopanion overlay locally. No images are saved or uploaded."),
+                _b.Switch(d.InspectPetLayer,v=>d.InspectPetLayer=v));
+            var note=_b.Text("",13,560,Sk.Brush(T.Text2));
+            Row(scenes,L("在副屏试看","Try on display"),L("让桌宠走到大时钟前。手动翻页可提前结束。","Let a pet cross the clock. Turn the page to finish early."),
+                _b.HStack(8,note,_b.Button(L("试看 2 分钟","Try for 2 min"),()=>{
+                    note.Text=!AppSettings.Daily.AvoidPet || AppSettings.Daily.InspectPetLayer!=d.InspectPetLayer
+                        ? L("请先保存日常设置","Save changes first")
+                        : _w.Host?.WatchPetClock()==true ? L("已切到时钟页","Showing clock")
+                        : L("请先在副屏启用时钟页","Enable the clock on the display");
+                })));
+        }
         if(AppSettings.UsageEnabled)
             Row(scenes,L("桌宠状态联动","Pet presence"),L("需本机状态文件。睡眠时调暗，思考时显示模型色光点。","Requires the local status file. Dim during sleep and show a dot when thinking."),
                 _b.Switch(d.Pets,v=>d.Pets=v));

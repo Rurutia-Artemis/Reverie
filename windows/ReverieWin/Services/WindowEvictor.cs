@@ -215,14 +215,17 @@ public sealed partial class WindowEvictor : IDisposable
         "MSCTFIME UI", "IME", "tooltips_class32", "SysShadow",
     };
 
-    // Opt-in only. Work in physical screen coordinates and query only bounds, styles
-    // and executable names. No captions, pixels, input capture or pet control.
-    internal static System.Windows.Rect[] PetBounds(PanelMonitor screen, BoardCanvas canvas)
+    // Small windows need only geometry. A separate opt-in allows inspecting the
+    // transparent stage on this display, never the desktop or other applications.
+    internal static System.Windows.Rect[] PetBounds(PanelMonitor screen, BoardCanvas canvas, bool inspectLayer=false)
     {
         if(screen.Width<=0 || screen.Height<=0)return [];
+        using var pixels=new ScreenLocator.PhysicalPixels();
         var target=ToRect(screen.Left,screen.Top,screen.Width,screen.Height);
         var pets=new List<System.Windows.Rect>();
+        var stages=new List<(nint Window,int Pid,WindowRect Bounds)>();
         var names=new Dictionary<int,string?>();
+        double sx=canvas.Width/screen.Width,sy=canvas.Height/screen.Height;
         EnumWindows((hwnd,_)=>{
             if(!IsWindowVisible(hwnd) || IsIconic(hwnd) || WindowRectOf(hwnd) is not {} r ||
                !OnTarget(r,target) || r.Width<24 || r.Height<24 ||
@@ -230,10 +233,17 @@ public sealed partial class WindowEvictor : IDisposable
                (GetWindowLongPtr(hwnd,GWL_EXSTYLE).ToInt64() & (WS_EX_LAYERED|WS_EX_TRANSPARENT))==0)return true;
             GetWindowThreadProcessId(hwnd,out int pid);
             if(ProcessName(pid,names)?.Equals("Coopanion",StringComparison.OrdinalIgnoreCase)!=true || IsCloaked(hwnd))return true;
-            double sx=canvas.Width/screen.Width,sy=canvas.Height/screen.Height;
-            pets.Add(new((r.Left-target.Left)*sx,(r.Top-target.Top)*sy,r.Width*sx,r.Height*sy));
+            if(IsPetStage(r,target))
+            {
+                if(inspectLayer && !screen.Primary && stages.Count<3)stages.Add((hwnd,pid,r));
+            }
+            else pets.Add(new((r.Left-target.Left)*sx,(r.Top-target.Top)*sy,r.Width*sx,r.Height*sy));
             return pets.Count<12;
         },IntPtr.Zero);
+        foreach(var stage in stages)
+            foreach(var part in ReadPetLayer(stage.Window,stage.Pid,stage.Bounds))
+                pets.Add(new((stage.Bounds.Left-target.Left+part.X)*sx,(stage.Bounds.Top-target.Top+part.Y)*sy,
+                    part.Width*sx,part.Height*sy));
         return pets.ToArray();
     }
 

@@ -483,8 +483,8 @@ public sealed partial class SettingsPanes
         {
             var detail = !plan.Order.Contains(AmbientPlan.Music) ? L("轮播未选择音乐页","Music is not in the rotation") :
                 plan.IdleWallpaper && plan.CanRestOnWallpaper ? plan.IdleTarget==AmbientPlan.Clock
-                    ? L("停播后显示带时钟的壁纸","Show wallpaper with clock when idle")
-                    : L("停播后显示纯壁纸","Show wallpaper when idle") :
+                    ? L("停播后停留在壁纸时钟","Stay on the wallpaper clock when idle")
+                    : L("停播后停留在纯壁纸","Stay on wallpaper when idle") :
                 L("按轮播设置显示","Follow rotation settings");
             lyrics.Children.Add(_b.Hairline());
             lyrics.Children.Add(_b.Item(L("音乐待机","Music idle"), detail,

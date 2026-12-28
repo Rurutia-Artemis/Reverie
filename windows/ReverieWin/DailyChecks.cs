@@ -35,6 +35,41 @@ public partial class MainWindow
         Check(clock.Bounds==home,"return home");
         clock.Avoid([new Rect(0,0,4000,2000)]);
         Check(clock.Bounds==home,"no clear spot");
+        Check(!new DayPlan().InspectPetLayer && new DayPlan{InspectPetLayer=true}.Clean().InspectPetLayer,"stage analysis is opt-in");
+        var display=new WindowEvictor.WindowRect(343,1440,1920,462);
+        Check(WindowEvictor.IsPetStage(display,display) &&
+            !WindowEvictor.IsPetStage(new(390,1470,340,410),display),"full stage vs small window");
+        // Exercise the same DIB reader for both a flat Electron matte and true alpha.
+        var pixels=new int[1920*462];
+        {
+            var handle=System.Runtime.InteropServices.GCHandle.Alloc(pixels,System.Runtime.InteropServices.GCHandleType.Pinned);
+            try
+            {
+                Rect[] Read()=>WindowEvictor.PetRegions(handle.AddrOfPinnedObject(),1920,462);
+                void Fill(int x,int y,int w,int h,int ink=-1)
+                {
+                    for(int j=y;j<y+h;j++)Array.Fill(pixels,ink,j*1920+x,w);
+                }
+                Array.Fill(pixels,unchecked((int)0xff000000));
+                Check(Read().Length==0,"empty opaque canvas");
+                Fill(132,60,328,402);Fill(1480,100,306,362);Fill(950,414,38,38);
+                var regions=Read();
+                Check(regions.Length==2 && regions[0].Right<regions[1].Left,"two bodies leave centre clear and tiny props ignored");
+                var screenClock=new AmbientClock(plan,BoardCanvas.Thumbnail(1920,462),Colors.White);
+                var saved=screenClock.Bounds;
+                screenClock.Avoid(regions);
+                Check(Math.Abs(screenClock.Bounds.X-717.45)<1 && plan.ClockX==0,"clock clears both pets");
+                Array.Clear(pixels);
+                Fill(600,100,360,296,unchecked((int)0xcc998877));
+                screenClock.Avoid(Read());
+                Check(screenClock.Bounds!=saved,"return margin prevents edge jitter");
+                Array.Clear(pixels);
+                Fill(1348,80,357,382,unchecked((int)0xcc998877));
+                screenClock.Avoid(Read());
+                Check(screenClock.Bounds==saved && plan.ClockX==0,"return after passage on alpha stage");
+            }
+            finally{handle.Free();}
+        }
         var timer=new FocusSession();
         Check(timer.Remaining(1,0).TotalSeconds==60 && !timer.Started,"timer initial");
         timer.Toggle(1,100);timer.Toggle(1,5100);
@@ -109,6 +144,16 @@ public partial class MainWindow
         Check(ThemePackage.Decode(ThemePackage.Capture(true,true).Encode())!=null,"mixed preset");
         AppSettings.Daily=new DayPlan();
         AppSettings.Theme="pink"; AppSettings.GlowFinish="aurora";AppSettings.BoardLayout=null;
+        AppSettings.Daily.AvoidPet=true;
+        AppSettings.Daily.InspectPetLayer=true;
+        _boardSettings=new BoardSettings();
+        AppSettings.Ambient=new AmbientPlan{Enabled=true,Order=[AmbientPlan.Clock,AmbientPlan.Music]};
+        SwitchPage(0);
+        _watchPetUntil=Environment.TickCount64+120_000;
+        SwitchPage(0);
+        Check(_watchPetUntil>0 && _displayClock!=null,"same page relayout preserves pet clock preview");
+        SwitchPage(1);
+        Check(_watchPetUntil==0,"manual page change stops pet clock preview");
         foreach(string language in new[]{"zh","en"})
         {
             AppSettings.Language=language;

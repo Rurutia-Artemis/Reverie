@@ -4,7 +4,7 @@
 
 [Windows 首页](../../README.md) · [原作中文说明](../../README.zh-CN.md) · [设计同步和画面对照](port.md) · [安装与回退](../distribution/README.md)
 
-对照基准是 [macOS v0.2.0 · de4ff85](https://github.com/Rurutia-Artemis/Reverie/tree/de4ff855f2bf65e2a989e1e8b838e75484998874) 与 Windows 0.2.0 适配源码。本文描述两端仓库里的功能，已安装的旧预览包可能不同。原作由 Rurutia-Artemis 开发，Windows 适配由 DUOROUNAI 维护。
+对照基准是 [macOS v0.2.0 · de4ff85](https://github.com/Rurutia-Artemis/Reverie/tree/de4ff855f2bf65e2a989e1e8b838e75484998874) 与 Windows 0.2.1 适配源码。本文描述两端仓库里的功能，已安装的旧预览包可能不同。原作由 Rurutia-Artemis 开发，Windows 适配由 DUOROUNAI 维护。
 
 ## 先看最常用的区别
 
