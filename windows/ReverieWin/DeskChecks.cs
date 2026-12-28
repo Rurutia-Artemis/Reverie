@@ -1,5 +1,6 @@
 #if CALIBRATION
 using System.IO;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -9,20 +10,46 @@ namespace ReverieWin;
 
 public partial class MainWindow
 {
+    private sealed class ReleaseFeed(params string[] pages) : HttpMessageHandler
+    {
+        int next;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            if(request.RequestUri?.AbsoluteUri!=$"https://api.github.com/repos/DUOROUNAI/Reverie/releases?per_page=30&page={next+1}")
+                throw new InvalidOperationException("Unexpected update URL");
+            return Task.FromResult(new HttpResponseMessage {Content=new StringContent(pages[next++])});
+        }
+    }
+
+    private static void CheckWindowsReleases()
+    {
+        const string release="""
+        {"tag_name":"windows-v0.2.0","published_at":"2026-01-01T00:00:00Z","draft":false,"prerelease":false,
+         "assets":[{"name":"Reverie-0.2.0-win-x64.exe","state":"uploaded","size":123}]}
+        """;
+        var current=new Version(0,2,0);
+        var feed="["+release+"]";
+        Check(WindowsUpdates.FindLatest(feed,current,false)==null,"stable already installed");
+        Check(WindowsUpdates.FindLatest(feed,current,true)=="0.2.0","preview to release");
+        Check(WindowsUpdates.FindLatest(feed,new Version(0,1,0),false)=="0.2.0","Windows release");
+        foreach(var (oldValue,newValue) in new[]{
+            ("windows-v","v"),("windows-v0.2.0","windows-v0.2.1"),("0.2.0","00.2.0"),
+            ("0.2.0","0.2.0-preview.3"),("0.2.0","0.1.99"),("uploaded","new"),
+            ("123","0"),("123","\"123\""),("prerelease\":false","prerelease\":true"),
+            ("draft\":false","draft\":true"),("published_at","created_at"),(".exe",".exe.sha256"),("win-x64","win-arm64")})
+            Check(WindowsUpdates.FindLatest(feed.Replace(oldValue,newValue),current,true)==null,"reject "+newValue+" for "+oldValue);
+        var previews="["+string.Join(",",Enumerable.Repeat(release.Replace("0.2.0","2.0.0-preview.1"),30))+"]";
+        var first="["+string.Join(",",Enumerable.Repeat(release.Replace("0.2.0","0.9.0"),30))+"]";
+        var second="["+release.Replace("0.2.0","0.10.1")+","+release.Replace("0.2.0","0.3.0")+"]";
+        using var http=new HttpClient(new ReleaseFeed(previews,first,second));
+        Check(WindowsUpdates.LatestAsync(http,current,false,CancellationToken.None).GetAwaiter().GetResult()=="0.10.1",
+            "numeric Windows release order across pages");
+    }
+
     internal void CheckDesk(string folder)
     {
         Directory.CreateDirectory(folder);
-        const string feed="""
-        [
-            {"draft":false,"prerelease":false,"assets":[{"name":"Reverie-8.0.0.dmg"}]},
-            {"draft":false,"prerelease":true,"assets":[{"name":"Reverie-8.0.0-win-x64.exe"}]},
-            {"draft":true,"prerelease":false,"assets":[{"name":"Reverie-8.1.0-win-x64.exe"}]},
-            {"draft":false,"prerelease":false,"assets":[{"name":"Reverie-0.2.0-win-x64.exe"},{"name":"Reverie-8.1.0-win-x64.exe.sha256"}]}
-        ]
-        """;
-        Check(WindowsUpdates.FindLatest(feed,new Version(0,2,0),false)==null,"ignore other systems, drafts and previews");
-        Check(WindowsUpdates.FindLatest(feed,new Version(0,2,0),true)=="0.2.0","preview to release");
-        Check(WindowsUpdates.FindLatest(feed,new Version(0,1,0),false)=="0.2.0","Windows release");
+        CheckWindowsReleases();
         var date=new DateTime(2026,9,25,10,0,0);
         Check(BoardCanvas.FromScreen(480,1920).Height==2880,"Swift portrait aspect ratio");
         Check(new MacUI.DeskFit(560,440).Tier==MacUI.TierKind.large &&
@@ -55,6 +82,7 @@ public partial class MainWindow
         }
         finally {AppSettings.EnabledExtraProviders=providers;}
         _studioFixture=true;
+        CheckPerformanceTiles();
         var layout=new BoardLayout {Grid=MagneticGrid.Standard(BoardProfile.ultrawide),Pages=[new BoardPage()]};
         for(int i=0;i<5;i++)layout.Pages[0].Widgets.Add(BoardLayout.Widget(kinds[i],i==0?0:5+3*(i-1),0,i==0?5:3,2));
         var model=new BoardSettings();model.Save(layout,BoardProfile.ultrawide);
@@ -122,6 +150,40 @@ public partial class MainWindow
         Shot("desk-thin",605,150,[1,1,1,1,1],false);
         Shot("desk-wide",3200,504,[1,1,1,1,1],false);
         Console.WriteLine($"PASS {_checks} desk checks");
+    }
+
+    private void CheckPerformanceTiles()
+    {
+        var item=BoardLayout.Widget(WidgetKind.performance,0,0,4,2);
+        int ticks=_boardTickers.Count;
+        HashSet<string> Read(int width,int height,MachineReading value,bool title=true)
+        {
+            item.Config.ShowTitle=title;
+            var tile=(DeskTile)DayWidget(item,width,height,Palette.For(_theme));
+            tile.Machine=value;
+            tile.LabelsForCheck=new();
+            tile.Measure(new(width,height));
+            tile.Arrange(new(0,0,width,height));
+            tile.UpdateLayout();
+            new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32).Render(tile);
+            return tile.LabelsForCheck;
+        }
+        foreach(var (width,height) in new[]{(110,140),(110,480),(236,232),(236,480),(488,232),(488,480),(912,480)})
+        {
+            var labels=Read(width,height,new(Cpu:0,Gpu:100,Memory:52));
+            Check(new[]{"CPU","GPU","内存","0%","100%","52%"}.All(labels.Contains),"performance readings "+width+"x"+height);
+            var blank=Read(width,height,new(),false);
+            Check(blank.Contains("—") && !blank.Any(s=>s.Contains('%') || s.Contains("FPS") || s.Contains("°C")),"no synthetic readings");
+        }
+        item.Config.CustomTitle="自定义";
+        var invalid=Read(488,480,new(Cpu:-1,Gpu:101,Memory:double.NaN,RamGb:64,Temperature:double.PositiveInfinity,Fps:-10));
+        Check(invalid.Contains("—") && !invalid.Any(s=>s.Contains('%') || s.Contains("GB") || s.Contains("FPS") || s.Contains("°C")),
+            "no invalid readings or derived capacity");
+        var fractional=Read(488,480,new(Memory:25.78125,RamGb:64));
+        Check(fractional.Contains("26%") && fractional.Contains($"{16.5:0.#} / 64 GB"),"capacity uses unrounded bytes");
+        var full=Read(488,480,DeskTile.SamplePerformance);
+        Check(new[]{"自定义","60 FPS","24%","36%","52%"}.All(full.Contains) && full.Any(s=>s.Contains("47 °C")),"hardware details");
+        Check(!Read(488,480,DeskTile.SamplePerformance,false).Contains("自定义") && ticks==_boardTickers.Count,"preview isolated");
     }
 }
 #endif

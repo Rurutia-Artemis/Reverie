@@ -48,6 +48,9 @@ public partial class MainWindow
                 case WidgetKind.systemStatus:
                     tile.Machine=demo ? DeskTile.SampleMachine : MachinePulse.Current;
                     break;
+                case WidgetKind.performance:
+                    tile.Machine=demo ? DeskTile.SamplePerformance : MachinePulse.Current;
+                    break;
                 case WidgetKind.weather:
                     if(demo)tile.Weather=DeskTile.Example(now);
                     else
@@ -110,6 +113,7 @@ public partial class MainWindow
     private sealed class DeskTile(BoardWidget widget,Palette p,FontFamily font): FrameworkElement
     {
         internal static readonly MachineReading SampleMachine=new(23,28,61,null,1258291,88064,47,60,null,48,58,418);
+        internal static readonly MachineReading SamplePerformance=new(Cpu:24,Gpu:36,Memory:52,Temperature:47,Fps:60,RamGb:32);
         internal static DayWeather.Forecast Example(DateTime date) =>
             new(Sk.Tr("海边","Coast"),24,[27,28,24,25,26],date,26,64,10,[20,20,19,18,18],3,date);
         internal static Deadline[] Examples(DateTime now)=>[
@@ -183,11 +187,12 @@ public partial class MainWindow
             dc.DrawRoundedRectangle(new LinearGradientBrush(hue.B,hue.A,45),null,b,15,15);
             Text(badge,x+pill/2,Head/2,MacUI.PlanBadge,pill-20,Color.FromRgb(17,17,20),.5);
         }
-        private void Meter(double bottom,double fraction,Hue hue)
+        private void Meter(double bottom,double? fraction,Hue hue)
         {
             double height=fit.Bar,r=height/2;
             dc.DrawRoundedRectangle(Ink(p.Ink,.10*p.InkScale),null,new(0,bottom-height,w,height),r,r);
-            var rect=new Rect(0,bottom-height,Math.Max(height,Math.Clamp(fraction,0,1)*w),height);
+            if(fraction is not double value)return;
+            var rect=new Rect(0,bottom-height,Math.Max(height,Math.Clamp(value,0,1)*w),height);
             Glow(rect,r,hue.A,.45);
             dc.DrawRoundedRectangle(new LinearGradientBrush(hue.A,hue.B,0),null,rect,r,r);
         }
@@ -242,6 +247,7 @@ public partial class MainWindow
             switch(widget.Kind)
             {
                 case WidgetKind.systemStatus: SystemCard();break;
+                case WidgetKind.performance: PerformanceCard();break;
                 case WidgetKind.monthCalendar: Calendar();break;
                 case WidgetKind.weather: Forecast();break;
                 case WidgetKind.focusTimer: FocusCard(pad);break;
@@ -328,6 +334,77 @@ public partial class MainWindow
                 Meter(bottom,item.Minutes is >0?1-t.TotalMinutes/item.Minutes.Value:0,c);
             }
         }
+        // Windows performance tile uses the original DeskFit, badges and arcs.
+        // Keep it distinct from systemStatus, which has network and disk readings.
+        private void PerformanceCard()
+        {
+            var m=Machine;
+            string ram=Sk.Tr("内存","RAM");
+            string temp=m.Temperature is >0 and <150 ? $"{m.Temperature:0} °C" : "";
+            string fps=m.Fps is >=0 and <=5000 ? $"{m.Fps:0} FPS" : "";
+            Header(Heading(WidgetKinds.Title(widget.Kind)),fps,MacUI.Blue);
+            double top=Head,body=h-top-fit.Foot;
+            static double? Filled(double? n)=>n is >0 and <=100 ? n/100 : null;
+            if(w<154 || body<95)
+            {
+                // A one-column cell is better served by aligned readings than tiny arcs.
+                double step=(h-top)/3;
+                void Row(int i,string name,double? level,Hue hue)
+                {
+                    double bottom=top+(i+1)*step;
+                    bool bar=step>=48;
+                    double y=bottom-(step+(bar?fit.Bar+6:0))/2;
+                    double size=Math.Min(MacUI.Name,Math.Min(step*.67,w*.21));
+                    Text(name,0,y,size,w*.48);
+                    Text(MachinePulse.Percent(level),w,y,size,w*.51,align:1,number:hue);
+                    if(bar)Meter(bottom,Filled(level),hue);
+                }
+                Row(0,"CPU",m.Cpu,MacUI.Blue);
+                Row(1,"GPU",m.Gpu,Purple);
+                Row(2,ram,m.Memory,MacUI.Teal);
+                return;
+            }
+            double label=fit.Full?MacUI.Name:MacUI.Meta;
+            void Dial(double x,double y,double d,double? level,Hue hue)
+            {
+                Ring(x,y,d,d*.12,Filled(level),hue);
+                Text(MachinePulse.Percent(level),x,y,d*.255,d*.72,align:.5,number:hue);
+            }
+            bool stacked=w<285 && body>=226;
+            if(stacked || (w>=330 && body<160))
+            {
+                double cell=stacked?w:w/2, pitch=stacked?body/2:body;
+                double d=Math.Min(pitch-16,Math.Min(cell*.58,MacUI.Gauge));
+                for(int i=0;i<2;i++)
+                {
+                    double left=stacked?0:i*cell, mid=top+pitch*(stacked?i+.5:.5);
+                    Dial(left+d/2,mid,d,i==0?m.Cpu:m.Gpu,i==0?MacUI.Blue:Purple);
+                    double x=left+d+12,room=cell-d-14;
+                    bool degrees=i==1 && temp.Length!=0;
+                    Text(i==0?"CPU":"GPU",x,mid-(degrees?14:0),label,room);
+                    if(degrees)Text(temp,x,mid+15,MacUI.Meta,room,p.Text2,0,false);
+                }
+            }
+            else
+            {
+                double d=Math.Min(MacUI.Gauge,Math.Min((w-20)/2,body-label-18));
+                double cy=top+(body-label-10)/2, titleY=cy+d/2+label*.5+7;
+                Dial(w*.245,cy,d,m.Cpu,MacUI.Blue);
+                Dial(w*.755,cy,d,m.Gpu,Purple);
+                Text("CPU",w*.245,titleY,label,w*.49,align:.5);
+                string gpu=temp.Length>0 && WidthOf("GPU  "+temp,label)<w*.49 ? "GPU  "+temp : "GPU";
+                Text(gpu,w*.755,titleY,label,w*.49,align:.5);
+            }
+            double y=h-fit.Foot+15;
+            double used=Text(ram,0,y,MacUI.Meta,w*.48)+8;
+            used+=Text(MachinePulse.Percent(m.Memory),used,y,MacUI.Meta,w-used,number:MacUI.Teal);
+            string capacity=m.Memory is >=0 and <=100 && m.RamGb is double gb && double.IsFinite(gb) && gb>0
+                ? $"{gb*m.Memory/100:0.#} / {gb:0} GB" : "";
+            if(capacity.Length>0 && WidthOf(capacity,MacUI.Meta)+used+8<w)
+                Text(capacity,w,y,MacUI.Meta,w-used-8,p.Text2,1,false);
+            Meter(h,Filled(m.Memory),MacUI.Teal);
+        }
+
         private void SystemCard()
         {
             var m=Machine;

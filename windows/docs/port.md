@@ -2,7 +2,7 @@
 
 [两端功能、来源和未对齐项](comparison.md) · [Windows 首页](../README.md)
 
-基准为 [Rurutia-Artemis/Reverie 的 de4ff85](https://github.com/Rurutia-Artemis/Reverie/tree/de4ff855f2bf65e2a989e1e8b838e75484998874)，`app/VERSION` 为 0.2.0。Windows 预览版为 0.2.0-preview.2。原作的界面定义优先。Windows 自有功能保留独立入口。
+基准为 [Rurutia-Artemis/Reverie 的 de4ff85](https://github.com/Rurutia-Artemis/Reverie/tree/de4ff855f2bf65e2a989e1e8b838e75484998874)，`app/VERSION` 为 0.2.0。Windows 正式版为 0.2.0，后续版本单独编号。原作的界面定义优先。Windows 自有功能保留独立入口。
 
 ## 从原作取哪些内容
 
@@ -23,7 +23,7 @@
 - SwiftUI 和 AppKit 的视图树留在 macOS。Windows 用 WPF 实现布局、文字测量、发光、按键命中和动画。工作台、模拟器和实际副屏使用同一套日常积木。应用运行时不会读取对照图。
 - 原作的方圆体可变字体在本次 WPF 字形加载测试中返回格式错误。Windows 保留用户已装字体及系统回退。未改写原字体。字形、字距、发光和抗锯齿可能不同。
 - 电脑状态按 Windows 实际硬件展示逻辑线程、内存、网络及系统盘。用量按模型名展示 GPT、Claude 和 Gemini。原作截图中的平台名保留在原图里。
-- Windows 保留 Wallpaper Engine、本地壁纸、音响屏校色、网易云后台控制和真实数据模拟器。屏幕选择、播放器访问、系统权限和安装回退均由 Windows 实现。自动更新仅提醒。
+- Windows 版增加 Wallpaper Engine 与本地壁纸轮播、副屏校色、桌宠联动和主屏模拟器。原作已有播放控制和进度显示，Windows 针对网易云增加拖动定位和进度确认。屏幕选择、播放器访问、系统权限和安装回退均由 Windows 实现。自动更新仅提醒。
 - 不把 2304 × 528 的桌面图检查结果外推到其他尺寸、所有经典页面或实机触控。
 
 ## 如何复核
@@ -40,7 +40,7 @@ node distribution/sync-design.mjs --check
 
 如已审阅上游变化，执行 `node distribution/sync-design.mjs` 更新生成文件，再运行上面的检查。对照脚本独立读取原作发布图和刚生成的 Windows 测试图，检查五张卡的左右边和顶边，以及计时环左右端点。允许最多 2 像素的栅格化差异。该检查不评估字体和光晕。
 
-[打开离线对照页](../showcase/index.html#compare)可拖动分界线。两幅图均为 2304 × 528 的示例。专项截图还覆盖五种宽高档、四个主题和音响屏。
+[打开离线对照页](../showcase/index.html#compare)可拖动分界线。两幅图均为 2304 × 528 的示例。专项截图还覆盖五种宽高档、四个主题和 1920 × 462 副屏。
 
 同一五卡布局按原作 `UI/RootView.swift` 的顺序渲染。先计算逻辑画布，在其中排版，再等比缩放到目标尺寸。1920 × 462 使用 2194 × 528 的逻辑画布，双行卡片仍为 480 高。离线 `--desk` 检查电脑状态、天气的完整字段以及窄卡分档。17 个坐标的基准图仍为 2304 × 528。
 

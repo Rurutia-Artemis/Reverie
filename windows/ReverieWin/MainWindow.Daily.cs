@@ -16,7 +16,7 @@ public partial class MainWindow
         var k=widget.Kind;
         var day=AppSettings.Daily;
         bool sample=_studioFixture;
-        if (k.IsDesk()) return NewDeskWidget(widget,width,height,p);
+        if (k.IsDesk() || k==WidgetKind.performance) return NewDeskWidget(widget,width,height,p);
         if(k==WidgetKind.photos && (sample || day.Photos.Length>0))
         {
             var photos=new AmbientSurface {Width=width,Height=height,Clip=new RectangleGeometry(new Rect(0,0,width,height),30,30)};
@@ -92,23 +92,12 @@ public partial class MainWindow
                     header.Text=todos.Length>0?name+"  ·  "+Sk.Tr("点按完成首项","Tap to finish first"):name;
                     if(todos.Length==0 && _simulator)big.Text=Sk.Tr("已完成","All done");
                     break;
-                case WidgetKind.performance:
                 case WidgetKind.network:
                     var m=sample?null:MachinePulse.Current;
-                    if(k==WidgetKind.performance)
-                    {
-                        header.Text=m?.Fps is double rate ? name+$"   {rate:0} FPS" : name;
-                        big.Text="CPU  "+(sample?"24%":MachinePulse.Percent(m?.Cpu));
-                        detail.Text="GPU   "+(sample?"36%":MachinePulse.Percent(m?.Gpu))+(m?.Temperature is double temp?$"   {temp:0} °C":"");
-                        sub.Text=Sk.Tr("内存","RAM")+"   "+(sample?"52%":MachinePulse.Percent(m?.Memory));
-                    }
-                    else
-                    {
-                        big.Text="↓ "+(sample?"5.2 MB/s":MachinePulse.Rate(m?.Download));
-                        detail.Text="↑ "+(sample?"68 KB/s":MachinePulse.Rate(m?.Upload));
-                        sub.Text=Sk.Tr("电池","Battery")+"   "+(sample?"86%":MachinePulse.Percent(m?.Battery));
-                        if(m?.Bluetooth is double bt)sub.Text+="   "+Sk.Tr("蓝牙","BT")+" "+MachinePulse.Percent(bt);
-                    }
+                    big.Text="↓ "+(sample?"5.2 MB/s":MachinePulse.Rate(m?.Download));
+                    detail.Text="↑ "+(sample?"68 KB/s":MachinePulse.Rate(m?.Upload));
+                    sub.Text=Sk.Tr("电池","Battery")+"   "+(sample?"86%":MachinePulse.Percent(m?.Battery));
+                    if(m?.Bluetooth is double bt)sub.Text+="   "+Sk.Tr("蓝牙","BT")+" "+MachinePulse.Percent(bt);
                     break;
                 case WidgetKind.photos: big.Text=op;detail.Text=Sk.Tr("选择本地图片","Select images");break;
             }

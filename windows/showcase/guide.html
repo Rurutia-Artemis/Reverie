@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reverie for Windows · Windows 版图解</title>
+  <style>
+*{box-sizing:border-box}
+:root{--ink:#331f32;--deep:#713258;--sea:#804567;--mut:#5c4759;--hair:#e7d8e2;--paper:#fffafb}
+body{margin:0;background:#eee7ef;color:var(--ink);font-family:"Microsoft YaHei","Microsoft YaHei UI","PingFang SC",sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+main{container-type:inline-size;width:min(960px,100%);margin:0 auto;padding:0}
+section{margin:22px 0;background:radial-gradient(ellipse at 0% 0%,#ffe2eb9c,transparent 45%),radial-gradient(ellipse at 100% 100%,#ece5ff9e,transparent 47%),var(--paper);border-top:5px solid #754763;padding:23px 32px 18px}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;font-size:14px;color:var(--sea)}
+header{border-bottom:1px solid var(--hair);padding-bottom:13px;letter-spacing:.7px}
+header b{display:flex;align-items:center;letter-spacing:2px;line-height:24px}
+header b span{font-weight:400;letter-spacing:.5px;color:var(--mut);margin-left:14px}
+header i{display:inline-block;flex:none;width:24px;height:24px;margin-right:10px;border-radius:7px;background:radial-gradient(circle at 50% 52%,#ffebc1 0 25%,transparent 27%),linear-gradient(#22545e,#ff9a61 56%,#123943 57%)}
+header em{font:600 14px "Segoe UI",sans-serif;letter-spacing:1.8px;font-variant-numeric:tabular-nums}
+h1,h2{font-size:34px;line-height:1.32;letter-spacing:-.7px;margin:17px 0 5px}
+h1{font:bold 50px/1.19 "Segoe UI",sans-serif;letter-spacing:-1.9px}
+h1 span{font-weight:500;color:var(--deep)}
+p{font-size:16.5px;line-height:1.65;color:var(--mut);margin:0 0 19px;text-wrap:pretty}
+.gallery{display:grid;gap:16px}
+figure{min-width:0;display:grid;grid-template-columns:65% minmax(0,1fr);align-items:center;gap:22px;margin:0}
+a{display:block;min-width:0;text-decoration:none;color:inherit}
+a:focus-visible{outline:3px solid var(--sea);outline-offset:4px}
+figure img{display:block;box-shadow:0 3px 12px #4810280a;object-fit:contain;width:100%;height:auto;border-radius:6px}
+figcaption{line-height:1.6;color:var(--mut);font-size:16.5px;text-wrap:pretty}
+figcaption b{font-size:19px;color:var(--deep);line-height:1.48;display:block;margin-bottom:6px}
+figcaption span{display:block}
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-bottom:22px}
+.duo figure{display:block}
+.duo figcaption{margin:13px 1px 0}
+.duo figcaption b{margin-bottom:4px}
+#studio .gallery figure{grid-template-columns:53% 1fr;gap:24px}
+#studio .gallery{gap:22px}
+#studio .gallery figure+figure{border-top:1px solid var(--hair);padding-top:19px}
+footer{margin-top:18px;padding-top:12px;border-top:1px solid var(--hair);color:var(--mut);font-size:13.5px;line-height:1.55}
+footer strong{font-size:13px;font-weight:600;letter-spacing:1px;color:var(--sea)}
+@container(max-width:890px){
+ section{padding:22px 28px 18px}h1{font-size:45px}h2{font-size:30px}figcaption{font-size:15px}figcaption b{font-size:18px}figure{grid-template-columns:62% 1fr;gap:19px}
+}
+@container(max-width:750px){
+ section{margin:14px 0;border-top-width:4px;padding:19px 20px 16px}header{font-size:13px;padding-bottom:10px}header i{width:21px;height:21px}header em{font-size:12px;letter-spacing:1px}
+ h1{font-size:clamp(29px,8.65cqw,40px);letter-spacing:-1.3px;line-height:1.23}h2{font-size:clamp(23px,5.4cqw,28px);letter-spacing:-.45px;text-wrap:balance}h1,h2{margin:14px 0 7px}
+ p,figcaption{font-size:16px;line-height:1.58}p{margin-bottom:17px}
+ figure,#studio .gallery figure,#studio .gallery figure:first-child,.duo{grid-template-columns:100%;gap:10px}
+ .gallery,.duo{gap:21px}.duo{margin-bottom:21px}.duo figcaption{margin:10px 0 0}
+ figcaption b{font-size:18px;line-height:1.4;margin-bottom:4px}
+ footer{font-size:12px;margin-top:15px;padding-top:10px;line-height:1.65}footer strong{display:none}
+ #widgets h2 span{display:block} #listening footer span,#widgets footer span{font-size:0;white-space:pre-line}
+ #listening footer span::before{content:"macOS 原作　Rurutia-Artemis\A Windows 适配　DUOROUNAI";font-size:12px}
+ #widgets footer span::before{content:"18 种扩展　 /　 日常工具 6 · 动态壁纸 1 · 账本 6 · 桌宠 5";font-size:12px}
+ header b span{letter-spacing:0;margin-left:10px}header b{letter-spacing:1.6px}
+}
+@container(max-width:425px){header b span{font-size:12px;margin-left:7px}header em{font-size:11px;letter-spacing:0}header{gap:4px}header b{letter-spacing:.8px}header i{margin-right:6px}}
+@container(max-width:359px){header em{display:none}}
+@media print{body{background:#fff}section{break-before:page;margin:0}section:first-child{break-before:auto}@page{size:A4 landscape;margin:8mm}}
+  </style>
+</head>
+<body>
+  <main>
+    <section id="listening">
+      <header><b><i></i>REVERIE<span>Windows 版新增</span></b><em>WINDOWS　/　01</em></header>
+      <h1>Reverie <span>for Windows</span></h1>
+      <p>给普通扩展屏加上壁纸轮播、桌宠联动和主屏模拟器。你可以先在主屏排好版，再送到副屏。</p>
+      <div class="gallery">
+        <figure>
+          <a href="guide/tile.png"><img alt="内置湖上月色作为动态壁纸积木，与时钟并排显示" src="guide/tile.png"></a>
+          <figcaption><b>让动态壁纸加入轮播</b><span>让 Wallpaper Engine 的动态壁纸独占一页。也可以把内置的「湖上月色」或本地视频放进积木，和时钟并排。</span></figcaption>
+        </figure>
+        <figure>
+          <a href="pets.png"><img alt="Coopanion 桌宠页按桌宠显示模型和用量" src="pets.png"></a>
+          <figcaption><b>Coopanion 桌宠联动</b><span>开启「时钟避让桌宠」，桌宠经过时，时钟会暂时挪开。翻到桌宠页，就能看到每只桌宠用的模型和开销。</span></figcaption>
+        </figure>
+        <figure>
+          <a href="guide/follow.png"><img alt="两种测试方式，直接在副屏测试或在主屏用模拟器预览。图中为跟随本机。" src="guide/follow.png"></a>
+          <figcaption><b>副屏实测，主屏模拟</b><span>直接在副屏测试，壁纸可试放 30 秒。也可以在主屏用模拟器看离线示例，或选「跟随本机」用真实数据试排。</span></figcaption>
+        </figure>
+      </div>
+      <footer><span>macOS 原作　Rurutia-Artemis　　 Windows 适配　DUOROUNAI</span><strong>13 种原作积木  +  18 种 Windows 扩展</strong></footer>
+    </section>
+    <section id="wallpaper">
+      <header><b><i></i>REVERIE<span>Windows 新增 · 动态壁纸</span></b><em>WINDOWS　/　02</em></header>
+      <h2>从创意工坊到副屏，自己安排轮播</h2>
+      <p>在「壁纸与轮播」里选好画面，再决定何时显示。只用内置壁纸、本地图片或视频也能开始。</p>
+      <div class="duo">
+        <figure>
+          <a href="rotation.png"><img alt="壁纸与轮播，选择来源并在预览中拖动时钟" src="rotation.png"></a>
+          <figcaption><b>从 Wallpaper Engine 选壁纸</b><span>查看已安装的项目、本机收藏和 Steam 公开收藏，也能搜索创意工坊。选好后在副屏试放 30 秒，还能单独关闭壁纸声音。</span></figcaption>
+        </figure>
+        <figure>
+          <a href="guide/scenes.png"><img alt="日常与场景中的夜间调暗和前台应用规则" src="guide/scenes.png"></a>
+          <figcaption><b>根据前台应用切页或调暗</b><span>给常用应用指定页面。比如打开电影播放器时，副屏停在当前页并调暗。还可以设置夜间调暗和空闲后回到壁纸。</span></figcaption>
+        </figure>
+      </div>
+      <div class="gallery">
+        <figure>
+          <a href="guide/moon-clock.png"><img alt="湖上月色全屏壁纸，时间与日期靠左显示" src="guide/moon-clock.png"></a>
+          <figcaption><b>把时钟拖到月亮旁边</b><span>选「带时钟」，在预览里拖动时间和日期。这里把时钟放在左侧，湖面和月亮就留在画面中央。</span></figcaption>
+        </figure>
+      </div>
+      <footer><span>工坊项目在 Steam 下载。场景预览可能只显示封面，取景和静音支持视项目而定。</span><strong>壁纸与轮播</strong></footer>
+    </section>
+    <section id="studio">
+      <header><b><i></i>REVERIE<span>Windows 新增 · 外观</span></b><em>WINDOWS　/　03</em></header>
+      <h2>让工作台和副屏用同一套配色</h2>
+      <p>在「外观与字体」里选好主题、背景质感和氛围光强度。设置窗口、版式工作台和副屏会一起变化。</p>
+      <div class="gallery">
+        <figure>
+          <a href="guide/frost-half.png"><img alt="实际设置页中的淡粉主题、磨砂质感和 50% 氛围光强度" src="guide/frost-half.png"></a>
+          <figcaption><b>淡粉 · 磨砂 · 50% 氛围光</b><span>喜欢这种效果，可以选「淡粉」和「磨砂」，把氛围光调到一半。粉色卡片背后会透出淡紫色的光带。</span></figcaption>
+        </figure>
+        <figure>
+          <a href="guide/calibrate.png"><img alt="校色设置中显示灰阶和参考色卡" src="guide/calibrate.png"></a>
+          <figcaption><b>两块屏颜色不一样时</b><span>在「屏幕与通用」展开副屏校色，对照主屏上的白色和灰阶调冷暖与色调。点「看原色 3 秒」来回比较。</span></figcaption>
+        </figure>
+        <figure>
+          <a href="studio.png"><img alt="淡粉磨砂工作台，预览区下方是日常积木盒" src="studio.png"></a>
+          <figcaption><b>在工作台试排积木</b><span>沿用原作的拖放和缩放操作。Windows 版还能分别调整积木和积木盒的透明度，分享主题时也可带上版式。</span></figcaption>
+        </figure>
+      </div>
+      <footer><span>校色按目标屏保存，仅影响 Reverie 支持的画面。</span><strong>外观与字体  /  屏幕与通用</strong></footer>
+    </section>
+    <section id="companions">
+      <header><b><i></i>REVERIE<span>Windows 扩展 · 独立账本</span></b><em>WINDOWS　/　04</em></header>
+      <h2>实际扣减、Token 用量和剩余额度</h2>
+      <p>独立账本看实际扣减，Spend 看本机记录的 Token，Usage 看订阅额度和重置时间。</p>
+      <div class="gallery">
+        <figure>
+          <a href="ledger.png"><img alt="DeepSeek 余额、预算和账户扣减" src="ledger.png"></a>
+          <figcaption><b>Windows 新增 · 独立账本</b><span>在 DeepSeek 总账里看余额、预算和扣减趋势。桌宠的开销有单独的 Coopanion 页面，两个账本可以分别使用。</span></figcaption>
+        </figure>
+        <figure>
+          <a href="tokens.png"><img alt="Windows 版 Spend 页显示本机记录的 Token 用量" src="tokens.png"></a>
+          <figcaption><b>原作 Spend · 改看 Token</b><span>沿用原作的总环和分栏，把 API 费用估算换成本机记录的 Token。可看近 7 天或本月的排行和趋势。</span></figcaption>
+        </figure>
+        <figure>
+          <a href="usage.png"><img alt="Windows 版 Usage 页的额度和重置周期" src="usage.png"></a>
+          <figcaption><b>原作 Usage · 按模型看额度</b><span>按 Claude、GPT 和 Gemini 查看可用额度和重置时间。共享额度仍按来源提供的分组显示。</span></figcaption>
+        </figure>
+      </div>
+      <footer><span>图中为演示数据。独立账本支持 DeepSeek 和 Coopanion，Token 统计只包含本机可读取的记录。</span><strong>账本与用量</strong></footer>
+    </section>
+    <section id="widgets">
+      <header><b><i></i>REVERIE<span>对照 · 原作与 Windows</span></b><em>WINDOWS　/　05</em></header>
+      <h2>原作 13 种积木，<span>Windows 另加 18 种</span></h2>
+      <p>在工作台把五张卡排成四列，或换上月色壁纸。每一块都能单独调整位置和大小。</p>
+      <div class="gallery">
+        <figure>
+          <a href="../../docs/screenshots/widgets.zh.png"><img alt="macOS v0.2.0 原作五种日常积木" src="../../docs/screenshots/widgets.zh.png"></a>
+          <figcaption><b>macOS 原作 · 2304 × 528</b><span>电脑状态、天气、重置倒计时、专注计时和月历均来自原作 v0.2.0。这里五张卡各占一列。</span></figcaption>
+        </figure>
+        <figure>
+          <a href="guide/moon-reflow.png"><img alt="1920 × 462 工作台自定义布局，天气在月历上方，专注计时运行中" src="guide/moon-reflow.png"></a>
+          <figcaption><b>Windows · 1920 × 462</b><span>把天气和月历缩到半高，叠放在第二列。月历改看本周，专注计时仍能独占一列。</span></figcaption>
+        </figure>
+        <figure>
+          <a href="guide/moon-layout.png"><img alt="动态壁纸积木与天气、月历、重置倒计时、专注同屏" src="guide/moon-layout.png"></a>
+          <figcaption><b>Windows · 给壁纸留一块</b><span>左边摆「湖上月色」，右边留给天气和专注。中间一列上面看本周日历，下面看最近两项额度重置时间。</span></figcaption>
+        </figure>
+        <figure>
+          <a href="guide/moon-mix.png"><img alt="硬件状态的双环布局，离线示例数据" src="guide/moon-mix.png"></a>
+          <figcaption><b>Windows · 硬件状态</b><span>双环显示 CPU 和 GPU 占用率，底部横条显示内存。缩到单列也能看三项读数。没有数据时显示横线。</span></figcaption>
+        </figure>
+      </div>
+      <footer><span>18 种扩展　 /　 日常工具 6　 ·　 动态壁纸 1　 ·　 独立账本 6　 ·　 桌宠 5</span><strong>31  /  积木</strong></footer>
+    </section>
+  </main>
+</body>
+</html>

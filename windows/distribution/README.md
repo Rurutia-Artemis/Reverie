@@ -14,14 +14,27 @@
 
 ## 给维护者
 
-用 PowerShell 在仓库的 `windows` 目录运行。要求本机已有 .NET 9 SDK、项目依赖和 .NET Framework 4.x 编译器。以下示例使用已还原的依赖。每次出包选新版本名。
+Windows 独立编号。在 [ReverieWin.csproj](../ReverieWin/ReverieWin.csproj) 更新 `Version`，再核对[移植对照](../docs/comparison.md)中的 Windows 版本。原作的 `app/VERSION` 只标识 Mac 对照基准。维护 Windows 时保留这个文件。
+
+在仓库的 `windows` 目录用 PowerShell 运行以下命令。需要 .NET 9 SDK、已还原的依赖、Node.js 和 .NET Framework 4.x 编译器。
 
 ```powershell
 node distribution/sync-design.mjs --check
+node distribution/check-comparison.mjs
+.\tests\Calibration\RunOffline.ps1
 dotnet build ReverieWin --no-restore -c Release -p:DebugType=None -p:DebugSymbols=false -o _shots/director/release
-.\distribution\Build.ps1 -ReleaseDir _shots/director/release -Version 0.2.0-preview.2 -Test
+.\distribution\Build.ps1 -ReleaseDir _shots/director/release -Test
 .\distribution\SourceAudit.ps1
 ```
+
+### 版本和发布
+
+- 打包脚本从 Windows 项目取版本号，核对 EXE、DLL 和依赖清单。可选参数 `-Version` 只用于核对期望值。换版本后重新构建，保留已发布的同名文件和标签。
+- 预览版使用 `X.Y.Z-preview.N` 并在发行页勾选预发布。用户可以手动下载。应用更新提醒和原仓库自动同步都会跳过预览版、草稿和缺少对应安装包的版本。
+- 正式版使用 `X.Y.Z`。在 [Windows 发行页](https://github.com/DUOROUNAI/Reverie/releases) 选择已验收的 `windows-preview` 提交，创建 `windows-vX.Y.Z` 标签，附上 `Reverie-X.Y.Z-win-x64.exe` 和校验文件。首次正式版可与已发预览版的三段数字相同，之后递增。
+- [原仓库同步任务](https://github.com/Rurutia-Artemis/Reverie/actions/workflows/windows-sync.yml) 在有新正式版时构建并校准。通过后仅同步该标签的 `windows/` 到原仓库 `windows` 分支。个人产品首页与安装包由 Windows 仓库维护。手动运行时默认只演练，若没有候选版本会使用固定的公开预览版。
+
+### 安装包核对
 
 - 产物在 `_shots/packages`，包含单文件安装器和独立 SHA-256 校验值。安装器未签名，校验值可核对传输完整性，不能代替发布者签名。安装前可用 `Get-FileHash -Algorithm SHA256` 比较。
 - 使用 `Files.txt` 列出的程序依赖、说明及版权文件逐项打包。构建目录内其他内容一律不复制。程序会检查依赖清单、显眼的用户路径和部分凭据格式，拒绝夹带调试路径或校准程序。保留 `-p:DebugType=None`，只删除 PDB 文件仍可能在 DLL 中留下本机路径。

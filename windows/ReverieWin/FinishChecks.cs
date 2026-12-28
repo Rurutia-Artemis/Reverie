@@ -138,6 +138,28 @@ public partial class MainWindow
         AppSettings.Theme=_theme="light"; ApplyTheme();
         Export(new SettingsWindow(this).FullStudio("music"),"music-light-classic");
         Check(ReferenceEquals(StudioCover(),StudioSun.Value), "return from pink to sunset");
+        // Match the Windows showcase with the actual settings pane, including its slider.
+        AppSettings.Theme=_theme="pink";
+        AppSettings.GlowFinish="frost";
+        AppSettings.GlowStrength=.5;
+        ApplyTheme();
+        var frost=new SettingsWindow(this).FullStudio("appearance");
+        Export(frost,"pink-frost-50");
+        var glow=Descendants(frost).OfType<TextBlock>().First(t=>t.Text=="氛围光强度");
+        var heading=Descendants(frost).OfType<TextBlock>().First(t=>t.Text=="背景主题");
+        var position=heading.TranslatePoint(new Point(),frost);
+        var target=new Rect(Math.Max(0,position.X-14),Math.Max(0,position.Y-14),
+            frost.ActualWidth-position.X-4,glow.TranslatePoint(new Point(),frost).Y-position.Y+64);
+        var frame=new RenderTargetBitmap((int)frost.ActualWidth*2,(int)frost.ActualHeight*2,192,192,PixelFormats.Pbgra32);
+        frame.Render(frost);
+        var panel=new CroppedBitmap(frame,new Int32Rect((int)(target.X*2),(int)(target.Y*2),
+            (int)(target.Width*2),(int)(target.Height*2)));
+        var encoder=new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(panel));
+        using(var stream=File.Create(Path.Combine(folder,"pink-frost-panel.png"))) encoder.Save(stream);
+        Check(Descendants(frost).OfType<TextBlock>().Any(t=>t.Text=="50%") &&
+              AppSettings.GlowFinish=="frost" && ReferenceEquals(StudioCover(),StudioMoon.Value),
+              "pink frost preview shows half strength and moon");
         Console.WriteLine($"PASS {_checks} material checks");
     }
 }

@@ -14,7 +14,7 @@
     <Platforms>x64</Platforms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
-    <Version>0.2.0-preview.2</Version>
+    <Version>0.2.0</Version>
     <AssemblyTitle>Reverie</AssemblyTitle>
     <Product>Reverie for Windows</Product>
   </PropertyGroup>

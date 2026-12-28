@@ -2,22 +2,25 @@
 
 <!-- app/Sources Swift SHA-256 (LF): c6f8f5b3606a654336a0767a63533bb7b5dfddf614e3ecc762f387b3b60f4954 -->
 
-[Windows 首页](../README.md) · [原作中文说明](../../README.zh-CN.md) · [设计同步和画面对照](port.md) · [安装与回退](../distribution/README.md)
+[Windows 首页](../../README.md) · [原作中文说明](../../README.zh-CN.md) · [设计同步和画面对照](port.md) · [安装与回退](../distribution/README.md)
 
-对照基准是 [macOS v0.2.0 · de4ff85](https://github.com/Rurutia-Artemis/Reverie/tree/de4ff855f2bf65e2a989e1e8b838e75484998874) 与 Windows 0.2.0-preview.2 适配源码。本文描述两端仓库里的功能，已安装的旧预览包可能不同。原作由 Rurutia-Artemis 开发，Windows 适配由 DUOROUNAI 维护。
+对照基准是 [macOS v0.2.0 · de4ff85](https://github.com/Rurutia-Artemis/Reverie/tree/de4ff855f2bf65e2a989e1e8b838e75484998874) 与 Windows 0.2.0 适配源码。本文描述两端仓库里的功能，已安装的旧预览包可能不同。原作由 Rurutia-Artemis 开发，Windows 适配由 DUOROUNAI 维护。
 
 ## 先看最常用的区别
 
 | 你关心的功能 | macOS 原作 | Windows 适配 |
 | --- | --- | --- |
-| 音乐页 | 有封面、控制、滚动歌词、翻译和真实频谱 | 保留这些功能，另有网易云后台进度定位和播放器唤起。纯音乐提示单独识别 |
+| 壁纸与轮播 | 音乐页使用封面铺底，空闲时可显示时钟或切换到额度页 | Windows 新增 Wallpaper Engine、本地图片与视频、可拖动的壁纸时钟和自定义轮播，可按前台应用切页或调暗 |
+| 桌宠与独立账本 | 原作有用量和费用页 | Windows 另设 Coopanion 桌宠页和 DeepSeek 独立账本。可让时钟临时避让桌宠 |
+| 测试方式 | 工作台有布局预览 | 可直接在副屏测试，壁纸可试放 30 秒。Windows 还提供主屏模拟器，可看离线示例或跟随本机。「跟随本机」会控制真实播放器 |
+| 音乐页 | 已有播放控制、进度显示、封面、滚动歌词、翻译和真实频谱 | 沿用原作。针对网易云增加进度拖动与定位确认，并可尝试唤起启用的播放器 |
 | 真实频谱 | 使用支持的播放进程音频 | 显式选择时分析默认播放设备的输出混音，可能包含其他应用声音。普通无词律动不会自动开启采集 |
 | Usage | 按 Claude、Codex、Antigravity 等来源展示额度 | 主要按 Claude、GPT、Gemini 展示。额度来源与具体模型不是一一对应关系 |
 | Spend | 按本机用量和 API 单价估算美元 | 同样的总环、分栏、排行和趋势，使用本机记录的 Token。独立账本仍按各自原始口径 |
 | 版式 | 13 种积木、四种画布比例、主屏拖放编辑 | 共 31 种积木，含 13 种原作对应类型和 18 种 Windows 扩展。部分单块设置不同 |
 | 画面 | SwiftUI、原作字体、主题与动效 | 复用图标、字体资源和部分 Swift 设计数值，WPF 负责实际绘制。另有四种质感与副屏校色 |
-| 壁纸 | 音乐页使用封面铺底 | 增加 Wallpaper Engine、本地图片与视频、壁纸时钟、音乐优先和自定义轮播 |
-| 没有音响屏 | 原作针对外接副屏 | 可用主屏模拟器查看样例或跟随本机。实际播放器操作仍会生效 |
+
+**待机时会发生什么？**　原作音乐页已有[待机时钟](../../app/Sources/UI/MusicPage.swift#L70-L83)。开启[空闲时显示额度](../../app/Sources/App/AppDelegate.swift#L334-L347)后，原作能从音乐页切到额度页，恢复播放时自动切回。Windows 版把[动态壁纸](../ReverieWin/MainWindow.Ambient.cs)作为可选页面加入轮播，可以只放壁纸或在上面叠加时钟。音乐页可保留暂停的曲目。
 
 **怎样看下面的对照**　“复用”指同一份资源或从原作声明提取的数值。“移植”指沿用功能和交互，用 Windows 接口实现。“差异”含主动调整和仍待补齐的部分。“新增”只指这次对照的原作版本中没有同等入口。源码有对应关系不代表所有设备或播放器均已验收。
 
@@ -48,7 +51,7 @@
 | 原作源码 | Windows 对应 | 差异与边界 |
 | --- | --- | --- |
 | [NowPlayingStore](../../app/Sources/Music/NowPlayingStore.swift) · [PlaybackReducer](../../app/Sources/Music/PlaybackReducer.swift) · [SourceFiltering](../../app/Sources/Music/SourceFiltering.swift) | [SmtcService](../ReverieWin/Services/SmtcService.cs) · [MainWindow.xaml](../ReverieWin/MainWindow.xaml.cs) | **移植**　按允许来源接入系统媒体会话。支持范围受播放器向 Windows 提供的曲目、播放状态与时间线影响 |
-| [Controls](../../app/Sources/Music/Controls.swift) · [NeteaseService](../../app/Sources/Music/NeteaseService.swift) | [NeteaseRail](../ReverieWin/Services/NeteaseRail.cs) · [NeteaseProgress](../ReverieWin/Services/NeteaseProgress.cs) · [SeekPreview](../ReverieWin/Services/SeekPreview.cs) · [MusicLauncher](../ReverieWin/Services/MusicLauncher.cs) | **差异**　Windows 增加网易云后台控制、进度条结构校验、等待有效回执和唤起启用的播放器。无法确认轨道时不盲点 |
+| [Controls](../../app/Sources/Music/Controls.swift) · [NeteaseService](../../app/Sources/Music/NeteaseService.swift) | [NeteaseRail](../ReverieWin/Services/NeteaseRail.cs) · [NeteaseProgress](../ReverieWin/Services/NeteaseProgress.cs) · [SeekPreview](../ReverieWin/Services/SeekPreview.cs) · [MusicLauncher](../ReverieWin/Services/MusicLauncher.cs) | **差异**　原作已有播放、暂停、切歌和[进度显示](../../app/Sources/UI/Components.swift#L351-L379)。Windows 针对网易云支持后台拖动，先校验进度条，松手后等播放器确认。无法确定位置时不发送点击 |
 | [CoverBackdrop](../../app/Sources/Music/CoverBackdrop.swift) · [MusicPage](../../app/Sources/UI/MusicPage.swift) | [AlbumArt](../ReverieWin/Services/AlbumArt.cs) · [MainWindow.Ambient](../ReverieWin/MainWindow.Ambient.cs) | **移植与扩展**　封面、控制区、渐变和专辑色来自原作思路，Windows 有额外壁纸背景和无染色选择 |
 | [Lyrics](../../app/Sources/Music/Lyrics.swift) · [BoardPageView](../../app/Sources/UI/BoardPageView.swift) | [LyricsService](../ReverieWin/Services/LyricsService.cs) · [MainWindow.Board](../ReverieWin/MainWindow.Board.cs) · [MainWindow.Board2](../ReverieWin/MainWindow.Board2.cs) | **移植与修正**　过滤署名并按时间配对翻译。加载中留空。去掉署名后若只剩“纯音乐，请欣赏”这类完整提示，按无歌词处理。保留混合文本和真实短句 |
 | [AudioSpectrum](../../app/Sources/Music/AudioSpectrum.swift) · [AppDelegate](../../app/Sources/App/AppDelegate.swift) | [AudioSpectrum](../ReverieWin/Services/AudioSpectrum.cs) · [MainWindow.xaml](../ReverieWin/MainWindow.xaml.cs) | **差异**　真实频谱原作已有。原作可以按播放进程采样，Windows 采用 WASAPI 默认输出回环，其他应用声音也可能参与。此路径不使用麦克风，不保存音频文件 |

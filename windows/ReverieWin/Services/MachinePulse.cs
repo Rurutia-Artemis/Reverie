@@ -65,7 +65,7 @@ internal static class MachinePulse
         {
             var cpu = Cpu();
             var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
-            double? ram = GlobalMemoryStatusEx(ref memory) && memory.Load <= 100 ? memory.Load : null;
+            double? ram = GlobalMemoryStatusEx(ref memory) ? PhysicalUsage(memory.Total,memory.Available) : null;
             double? battery = GetSystemPowerStatus(out var power) ? Battery(power.Flag, power.Percent) : null;
             var (down, up) = Network();
             var (gpu, temperature) = Graphics();
@@ -98,6 +98,11 @@ internal static class MachinePulse
             }
         }
     }
+
+    // MEMORYSTATUSEX.Load is already rounded to whole percent. Keep byte-level
+    // precision until the two hardware cards format their percentage and GiB.
+    private static double? PhysicalUsage(ulong total,ulong available) =>
+        total>0 && available<=total ? 100d*(total-available)/total : null;
 
     private static double? Battery(byte flag, byte percent) =>
         (flag & 128) == 0 && percent <= 100 ? percent : null;
@@ -385,6 +390,9 @@ internal static class MachinePulse
         }
         Verify(Percent(null) == "—" && Percent(0) == "0%" && Percent(100) == "100%");
         Verify(Percent(double.NaN) == "—" && Percent(101) == "—");
+        Verify(PhysicalUsage(0,0)==null && PhysicalUsage(512,513)==null);
+        Verify(PhysicalUsage(512,512)==0 && PhysicalUsage(512,0)==100);
+        Verify(PhysicalUsage(64UL<<30,95UL<<29)==25.78125); // 16.5 GiB used, not 26% of 64
         Verify(Rate(null) == "—" && Rate(double.PositiveInfinity) == "—" && Rate(-1) == "—");
         Verify(Rate(0) == "0 B/s" && Rate(1536) == "1.5 KB/s" && Rate(2097152) == "2 MB/s");
         Verify(Battery(128, 100) == null && Battery(0, 255) == null && Battery(8, 47) == 47);

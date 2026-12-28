@@ -7,13 +7,37 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ReleaseDir,
-    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]{0,48}$')][string]$Version,
+    [string]$Version,
     [switch]$Test
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $project = Split-Path -Parent $PSScriptRoot
 $source = (Resolve-Path -LiteralPath $ReleaseDir).Path
+# Windows owns its version. A command-line value only asserts what we expect
+# to package. Never let a new filename turn a preview binary into a stable one.
+$csproj = Join-Path $project 'ReverieWin\ReverieWin.csproj'
+$versions = @(([xml](Get-Content -Raw -LiteralPath $csproj)).SelectNodes('/Project/PropertyGroup/Version'))
+if ($versions.Count -ne 1) { throw 'Expected one Windows project Version.' }
+$declared = $versions[0].InnerText
+if ($declared.Length -gt 49 -or $declared -cnotmatch '\A(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?\z') {
+    throw 'Use a Windows X.Y.Z release version or a prerelease such as X.Y.Z-preview.N.'
+}
+if ($PSBoundParameters.ContainsKey('Version') -and $Version -cne $declared) {
+    throw "Package version differs from Windows project version $declared."
+}
+$Version = $declared
+$productVersion = $null
+foreach ($binary in 'ReverieWin.dll','ReverieWin.exe') {
+    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $source $binary))
+    if (!$info.ProductVersion -or $info.ProductVersion.Split('+')[0] -cne $Version) {
+        throw "Rebuild $binary for Windows $Version before packaging."
+    }
+    if ($productVersion -and $productVersion -cne $info.ProductVersion) {
+        throw 'ReverieWin.exe and ReverieWin.dll have different build metadata.'
+    }
+    $productVersion = $info.ProductVersion
+}
 # Keep .NET Framework rehearsal paths below MAX_PATH in nested checkouts.
 $build = Join-Path $project ('_shots\release-test\' + [IO.Path]::GetRandomFileName())
 $destination = Join-Path $project '_shots\packages'
@@ -37,6 +61,9 @@ $files.Add('Rounded-Mplus-OFL.txt', (Join-Path (Split-Path -Parent $project) 'ap
 $files.Add('CloudMusicPlayer-MIT.txt', (Join-Path $PSScriptRoot 'CloudMusicPlayer-MIT.txt'))
 
 $deps = Get-Content -Raw -LiteralPath $files['ReverieWin.deps.json'] | ConvertFrom-Json
+if ("ReverieWin/$Version" -cnotin $deps.libraries.PSObject.Properties.Name) {
+    throw 'Windows application version differs from the dependency manifest.'
+}
 $runtime = Get-Content -Raw -LiteralPath $files['ReverieWin.runtimeconfig.json'] | ConvertFrom-Json
 if ($deps.runtimeTarget.name -cne '.NETCoreApp,Version=v9.0/win-x64' -or
     'Microsoft.WindowsDesktop.App' -notin $runtime.runtimeOptions.frameworks.name -or

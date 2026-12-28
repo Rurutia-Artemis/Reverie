@@ -8,7 +8,9 @@ try {
         node distribution/sync-design.mjs --check
         if ($LASTEXITCODE) {throw 'macOS design inputs changed. Inspect the Swift diff before syncing.'}
     } else { Write-Warning 'Node unavailable. Run the macOS design check separately.' }
-    $root=[IO.Path]::GetFullPath((Join-Path $PWD $Output))
+    # Join-Path also prefixes drive-qualified paths, producing e.g. C:\repo\D:\checks.
+    if(![IO.Path]::IsPathRooted($Output)) { $Output=Join-Path $PWD $Output }
+    $root=[IO.Path]::GetFullPath($Output)
     $check=Join-Path $root 'check'
     if(!$SkipBuild){
         dotnet build ReverieWin --no-restore -c Release -p:Calibration=true -o $check -v:q

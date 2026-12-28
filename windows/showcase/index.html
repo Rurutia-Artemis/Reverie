@@ -9,8 +9,8 @@
 <link rel="icon" href="../ReverieWin/Resources/icon.png">
 <style>
 *{box-sizing:border-box}
-:root{font-family:"Segoe UI","Microsoft YaHei UI",sans-serif;color:#f5f5f7;background:#07080a;--muted:#acacb6;--line:rgba(255,255,255,.11);--sun:#ffac81}
-body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 0 34%,#ff6a3d17,transparent 48%),radial-gradient(ellipse at 97% 10%,#2f7bff1c,transparent 42%)}
+:root{font-family:"Segoe UI","Microsoft YaHei UI",sans-serif;color:#331f32;background:#fffafb;--muted:#63485d;--line:#6d305323;--sun:#913761}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 0 34%,#ffccde88,transparent 48%),radial-gradient(ellipse at 97% 10%,#dbd1fd9c,transparent 42%)}
 main,header,footer{width:min(90%,1340px);margin:auto}
 header,footer,.line,.brand,nav,.options,.split-controls{display:flex;align-items:center;gap:12px}
 header,footer,.line,.split-controls{justify-content:space-between}
@@ -18,25 +18,25 @@ header{height:84px;border-bottom:1px solid var(--line)}
 .brand{font-size:22px;letter-spacing:-.6px;font-weight:700}
 .brand img{width:40px;height:40px}
 a{color:inherit;text-decoration:none}a:hover{color:var(--sun)}
-nav{gap:28px;color:#d2d2da;font-size:14px}
+nav{gap:28px;color:#664a62;font-size:14px}
 nav a[aria-current=true]{color:var(--sun)}
 h1{font-size:clamp(37px,5vw,75px);line-height:1.09;margin:0 0 14px;letter-spacing:-.055em}
-h1 span{font-weight:400;color:#acacb6;letter-spacing:-.05em}
+h1 span{font-weight:400;color:#774167;letter-spacing:-.05em}
 h2{font-size:clamp(24px,2.4vw,34px);margin:0;letter-spacing:-.03em}
-p{margin:0;font-size:16px;line-height:1.8;color:#c4c4cc;text-wrap:pretty}
+p{margin:0;font-size:16px;line-height:1.8;color:#59465a;text-wrap:pretty}
 .intro{padding:clamp(34px,5vw,74px) 0 32px;align-items:flex-end;flex-wrap:wrap}
 .build{font-size:13px;color:var(--sun);letter-spacing:.08em;display:flex;gap:8px;align-items:center;white-space:nowrap}
-.build:before{content:"";background:currentColor;border-radius:50%;width:7px;height:7px;box-shadow:0 0 12px #ff6a3d}
-.screen{position:relative;overflow:hidden;background:#07080a;isolation:isolate;border-radius:clamp(11px,2vw,26px);box-shadow:0 24px 54px #0006,0 0 0 1px var(--line)}
+.build:before{content:"";background:currentColor;border-radius:50%;width:7px;height:7px;box-shadow:0 0 12px #e873aa}
+.screen{position:relative;overflow:hidden;background:#07080a;isolation:isolate;border-radius:clamp(11px,2vw,26px);box-shadow:0 24px 54px #67254824,0 0 0 1px var(--line)}
 .screen img{display:block;width:100%;height:auto}
 #stage{aspect-ratio:1920/462;display:grid;align-items:center}
 #stage img{position:absolute;inset:0;height:100%;object-fit:contain}
 figcaption,.controls{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:22px 0 0;flex-wrap:wrap}
 figure{margin:0}
-.options{padding:4px;gap:2px;border-radius:28px;background:#ffffff0e;border:1px solid #ffffff0a;max-width:100%;flex-wrap:wrap}
-button{border:0;font:inherit;cursor:pointer;color:#bfc0ca;font-size:14px;font-weight:600;background:transparent;padding:9px 17px;border-radius:24px}
-button:hover{color:white;background:#ffffff0a}
-button[aria-pressed=true]{background:#f5f5f7;color:#17181d;box-shadow:0 2px 5px #0004}
+.options{padding:4px;gap:2px;border-radius:28px;background:#7634580c;border:1px solid var(--line);max-width:100%;flex-wrap:wrap}
+button{border:0;font:inherit;cursor:pointer;color:#64495e;font-size:14px;font-weight:600;background:transparent;padding:9px 17px;border-radius:24px}
+button:hover{color:#46233f;background:#fff9}
+button[aria-pressed=true]{background:#fffafb;color:#441f3c;box-shadow:0 2px 5px #4e113221}
 button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #64d2ff;outline-offset:3px}
 .note,footer,figcaption{color:var(--muted);font-size:14px}
 #caption{max-width:100%}
@@ -69,24 +69,24 @@ footer{border-top:1px solid var(--line);padding:24px 0 44px;flex-wrap:wrap;font-
 <header><a class="brand" href="#home"><img src="../ReverieWin/Resources/icon.png" alt="">Reverie</a>
 <nav><a href="#home">副屏预览</a><a href="#compare">原版对照</a><a href="#about">使用说明</a></nav></header>
 <main id="home">
-<div class="line intro"><div><h1>Reverie <span>for Windows</span></h1><p>音乐响起时看歌词，停下来时看一场海上日落。</p></div><a class="build" href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2">0.2.0-preview.2　·　下载 Windows 预览版 ↗</a></div>
+<div class="line intro"><div><h1>Reverie <span>for Windows</span></h1><p>Windows 版新增壁纸轮播、桌宠联动与副屏校色。<a href="guide.html">查看图解 ↗</a></p></div><a class="build" href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0">0.2.0　·　下载 Windows 正式版 ↗</a></div>
 <figure>
-<div class="screen" id="stage"><img id="hero" src="sunset.png" alt="海上日落，Windows 副屏预览"></div>
+<div class="screen" id="stage"><img id="hero" src="lake.png" alt="湖上月色，Windows 副屏预览"></div>
 <figcaption class="controls">
 <div class="options" aria-label="选择画面" role="group" id="views">
-<button data-view="sunset" aria-pressed="true">海上日落</button>
-<button data-view="lake" aria-pressed="false">湖上月色</button>
+<button data-view="sunset" aria-pressed="false">海上日落</button>
+<button data-view="lake" aria-pressed="true">湖上月色</button>
 <button data-view="music" aria-pressed="false">音乐</button>
 <button data-view="desk" aria-pressed="false">日常积木</button>
 </div>
 <div class="options" role="group" aria-label="积木主题" id="themes" hidden>
-<button aria-pressed="true" data-theme="night">夜读</button><button aria-pressed="false" data-theme="light">浅色</button><button aria-pressed="false" data-theme="butter">奶黄</button><button aria-pressed="false" data-theme="pink">淡粉</button>
+<button aria-pressed="false" data-theme="night">夜读</button><button aria-pressed="false" data-theme="light">浅色</button><button aria-pressed="false" data-theme="butter">奶黄</button><button aria-pressed="true" data-theme="pink">淡粉</button>
 </div>
-<span id="caption" aria-live="polite">1920 × 462　·　原作图标延展</span>
+<span id="caption" aria-live="polite">1920 × 462　·　淡粉主题</span>
 </figcaption>
 </figure>
 <section id="compare" data-mode="slide">
-<div class="line"><h2>原版与 Windows 适配</h2><div class="options" id="modes" role="group" aria-label="对照方式"><button aria-pressed="true" data-mode="slide">拖动对照</button><button aria-pressed="false" data-mode="both">上下对照</button></div></div>
+<div class="line"><h2>原作的五种积木在 Windows 上的样子</h2><div class="options" id="modes" role="group" aria-label="对照方式"><button aria-pressed="true" data-mode="slide">拖动对照</button><button aria-pressed="false" data-mode="both">上下对照</button></div></div>
 <p id="hint">拖动白线，左边是 macOS 原图，右边是 Windows 运行同组示例数据的画面。</p>
 <div class="screen pair" id="pair">
 <img src="desk-night.png" alt="Windows 五块日常积木">
@@ -99,15 +99,15 @@ footer{border-top:1px solid var(--line);padding:24px 0 44px;flex-wrap:wrap;font-
 <p class="note">2304 × 528　·　Windows 显示处理器线程数，额度按模型名显示。两套系统的字体渲染和阴影会有差异。</p>
 </section>
 <section id="about">
-<div><h3>没有副屏也能看</h3><p>打开模拟器，选择「离线示例」。切换到「跟随本机」后，可以读取已保存的布局和真实数据，播放按钮会控制本机播放器。</p></div>
-<div><h3>连接音响屏</h3><p>在 Windows 里将目标屏幕设为扩展显示。首次打开 Reverie 时选好屏幕和内容，以后从系统托盘打开设置。</p></div>
+<div><h3>在主屏模拟器里试排</h3><p>打开模拟器，选择「离线示例」。切换到「跟随本机」后，可以读取已保存的布局和真实数据，播放按钮会控制本机播放器。</p></div>
+<div><h3>直接在副屏测试</h3><p>在 Windows 里将目标屏幕设为扩展显示。打开 Reverie 选好副屏，在「壁纸与轮播」里点「试放 30 秒」看实际效果。</p></div>
 <div><h3>按你的桌面来搭</h3><p>工作台有 31 种积木，13 种对应原作，18 种为 Windows 扩展。拖到空位就能用，拉动边缘可调整大小。</p></div>
 </section>
 </main>
 <footer><span>原作 Rurutia-Artemis　·　Windows 适配 DUOROUNAI</span><a href="../docs/comparison.md">两端功能与源码对照　↗</a><a href="../../LICENSE">PolyForm Noncommercial 1.0.0　↗</a></footer>
 <script>
 const byId=id=>document.getElementById(id);
-let view='sunset',theme='night';
+let view='lake',theme='pink';
 function activate(group,name,callback){
     const items=Array.from(byId(group).querySelectorAll('button'));
     items.forEach(button=>button.addEventListener('click',()=>{

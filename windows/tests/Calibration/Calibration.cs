@@ -999,7 +999,7 @@ public partial class MainWindow
         var petCache=Path.Combine(tmpDir,"cache.json");
         try
         {
-            var row=bill.Replace("2026-12-16",DateTime.Today.ToString("yyyy-MM-dd")).Replace("T00:00:00+08:00","T12:00:00");
+            var row=bill.Replace("2026-12-16",DateTime.Today.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)).Replace("T00:00:00+08:00","T12:00:00");
             File.WriteAllText(firstPet,row+"\n");
             File.WriteAllText(secondPet,row+"\n");
             var service=new UsageService(firstPet,petCache);
@@ -1031,7 +1031,16 @@ public partial class MainWindow
             foreach(var path in new[]{firstPet,secondPet,petCache}) File.Delete(path);
             Directory.Delete(tmpDir);
         }
-        var agg = byDay["2026-12-16"];
+        // The two records are just after midnight in UTC+8. On a UTC runner
+        // they belong to the previous day, exactly as they would for a user.
+        var instant = new DateTimeOffset(2026,12,16,0,0,0,TimeSpan.FromHours(8));
+        var localDay = TimeZoneInfo.ConvertTime(instant,TimeZoneInfo.Local)
+            .ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+        Check(byDay.Count==1 && byDay.ContainsKey(localDay),"ledger uses the local date of the event");
+        var agg = byDay[localDay];
+        var sameMoment = new Dictionary<string,UsageService.DayAgg>();
+        UsageService.AccumulateCooLine(bill.Replace("2026-12-16T00:00:00+08:00","2026-12-15T16:00:00Z"),sameMoment);
+        Check(sameMoment.Count==1 && sameMoment.ContainsKey(localDay),"equivalent UTC and offset timestamps share a day");
         Check(agg.Cny==3 && agg.GeminiUsd==0.1m && agg.Unpriced==1, "currency and retry accounting");
         var coo = new UsageBucket { TodayCost=agg.Cny, OtherUsd=new() { Currency="USD",TodayCost=agg.GeminiUsd } };
         Check(SpendSummary.Sum([account,coo],b=>b.TodayCost)==new SpendSummary(8,0.1m), "secondary USD included once");
