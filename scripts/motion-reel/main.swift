@@ -6,7 +6,10 @@ import AVFoundation
 import SwiftUI
 
 @MainActor final class Reel: ObservableObject {
-    enum Page { case blank, music, quota, cost, board }
+    enum Page { case blank, music, quota, cost, board, turn }
+    /// `turn`：真的翻页舞台，现在翻到哪一页（music / clock / quota / cost / board）。
+    @Published var current = "music"
+    @Published var todayCost = 54.2
     @Published var page = Page.blank
     @Published var music = MusicVM()
     @Published var quota = Fixtures.quota(.quotaDesign)
@@ -101,6 +104,7 @@ struct ReelView: View {
             case .quota: let _ = (T.palette = Reel.palette); QuotaPage(vm: reel.quota, onSelectPage: { _ in }, todayCost: 54.2)
             case .cost: let _ = (T.palette = Reel.palette); CostPage(vm: reel.cost, style: Fixtures.costStyle, onSelectPage: { _ in })
             case .board: let _ = (T.palette = Reel.palette.forMusic); board
+            case .turn: let _ = (T.palette = Reel.palette.forMusic); TurnStill(music: reel.music, quota: reel.quota, cost: reel.cost, today: reel.todayCost, current: reel.current, size: size)
             }
         }
         .frame(width: size.width, height: size.height)
@@ -186,6 +190,8 @@ extension Reel { static var palette = T.palette }
     }
 }
 
+func reelsTurn(_ s: String) -> Bool { ["turn", "use", "reset", "reset-flip", "period", "period-back", "period-flip", "spend", "board-turn"].contains(s) }
+
 @MainActor func run() {
     let env = ProcessInfo.processInfo.environment
     let scene = env["REEL"] ?? "music", out = env["REEL_OUT"] ?? "/tmp/reel.mov"
@@ -193,6 +199,7 @@ extension Reel { static var palette = T.palette }
     if let l = env["REVERIE_LANG"].flatMap(Lang.init(rawValue:)) { Lang.current = l }
     CostParse.timeZone = CostParse.tokyo; TimeText.timeZone = TimeText.tokyo
     if env["REEL_FRAMES"] == "measure" { measure(); return }
+    if let kind = env["REEL_FRAMES"], kind.hasPrefix("turn") { turnSheet(kind, to: out); return }
     if let kind = env["REEL_FRAMES"] { contactSheet(kind, to: out); return }
     Reel.pace = env["REEL_PACE"].flatMap(Double.init) ?? 4; Motion.pace = Reel.pace
     let app = NSApplication.shared
@@ -208,7 +215,7 @@ extension Reel { static var palette = T.palette }
     window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
     window.orderFrontRegardless()
     let recorder = try! Recorder(to: out, layer: host.layer!, size: size)
-    if scene == "flow" { recorder.window = window }
+    if scene == "flow" || reelsTurn(scene), env["REEL_LAYER"] == nil { recorder.window = window }
     let clock = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in MainActor.assumeIsolated { reel.tick() } }
 
     var length = 6.0
@@ -248,7 +255,36 @@ extension Reel { static var palette = T.palette }
         reel.after(1.0) { reel.page = .cost }
         reel.after(3.6) { reel.cost = Fixtures.cost(month: true) }
         reel.after(6.0) { reel.cost = Fixtures.cost(month: false) }
-    default: print("REEL=music|flow|quota|cost|board"); exit(2)
+    case "turn":       // 真翻页舞台走一遍：音乐→额度→消费→音乐、打断、停播后的整屏时钟，再用额度、重置、换周期、花钱
+        length = 30
+        reel.show(reel.first, at: 40.5); reel.page = .turn
+        for (t, id) in [(1.0, "quota"), (3.0, "cost"), (5.0, "music"), (7.0, "cost"), (9.0, "quota"), (9.35, "music"), (9.7, "quota"), (23.0, "music")] { reel.after(t) { reel.current = id } }
+        reel.after(11.5) { reel.quota = Reel.used(reel.quota) }
+        reel.after(13.0) { reel.quota = Reel.reset(reel.quota) }
+        reel.after(15.0) { reel.current = "cost" }
+        reel.after(17.0) { reel.cost = Fixtures.cost(month: true) }
+        reel.after(19.0) { reel.cost = Fixtures.cost(month: false) }
+        reel.after(21.0) { reel.cost = Reel.spent(reel.cost); reel.todayCost += 10.9 }
+        reel.after(25.0) { reel.stop() }
+        reel.after(27.0) { reel.current = "quota" }
+    case "use", "reset", "reset-flip", "period", "period-back", "period-flip", "spend", "board-turn":
+        length = 2.6
+        reel.show(reel.first, at: 40.5); reel.page = .turn
+        reel.current = ["use", "reset", "reset-flip"].contains(scene) ? "quota" : scene == "board-turn" ? "music" : "cost"
+        if scene == "period-back" { reel.cost = Fixtures.cost(month: true) }
+        reel.after(0.8) {
+            switch scene {
+            case "use": reel.quota = Reel.used(reel.quota)
+            case "reset", "reset-flip": reel.quota = Reel.reset(reel.quota)
+            case "period", "period-flip": reel.cost = Fixtures.cost(month: true)
+            case "period-back": reel.cost = Fixtures.cost(month: false)
+            case "spend": reel.cost = Reel.spent(reel.cost); reel.todayCost += 10.9
+            default: reel.current = "board"
+            }
+        }
+        if scene == "period-flip" { reel.after(1.15) { reel.cost = Fixtures.cost(month: false) } }
+        if scene == "reset-flip" { reel.after(1.15) { reel.quota = Reel.used(reel.quota) } }
+    default: print("REEL=music|flow|quota|cost|board|turn|use|reset|reset-flip|period|period-back|period-flip|spend|board-turn"); exit(2)
     }
     reel.after(0.3) { recorder.run() }
     reel.after(length) { Task { await recorder.finish(); exit(0) } }
@@ -308,6 +344,11 @@ extension Reel { static var palette = T.palette }
     default: print("REEL_FRAMES 不认识：\(kind)"); exit(2)
     }
     T.palette = Reel.palette.forMusic
+    sheet(kind, frames.map { vm, probe in AnyView(MusicStill(vm: vm, size: size).environment(\.flowProbe, probe).environment(\.chromeVisible, false)) }, size: size, step: step, to: path)
+}
+
+/// 一组画面拼成一张联系表。
+@MainActor func sheet(_ kind: String, _ frames: [AnyView], size: CGSize, step: Double, to path: String) {
     let wide = size.width / size.height > 2, columns = wide ? 2 : size.width > size.height ? 4 : 6
     let cellW = (1600 - CGFloat(columns - 1) * 6) / CGFloat(columns), k = cellW / size.width
     let cellH = (size.height * k).rounded(), rows = (frames.count + columns - 1) / columns
@@ -315,10 +356,10 @@ extension Reel { static var palette = T.palette }
     let sheet = CGContext(data: nil, width: 1600, height: rows * Int(cellH + 6) + head, bitsPerComponent: 8, bytesPerRow: 0,
                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     sheet.interpolationQuality = .high
-    let single = env["REEL_SINGLE"].flatMap(Int.init)
-    for (i, (vm, probe)) in frames.enumerated() {
+    let single = ProcessInfo.processInfo.environment["REEL_SINGLE"].flatMap(Int.init)
+    for (i, frame) in frames.enumerated() {
         if let single, single != i { continue }
-        let r = ImageRenderer(content: MusicStill(vm: vm, size: size).environment(\.flowProbe, probe).environment(\.chromeVisible, false))
+        let r = ImageRenderer(content: frame)
         r.scale = 1
         guard let image = r.cgImage else { print("没画出第 \(i) 帧"); exit(1) }
         if single != nil { save(image, path); return }
@@ -329,6 +370,142 @@ extension Reel { static var palette = T.palette }
     if let image = title.cgImage { sheet.draw(image, in: CGRect(x: 10, y: rows * Int(cellH + 6), width: 1580, height: head)) }
     save(sheet.makeImage()!, path)
     print("\(kind)：\(frames.count) 帧")
+}
+
+/// 翻页逐帧。kind = turn:起点:终点[:半路改去哪]，页名 music clock quota cost board。
+@MainActor func turnSheet(_ kind: String, to path: String) {
+    let env = ProcessInfo.processInfo.environment
+    let size = BoardCanvas.snapshotSize(env["REEL_SIZE"]), step = env["REEL_STEP"].flatMap(Double.init) ?? 0.08
+    let names = kind.split(separator: ":").dropFirst().map(String.init)
+    if kind.hasPrefix("turn-measure") { turnMeasure(size); return }
+    let made = turnFrames(names, size: size, step: step, seconds: names.count > 2 ? 1.6 : 1.3)
+    sheet(names.joined(separator: " → "), made.map { AnyView($0) }, size: size, step: step, to: path)
+}
+@MainActor func turnFrames(_ names: [String], size: CGSize, step: Double, seconds: Double) -> [TurnStill] {
+    turnWeights(names, step: step, seconds: seconds).map { turnStill($0, names, size) }
+}
+@MainActor func turnStill(_ w: PageWeights, _ names: [String], _ size: CGSize) -> TurnStill {
+    let reel = Reel()
+    reel.show(reel.first, at: 42.5); reel.tick()
+    var music = reel.music
+    music.now = Fixtures.now
+    if names.contains("clock") { music = Fixtures.music(.clockDusk); music.now = Fixtures.now }
+    T.palette = Reel.palette.forMusic
+    return TurnStill(music: music, quota: reel.quota, cost: reel.cost, today: 54.2, current: TurnStill.id(names.last!), size: size, probe: w)
+}
+func turnWeights(_ names: [String], step: Double, seconds: Double) -> [PageWeights] {
+    let spring = Spring(duration: Motion.bigSeconds, bounce: 0), ids = names.map(TurnStill.id)
+    var x = PageWeights.only(ids[0]), v = PageWeights.zero, out: [PageWeights] = [], t = 0.0, target = PageWeights.only(ids[1])
+    let dt = 1.0 / 240
+    while t <= seconds {
+        if ids.count > 2, abs(t - 0.32) < dt / 2 { target = .only(ids[2]) }
+        if out.count < Int(t / step + 1e-6) + 1 { out.append(x) }
+        spring.update(value: &x, velocity: &v, target: target, deltaTime: dt)
+        t += dt
+    }
+    return out
+}
+@MainActor private func save(_ v: TurnStill, _ path: String) {
+    let r = ImageRenderer(content: v); r.scale = 1
+    guard let image = r.cgImage, let to = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) else { return }
+    CGImageDestinationAddImage(to, image, nil); CGImageDestinationFinalize(to)
+}
+/// 翻页量两件事：从触发到最后一个像素变化多久；一路上走着的字、圆环、封面，离别的字、圆环、封面最近多远。
+@MainActor func turnMeasure(_ size: CGSize) {
+    let w = Int(size.width), h = Int(size.height)
+    func pixels(_ v: TurnStill) -> [UInt8] {
+        let r = ImageRenderer(content: v); r.scale = 1
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        px.withUnsafeMutableBytes { b in
+            CGContext(data: b.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(r.cgImage!, in: CGRect(origin: .zero, size: size))
+        }
+        return px
+    }
+    for names in [["music", "quota"], ["quota", "music"], ["music", "cost"], ["cost", "music"], ["quota", "cost"], ["cost", "quota"], ["clock", "quota"], ["quota", "clock"], ["clock", "cost"], ["cost", "clock"]] {
+        let all = turnWeights(names, step: 1.0 / 60, seconds: 1.4), end = pixels(turnStill(all.last!, names, size))
+        var last = 0, seen = 0, jump = 0
+        for i in stride(from: all.count - 1, through: 0, by: -1) {
+            let now = pixels(turnStill(all[i], names, size))
+            var most = 0, far = 0
+            for k in 0..<now.count { let d = abs(Int(now[k]) - Int(end[k])); most = max(most, d); if d > 40 { far += 1 } }
+            if last == 0, most > 3 {
+                last = i + 1; jump = far / 3
+                if let dir = ProcessInfo.processInfo.environment["REEL_LAND"] { for (n, w) in [("a", all[i]), ("b", all.last!)] { save(turnStill(w, names, size), "\(dir)/land-\(names.joined(separator: "-"))-\(Int(size.width))-\(n).png") } }
+            }
+            if seen == 0, most > 40 { seen = i + 1 }
+            if seen > 0 { break }
+        }
+        // 每一对东西各记最近的一次；同一段字报了两遍的（盒子重合）不算。
+        var gaps: [String: (d: CGFloat, at: Double)] = [:], rest: [String: CGFloat] = [:]
+        var home = CGRect.null
+        PageAudit.on = true
+        for i in (names[1] == "music" ? Array((1..<100).reversed()) : Array(1..<100)) {
+            PageAudit.items = []
+            let a = Double(i) / 100
+            _ = ImageRenderer(content: turnStill(PageWeights(w: [TurnStill.id(names[0]): 1 - a, TurnStill.id(names[1]): a]), names, size)).cgImage
+            // 音乐页的小时间由路上那层画，原处那份是藏着的。
+            let start = PageAudit.items.first { $0.name == "clock" }.map(\.box) ?? .null
+            if i == (names[0] == "music" ? 1 : 99) || home.isNull { home = start }
+            let items = PageAudit.items.filter { !($0.name == "song" && $0.box.width == home.width && abs($0.box.minX - home.minX) < 2) }
+            for (x, item) in items.enumerated() where !isShape(item.kind) { for (y, other) in items.enumerated() where x != y {
+                if !isShape(other.kind) { if case .moving = item.kind {} else { continue }; if case .moving = other.kind, y < x { continue }; if abs(item.box.midX - other.box.midX) < 3, abs(item.box.maxY - other.box.maxY) < 3 { continue } }
+                let d = distance(item.box, other)
+                let label = "\(item.name.isEmpty ? "字 \(Int(item.box.minX)),\(Int(item.box.maxY)) 宽\(Int(item.box.width))" : item.name) / \(other.name.isEmpty ? "字 \(Int(other.box.minX)),\(Int(other.box.maxY)) 宽\(Int(other.box.width))" : other.name)"
+                if i == 1 || i == 99 { rest[label] = min(d, rest[label] ?? .infinity) }
+                if d < gaps[label]?.d ?? .infinity { gaps[label] = (d, a) }
+            } }
+        }
+        // 停着时本来就这么近的（同一个圆环里的数字）不算路上的事。
+        let near = gaps.filter { $0.value.d < (rest[$0.key] ?? .infinity) - 1.5 }.sorted { $0.value.d < $1.value.d }.prefix(7).map { "\(Int($0.value.d)) @\($0.value.at) \($0.key)" }
+        PageAudit.on = false
+        print("\(w)×\(h) \(names.joined(separator: "→"))：停住 \(String(format: "%.2f", Double(last) / 60)) 秒（看得出的到 \(String(format: "%.2f", Double(seen) / 60)) 秒，落定那一下差 \(jump) 像素）；最近：\n    \(near.joined(separator: "\n    "))")
+    }
+}
+private func isShape(_ k: PageAudit.Kind) -> Bool { switch k { case .ring, .cover: true; default: false } }
+/// 字框到另一样东西的距离；压上了是负数。圆环里面的空心不算。
+private func distance(_ a: CGRect, _ o: PageAudit.Item) -> CGFloat {
+    if case .ring(let line) = o.kind {
+        let c = CGPoint(x: o.box.midX, y: o.box.midY), r = o.box.width / 2
+        let near = hypot(max(0, a.minX - c.x, c.x - a.maxX), max(0, a.minY - c.y, c.y - a.maxY)), far = hypot(max(abs(a.minX - c.x), abs(a.maxX - c.x)), max(abs(a.minY - c.y), abs(a.maxY - c.y)))
+        return max(near - r - line / 2, r - line / 2 - far)
+    }
+    let b: CGRect = { if case .cover = o.kind { return o.box.insetBy(dx: 0, dy: 0) } else { return o.box } }()
+    let dx = max(a.minX - b.maxX, b.minX - a.maxX), dy = max(a.minY - b.maxY, b.minY - a.maxY)
+    return dx > 0 && dy > 0 ? hypot(dx, dy) : max(dx, dy)
+}
+/// 三个官方页加一页混搭，放进真的翻页舞台。
+struct TurnStill: View {
+    let music: MusicVM, quota: QuotaVM, cost: CostVM, today: Double, current: String, size: CGSize
+    var probe: PageWeights? = nil
+    static func id(_ s: String) -> String { s == "clock" ? "music" : s }
+
+    var body: some View {
+        let canvas = BoardCanvas(screen: size), layout = BoardLayout.official(.auto, profile: canvas.profile), mixed = BoardLayout.official(.allInOne, profile: canvas.profile).pages[0]
+        var pages = layout.pages
+        for i in pages.indices { pages[i].id = pages[i].role.rawValue }
+        var board = mixed; board.id = "board"; board.role = .mixed
+        let all = pages + [board]
+        return PageFlowStage(pages: all.map(\.face), current: Self.id(current), size: canvas.size) { id in
+            let page = all.first { $0.id == id }!
+            if canvas.isClassicSize, page.role != .mixed {
+                switch page.role {
+                case .music: MusicPage(vm: music, actions: MusicActions(), onSelectPage: { _ in }, coverStyle: Fixtures.coverStyle)
+                case .quota: QuotaPage(vm: quota, onSelectPage: { _ in }, todayCost: today)
+                default: CostPage(vm: cost, style: Fixtures.costStyle, onSelectPage: { _ in })
+                }
+            } else {
+                GridBoardView(page: page, engine: MagneticGridEngine(grid: page.role == .mixed ? BoardLayout.official(.allInOne, profile: canvas.profile).grid : layout.grid, canvas: canvas.size),
+                              data: BoardRenderData(now: music.now, music: music, quota: { config in
+                    var vm = quota
+                    if let ids = config?.quotaIDs(global: vm.cards.map(\.id)) { vm.cards = ids.compactMap { id in vm.cards.first { $0.id == id } } }
+                    return vm
+                }, cost: { _ in cost }, costStyle: Fixtures.costStyle, coverStyle: Fixtures.coverStyle, todayCost: today))
+            }
+        } back: { id in PageBackdrop(kind: !canvas.isClassicSize ? .board : id == "cost" ? .cost : .quota) }
+            .environment(\.pageProbe, probe).environment(\.chromeVisible, false)
+            .scaleEffect(min(size.width / canvas.size.width, size.height / canvas.size.height)).frame(width: size.width, height: size.height)
+    }
 }
 private func save(_ image: CGImage, _ path: String) {
     try! NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
@@ -420,6 +597,24 @@ extension Reel {
             guard case let .percent(used, window, reset) = card.value else { return card }
             return QuotaCard(id: card.id, provider: card.provider, title: card.title, value: .percent(used: min(100, used + 9), windowMinutes: window, resetsAt: reset))
         }
+        return vm
+    }
+    /// Claude 那几项重置：用量归零，下次重置往后挪一周。
+    static func reset(_ vm: QuotaVM) -> QuotaVM {
+        var vm = vm
+        vm.cards = vm.cards.map { card in
+            guard card.provider == "Claude", case let .percent(_, window, reset) = card.value else { return card }
+            return QuotaCard(id: card.id, provider: card.provider, title: card.title, value: .percent(used: 0, windowMinutes: window, resetsAt: reset.map { $0.addingTimeInterval(4.9 * 86400) }))
+        }
+        return vm
+    }
+    /// Claude 又花了 10.9。
+    static func spent(_ vm: CostVM) -> CostVM {
+        var vm = vm
+        guard let i = vm.providers.firstIndex(where: { $0.name == "Claude" }) else { return vm }
+        let p = vm.providers[i], m = p.models[0]
+        var daily = p.daily; daily[daily.count - 1] += 10.9
+        vm.providers[i] = CostVM.Provider(name: p.name, models: [CostVM.Model(id: m.id, name: m.name, usd: m.usd + 10.9, tokens: m.tokens, colors: m.colors)] + p.models.dropFirst(), daily: daily)
         return vm
     }
 }
