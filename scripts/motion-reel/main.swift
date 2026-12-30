@@ -192,6 +192,7 @@ extension Reel { static var palette = T.palette }
     if let t = env["REVERIE_THEME"].flatMap(Backdrop.init(rawValue:)) { T.palette = t.resolved(systemIsDark: true); Reel.palette = T.palette }
     if let l = env["REVERIE_LANG"].flatMap(Lang.init(rawValue:)) { Lang.current = l }
     CostParse.timeZone = CostParse.tokyo; TimeText.timeZone = TimeText.tokyo
+    if env["REEL_FRAMES"] == "measure" { measure(); return }
     if let kind = env["REEL_FRAMES"] { contactSheet(kind, to: out); return }
     Reel.pace = env["REEL_PACE"].flatMap(Double.init) ?? 4; Motion.pace = Reel.pace
     let app = NSApplication.shared
@@ -282,8 +283,9 @@ extension Reel { static var palette = T.palette }
     var frames: [(MusicVM, FlowProbe)] = []
     func scene(_ values: [Double]) { frames = values.map { p in
         var vm = a; vm.now = idle.now
-        if p < 0.0015 { vm.phase = .idle }
-        return (vm, FlowProbe(scene: min(1, max(0, p > 0.9985 ? 1 : p))))
+        let p = SongFlow.settled(p)
+        if p == 0 { vm.phase = .idle }
+        return (vm, FlowProbe(scene: p))
     } }
     func songs(_ values: [Double], _ list: [Int: MusicVM], dir: Double = 1) { frames = values.map { p in
         let i = dir > 0 ? Int(p.rounded(.down)) : Int(p.rounded(.up)), q = abs(p - Double(i)), n = i + Int(dir)
@@ -309,7 +311,8 @@ extension Reel { static var palette = T.palette }
     let wide = size.width / size.height > 2, columns = wide ? 2 : size.width > size.height ? 4 : 6
     let cellW = (1600 - CGFloat(columns - 1) * 6) / CGFloat(columns), k = cellW / size.width
     let cellH = (size.height * k).rounded(), rows = (frames.count + columns - 1) / columns
-    let sheet = CGContext(data: nil, width: 1600, height: rows * Int(cellH + 6), bitsPerComponent: 8, bytesPerRow: 0,
+    let head = 40
+    let sheet = CGContext(data: nil, width: 1600, height: rows * Int(cellH + 6) + head, bitsPerComponent: 8, bytesPerRow: 0,
                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     sheet.interpolationQuality = .high
     let single = env["REEL_SINGLE"].flatMap(Int.init)
@@ -321,11 +324,78 @@ extension Reel { static var palette = T.palette }
         if single != nil { save(image, path); return }
         sheet.draw(image, in: CGRect(x: CGFloat(i % columns) * (cellW + 6), y: CGFloat(rows - 1 - i / columns) * (cellH + 6) + 6, width: cellW, height: cellH))
     }
+    let title = ImageRenderer(content: Text(verbatim: "\(kind)   \(Int(size.width))×\(Int(size.height))   每帧隔 \(String(format: "%.3f", step)) 秒，从左到右、从上到下；第一帧是触发那一刻")
+        .font(.system(size: 20, weight: .medium)).foregroundStyle(.white).frame(width: 1580, height: CGFloat(head), alignment: .leading))
+    if let image = title.cgImage { sheet.draw(image, in: CGRect(x: 10, y: rows * Int(cellH + 6), width: 1580, height: head)) }
     save(sheet.makeImage()!, path)
     print("\(kind)：\(frames.count) 帧")
 }
 private func save(_ image: CGImage, _ path: String) {
     try! NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+}
+
+private func dump(_ px: [UInt8], _ w: Int, _ h: Int, _ path: String) {
+    var px = px
+    px.withUnsafeMutableBytes { b in
+        save(CGContext(data: b.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!, path)
+    }
+}
+
+/// 量两件事：从触发到最后一个像素变化用了多久；封面和它那几列里的白字（时钟、日期）最近时隔多远。
+@MainActor func measure() {
+    let size = BoardCanvas.snapshotSize(ProcessInfo.processInfo.environment["REEL_SIZE"]), w = Int(size.width), h = Int(size.height)
+    T.palette = Reel.palette.forMusic
+    let reel = Reel()
+    reel.show(reel.first, at: 38.5); var song = reel.music
+    func shot(_ p: Double, _ vm: MusicVM) -> [UInt8] {
+        var vm = vm; let p = SongFlow.settled(p)
+        if p == 0 { vm.phase = .idle }
+        let r = ImageRenderer(content: MusicStill(vm: vm, size: size).environment(\.flowProbe, FlowProbe(scene: p)).environment(\.chromeVisible, false))
+        r.scale = 1
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        px.withUnsafeMutableBytes { b in
+            CGContext(data: b.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(r.cgImage!, in: CGRect(origin: .zero, size: size))
+        }
+        return px
+    }
+    song.now = Fixtures.clock(.clockDusk)
+    let spring = Spring(duration: Motion.bigSeconds, bounce: 0)
+    for (name, from, to) in [("start", 0.0, 1.0), ("stop", 1.0, 0.0)] {
+        let end = shot(to, song)
+        var last = -1, seen = -1
+        for i in stride(from: 102, through: 24, by: -1) {
+            let p = from + (to - from) * spring.value(target: 1.0, time: Double(i) / 60)
+            let now = shot(p, song), d = zip(now, end).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
+            if last < 0, d > 3 { last = i }     // 渐变每次渲染自己就有 1–2 级抖动
+            if seen < 0, d > 40 { seen = i }
+            if seen >= 0 { break }
+        }
+        // 落定那一下：弹簧值刚到阈值外的画面，和停稳的画面差多少像素
+        let edge = shot(to == 1 ? 0.9918 : 0.0082, song)
+        print("\(w)×\(h) \(name)：落定时差得明显的像素 \(zip(edge, end).filter { abs(Int($0) - Int($1)) > 40 }.count / 3)")
+        if let dir = ProcessInfo.processInfo.environment["REEL_DUMP"] { dump(edge, w, h, dir + "/\(name)-edge-\(w).png"); dump(end, w, h, dir + "/\(name)-end-\(w).png") }
+        print("\(w)×\(h) \(name)：最后一个像素变化在触发后 \(String(format: "%.2f", Double(last + 1) / 60)) 秒（差得明显的到 \(String(format: "%.2f", Double(seen + 1) / 60)) 秒）")
+    }
+    // 封面涂成纯洋红，白天的天空里只有数字和日期是中性亮色
+    song.now = Fixtures.clock(.clockDay); song.backdrop = nil; song.palette = .neutral
+    song.artwork = ImageRenderer(content: Color(.sRGB, red: 1, green: 0, blue: 1).frame(width: 1024, height: 1024)).nsImage
+    var least = (gap: Int.max, at: 0.0), below = (gap: Int.max, at: 0.0)
+    for i in 1..<100 {
+        let p = Double(i) / 100, px = shot(p, song)
+        var x0 = w, x1 = -1, y0 = h, y1 = -1
+        for y in 0..<h { for x in 0..<w { let k = (y * w + x) * 4; if px[k] > 220, px[k + 1] < 40, px[k + 2] > 220 { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y) } } }
+        if x1 < 0 { continue }
+        for y in 0..<h { for x in 0..<w {
+            let k = (y * w + x) * 4, a = Int(px[k]), b = Int(px[k + 1]), c = Int(px[k + 2])
+            guard min(a, b, c) > 150, max(a, b, c) - min(a, b, c) < 12 else { continue }
+            let dx = max(0, x0 - x, x - x1), dy = max(0, y0 - y, y - y1), d = max(dx, dy)
+            if d < least.gap { least = (d, p) }
+            if dx < 24, y - y1 < below.gap { below = (y - y1, p) }
+        } }
+    }
+    print("\(w)×\(h) 封面和白字最近 \(least.gap) 像素（scene \(least.at)）" + (below.gap == .max ? "；封面正下方没有字" : "；封面正下方的字离它最近 \(below.gap) 像素（scene \(below.at)），负数是压上了"))
 }
 
 /// 音乐页在任意比例下的样子：带鱼屏原版页，其他比例官方版式。

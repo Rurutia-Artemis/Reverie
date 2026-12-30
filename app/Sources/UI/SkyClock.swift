@@ -211,6 +211,8 @@ struct SkyNumerals: View, Animatable {
     var roll: Double = 1        // 0 还是旧时间，1 新时间到位
     var shrink: Double = 0
     var small: SmallClock?
+    /// 小时间在封面下面：日期要绕过封面和数字走。
+    var under = false
     var date = ""
     let size: CGSize
 
@@ -264,7 +266,8 @@ struct SkyNumerals: View, Animatable {
     }
 
     private func reflection(_ ctx: GraphicsContext, _ s: SkyLayout, line: Bool = true) {
-        let depth = min(s.size.height - s.horizon, s.digit * 0.72)
+        // 竖屏的日期要从水面升上来：倒影先从下往上收干净，给它让路（停止时日期走了倒影才回来）。
+        let depth = min(s.size.height - s.horizon, s.digit * 0.72) * (s.stacked ? 1 - smooth(shrink / 0.2) : 1)
         var cut = Path()
         for j in 0..<s.ripples {
             let step = depth / Double(s.ripples)
@@ -283,10 +286,19 @@ struct SkyNumerals: View, Animatable {
         Text(verbatim: s).font(schemeFont(.latin, size: size, bold: true, weight: .heavy))
     }
 
-    private func digits(_ ctx: GraphicsContext, _ s: SkyLayout) {
+    /// 这一帧每个数字站在哪、多大。
+    private struct Placed {
+        var glyphs: [Character: (GraphicsContext.ResolvedText, CGSize, CGFloat)] = [:]
+        var spots: [(CGPoint, CGFloat)] = []
+        var colon = (CGPoint.zero, CGFloat(1))
+        /// 最右边那个数字的右边缘。
+        var right: CGFloat = 0
+    }
+
+    private func placed(_ ctx: GraphicsContext, _ s: SkyLayout) -> Placed? {
         let z = s.digit, base = s.horizon - 2
         let a = Array(old.filter(\.isNumber)), b = Array(now.filter(\.isNumber))
-        guard a.count == 4, b.count == 4 else { return }
+        guard a.count == 4, b.count == 4 else { return nil }
         let ink = small == nil ? Color.white : Self.ink(shrink)
         var glyphs: [Character: (GraphicsContext.ResolvedText, CGSize, CGFloat)] = [:]
         for ch in Set(a + b) {
@@ -339,8 +351,16 @@ struct SkyNumerals: View, Animatable {
         // 左右错开时最左边的数字也留在画面里。
         var merged = s.stacked && !tiny.isEmpty ? (0..<4).map(merge) : []
         if let edge = merged.indices.map({ merged[$0].0.x - wide[$0] / 2 * merged[$0].1 }).min(), edge < 20 { for i in merged.indices { merged[i].0.x += 20 - edge } }
+        let spots = !merged.isEmpty ? merged : (0..<4).map { place(big[$0], tiny.isEmpty ? nil : tiny[$0]) }
+        return Placed(glyphs: glyphs, spots: spots, colon: place(colon, tiny.isEmpty ? nil : tinyColon), right: spots[3].0.x + wide[3] / 2 * spots[3].1)
+    }
+
+    private func digits(_ ctx: GraphicsContext, _ s: SkyLayout) {
+        guard let at = placed(ctx, s) else { return }
+        let z = s.digit, glyphs = at.glyphs, a = Array(old.filter(\.isNumber)), b = Array(now.filter(\.isNumber))
+        let ink = small == nil ? Color.white : Self.ink(shrink)
         for i in 0..<4 {
-            let (p, k) = !merged.isEmpty ? merged[i] : place(big[i], tiny.isEmpty ? nil : tiny[i])
+            let (p, k) = at.spots[i]
             var c = ctx
             c.translateBy(x: p.x, y: p.y); c.scaleBy(x: k, y: k)
             func put(_ ch: Character, _ dy: CGFloat, _ c: GraphicsContext) {
@@ -352,12 +372,12 @@ struct SkyNumerals: View, Animatable {
             put(a[i], -roll * z * 1.12, c)
             put(b[i], (1 - roll) * z * 1.12, c)
         }
-        let (p, k) = place(colon, tiny.isEmpty ? nil : tinyColon)
+        let (p, k) = at.colon
         let show = s.stacked ? (small == nil ? 0 : smooth((shrink - 0.92) / 0.08)) : 1
         if show > 0 {
-            let r = z * 0.057 * k * show
+            let r = z * 0.057 * k * show * (small == nil ? 1 : blend(1, 1.4, shrink))       // 小时间的冒号按比例更粗，到位时接上
             for d in [-1.0, 1] {
-                let y = p.y - z * 0.36 * k + d * z * 0.17 * k
+                let y = p.y - z * (small == nil ? 0.36 : blend(0.36, 0.275, shrink)) * k + d * z * 0.17 * k
                 ctx.fill(Path(roundedRect: CGRect(x: p.x - r, y: y - r, width: 2 * r, height: 2 * r), cornerRadius: r * 0.55), with: .color(ink))
             }
         }
@@ -369,10 +389,23 @@ struct SkyNumerals: View, Animatable {
         let from = CGPoint(x: s.stacked ? (size.width - m.width) / 2 : size.width - s.margin - m.width, y: s.dateBaseline - y)
         var c = ctx
         if let to = small?.date {
-            let shrink = s.stacked ? shrink : pow(shrink, 1.5)       // 横屏比数字晚一点到，不会先贴上去；竖屏从下面来，要赶在进度条长出来之前过去
-            t.shading = .color(Self.ink(shrink, end: T.textOnCover))
-            c.translateBy(x: blend(from.x, to.minX, shrink), y: blend(from.y, to.minY, shrink))
-            let k = blend(1, to.width / max(1, m.width), shrink)
+            let end = to.width / max(1, m.width), at: CGPoint, k: CGFloat
+            if s.stacked {
+                // 竖屏从底下上来：先让到数字右边，再一路贴着数字右侧升到位，不穿过数字。
+                let gap = to.minX - (small?.clock.maxX ?? to.minX), beside = (placed(ctx, s)?.right ?? from.x) + gap + 26 * (1 - shrink)
+                k = blend(1, end, shrink)
+                at = CGPoint(x: min(blend(from.x, beside, smooth((shrink - 0.3) / 0.3)), size.width - 20 - m.width * k), y: blend(from.y, to.minY, shrink))
+            } else if under {
+                // 先沿右边落到封面下沿以下，再往左靠过去。
+                k = blend(1, end, shrink)
+                at = CGPoint(x: blend(from.x, to.minX, shrink * shrink), y: blend(from.y, to.minY, 1 - pow(1 - shrink * shrink / (shrink + 0.04) * 1.04, 2.2)))
+            } else {
+                let late = pow(shrink, 1.5)       // 比数字晚一点到，不会先贴上去
+                k = blend(1, end, late)
+                at = CGPoint(x: blend(from.x, to.minX, late), y: blend(from.y, to.minY, late))
+            }
+            t.shading = .color(Self.ink(shrink, from: 0.95, end: T.textOnCover))
+            c.translateBy(x: at.x, y: at.y)
             c.scaleBy(x: k, y: k)
         } else {
             // 没有去处：从自己那条边出去，不变淡。
@@ -388,8 +421,8 @@ struct SkyNumerals: View, Animatable {
     }
 
     /// 从白走到小时间的颜色；浅色主题里小时间是深色，背景盖过来以后才变。
-    private static func ink(_ k: Double, end: Color = T.text) -> Color {
-        guard k > 0, let a = NSColor(white: 1, alpha: 0.95).usingColorSpace(.sRGB), let b = NSColor(end).usingColorSpace(.sRGB) else { return .white }
+    private static func ink(_ k: Double, from: Double = 1, end: Color = T.text) -> Color {
+        guard let a = NSColor(white: 1, alpha: from).usingColorSpace(.sRGB), let b = NSColor(end).usingColorSpace(.sRGB) else { return .white.opacity(from) }
         return Color(nsColor: a.blended(withFraction: smooth((k - 0.35) / 0.5), of: b) ?? b)
     }
 }
@@ -404,13 +437,14 @@ struct SkyClock: View, Equatable {
     /// 往歌名上方收的进度；倒影跟着走，数字由外层盖在音乐页上面画。
     var shrink: Double = 0
     var small: SmallClock?
+    var under = false
     var part = Layer.all
     enum Layer { case all, scenery, numerals }
 
     /// 每秒刷新时，只要还是同一分钟就当没变，整块跳过。
     static func == (a: Self, b: Self) -> Bool {
         skyMinute(a.now) == skyMinute(b.now) && TimeText.date(a.now) == TimeText.date(b.now)
-            && a.hint == b.hint && a.size == b.size && a.shrink == b.shrink && a.small == b.small && a.part == b.part
+            && a.hint == b.hint && a.size == b.size && a.shrink == b.shrink && a.small == b.small && a.under == b.under && a.part == b.part
     }
 
     var body: some View {
@@ -424,7 +458,7 @@ struct SkyClock: View, Equatable {
                 }
                 if let hint, part != .numerals { hintText(hint) }
                 if part == .numerals || part == .all && roll < 1 {
-                    SkyNumerals(part: .digits, old: old, now: new, roll: roll, shrink: shrink, small: small, date: TimeText.date(now), size: size)
+                    SkyNumerals(part: .digits, old: old, now: new, roll: roll, shrink: shrink, small: small, under: under, date: TimeText.date(now), size: size)
                 }
             }
         }

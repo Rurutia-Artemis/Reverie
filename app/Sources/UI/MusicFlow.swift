@@ -19,6 +19,10 @@ struct SongFlow: Equatable {
     /// 颜色从这里散开（封面中心），最远要走到哪。
     var center = CGPoint.zero
     var reach: CGFloat = 1
+    /// 小时间在封面下面的版式：封面从屏幕上沿进来，把时钟往下赶；其余从左边进来。
+    var fromTop = false
+    /// 封面下边缘停在哪。
+    var coverEdge: CGFloat = 0
 
     static let rest = SongFlow()
     var busy: Bool { scene < 1 || q > 0 || late < 1 }
@@ -56,11 +60,22 @@ struct SongFlow: Equatable {
 
     // 开始 / 停止播放
 
-    var clockShrink: Double { 1 - pow(1 - unit(scene / 0.94), 1.5) }
-    /// 封面从左边推进来，1 到位。
+    /// 弹簧剩下的一点尾巴不画：到这里画面上已经没有东西在动。
+    static func settled(_ s: Double) -> Double { s > 1 - tail ? 1 : s < tail ? 0 : s }
+    private static let tail = 0.008
+
+    /// 靠近整屏时钟那一头收得比弹簧快：停止播放时数字利落地落到位，不在最后一点上慢慢爬。
+    var clockShrink: Double {
+        let x = unit((scene - Self.tail) / (0.94 - Self.tail))
+        return 1 - pow(1 - x * x / (x + 0.04) * 1.04, 1.5)
+    }
+    /// 封面从屏幕外推进来，1 到位。
     var coverPush: Double { 1 - pow(1 - unit(scene / 0.92), 1.6) }
     /// 封面离自己的位置还差多远；颜色跟着封面的中心一起进来，不会自己先冒出一团。
-    var coverShift: Double { scene < 1 ? (center.x * 2 + 70) * (1 - coverPush) : 0 }
+    var coverShift: CGSize {
+        guard scene < 1 else { return .zero }
+        return fromTop ? CGSize(width: 0, height: -(coverEdge + 70) * (1 - coverPush)) : CGSize(width: -(center.x * 2 + 70) * (1 - coverPush), height: 0)
+    }
     var sceneFront: Double { (reach + 500) * pow(unit(scene / 0.84), 1.25) }
     /// 小时间到位之后歌名才出来，不和正在缩小的大数字叠在一起。
     func entered(_ d: Double) -> Double { smooth((scene - 0.80 - 0.08 * unit(d / reach)) / 0.11) }
@@ -185,7 +200,7 @@ final class SongDeck {
     func frame(position p: Double, scene: Double, late: Double, size: CGSize, center: CGPoint) -> FlowStageState {
         position = p; sceneAt = scene
         var flow = SongFlow(size: size, center: center)
-        flow.scene = scene > 0.9985 ? 1 : scene < 0.0015 ? 0 : scene
+        flow.scene = SongFlow.settled(scene)
         flow.late = late > 0.9985 ? 1 : late
         let forward = p >= Double(origin)
         var a = Int(forward ? p.rounded(.down) : p.rounded(.up)), q = abs(p - Double(a))
@@ -239,6 +254,8 @@ struct MusicFlowStage<Content: View>: View {
     let center: CGPoint
     /// 没放歌时这一页是整屏时钟；混搭页不是，开始和停止不做整屏过渡。
     let clockPage: Bool
+    /// 小时间在封面下面时给出封面下边缘，封面就从上沿进来。
+    let coverAbove: CGFloat?
     @ViewBuilder let content: (FlowStageState, SongDeck) -> Content
     @Environment(\.motion) private var motion
     @Environment(\.flowProbe) private var probe
@@ -247,7 +264,8 @@ struct MusicFlowStage<Content: View>: View {
     @SwiftUI.State private var scene: Double
     @SwiftUI.State private var late = 1.0
 
-    init(live: MusicVM, size: CGSize, center: CGPoint, clockPage: Bool, @ViewBuilder content: @escaping (FlowStageState, SongDeck) -> Content) {
+    init(live: MusicVM, size: CGSize, center: CGPoint, clockPage: Bool, coverAbove: CGFloat? = nil, @ViewBuilder content: @escaping (FlowStageState, SongDeck) -> Content) {
+        self.coverAbove = coverAbove
         self.live = live; self.size = size; self.center = center; self.clockPage = clockPage; self.content = content
         _scene = SwiftUI.State(initialValue: live.phase == .track || !clockPage ? 1 : 0)
     }
@@ -282,7 +300,11 @@ struct MusicFlowStage<Content: View>: View {
         init(_ vm: MusicVM) { identity = vm.identity; waiting = vm.lyrics.isEmpty && vm.lyricsPending }
     }
 
-    private func draw(_ s: FlowStageState) -> some View { content(s, deck).environment(\.songFlow, s.flow) }
+    private func draw(_ state: FlowStageState) -> some View {
+        var s = state
+        if let coverAbove { s.flow.fromTop = true; s.flow.coverEdge = coverAbove }
+        return content(s, deck).environment(\.songFlow, s.flow)
+    }
 
     private var still: FlowStageState {
         var s = FlowStageState.rest(live, size: size, center: center)
@@ -398,10 +420,12 @@ private struct FlowGlyphs: TextRenderer {
 
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
         for line in layout {
-            let row = line.typographicBounds.rect, fit = row.width > room + 0.5 ? room / row.width : 1
+            let full = line.typographicBounds.rect, fit = full.width > room + 0.5 ? room / full.width : 1
+            // 绕这一行的顶边缩：行顶不在 0，绕 0 缩会整行偏上，停稳时往下跳一截。
+            let shrink = CGAffineTransform(translationX: 0, y: full.minY * (1 - fit)).scaledBy(x: fit, y: fit), row = full.applying(shrink)
             for run in line {
                 for slice in run {
-                    let r = slice.typographicBounds.rect.applying(CGAffineTransform(scaleX: fit, y: fit)), row = row.applying(CGAffineTransform(scaleX: fit, y: fit))
+                    let r = slice.typographicBounds.rect.applying(shrink)
                     let d = flow.distance(CGPoint(x: origin.x + r.midX, y: origin.y))
                     let show = FlowText.shown(flow, role, d) * (late < 1 ? smooth(late * 1.6 - 0.6 * unit(r.midX / 960)) : 1)
                     if show <= 0.002 { continue }
@@ -418,7 +442,7 @@ private struct FlowGlyphs: TextRenderer {
                         c.clip(to: Path(CGRect(x: r.minX - 6, y: row.minY, width: r.width + 12, height: row.height)))
                         c.translateBy(x: 0, y: (1 - show) * (role == .leaving ? -1 : 1) * flow.dir * row.height * 1.05)
                     }
-                    c.scaleBy(x: fit, y: fit)
+                    c.concatenate(shrink)
                     c.draw(slice)
                 }
             }
@@ -521,7 +545,7 @@ private struct SceneMask: ViewModifier {
         if flow.scene < 1 {
             GeometryReader { g in
                 content.mask {
-                    FlowDisc(radius: flow.sceneFront, soft: min(flow.soft, flow.sceneFront), center: UnitPoint(x: (flow.center.x - flow.coverShift) / g.size.width, y: flow.center.y / g.size.height))
+                    FlowDisc(radius: flow.sceneFront, soft: min(flow.soft, flow.sceneFront), center: UnitPoint(x: (flow.center.x + flow.coverShift.width) / g.size.width, y: (flow.center.y + flow.coverShift.height) / g.size.height))
                 }
             }.transition(.identity)
         } else {
@@ -557,7 +581,7 @@ struct FlowCover<Cover: View>: View {
             }
         }
         .modifier(Window(on: moving && isInside, glow: glow))
-        .offset(x: flow.scene < 1 ? -(right + 70) * (1 - flow.coverPush) : 0)
+        .offset(x: flow.scene < 1 && !flow.fromTop ? -(right + 70) * (1 - flow.coverPush) : 0, y: flow.fromTop ? flow.coverShift.height : 0)
     }
 
     private var glow: Color {

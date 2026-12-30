@@ -81,7 +81,7 @@ struct GridBoardView: View {
     var body: some View {
         if layer == .all, data.stage == nil, page.widgets.contains(where: { $0.kind.isMusic }) {
             // 有音乐积木的页：换歌、开始停止由这一层带着走。只有音乐积木的页没放歌时是整屏时钟。
-            MusicFlowStage(live: data.music, size: engine.canvas, center: coverCenter, clockPage: page.onlyMusic) { stage, deck in
+            MusicFlowStage(live: data.music, size: engine.canvas, center: coverCenter, clockPage: page.onlyMusic, coverAbove: coverAbove) { stage, deck in
                 MusicClockScene(stage: stage, now: data.now, hint: idleHint(data.music.phase), size: engine.canvas) {
                     GridBoardView(page: page, engine: engine, data: staged(stage, deck))
                 }
@@ -101,6 +101,14 @@ struct GridBoardView: View {
         var d = data
         d.music = stage.vm; d.stage = stage; d.actions = deck.wiring(data.actions)
         return d
+    }
+
+    /// 带小时间的控制积木整个在封面下面（16:9、竖屏官方版式）：给出封面下边缘，封面从屏幕上沿进来。
+    private var coverAbove: CGFloat? {
+        guard let cover = page.widgets.first(where: { $0.kind == .musicCover }),
+              let player = page.widgets.first(where: { $0.kind == .musicControls && $0.config.showClock }) else { return nil }
+        let c = engine.widgetFrame(cover, cover: data.coverStyle), p = engine.widgetFrame(player, cover: data.coverStyle)
+        return p.minY >= c.maxY - 1 ? c.maxY : nil
     }
 
     /// 颜色从封面积木中间散开；没放封面积木就从画布中间。

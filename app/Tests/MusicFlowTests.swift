@@ -90,6 +90,18 @@ func runMusicFlowTests() {
     // 大动作 1.3 秒内停住
     let spring = Spring(duration: Motion.bigSeconds, bounce: 0)
     expectTrue(abs(1 - spring.value(target: 1.0, time: 1.3)) < 0.005, "big moves settle within 1.3 s")
+    expectTrue(SongFlow.settled(spring.value(target: 1.0, time: 1.2)) == 1 && SongFlow.settled(1 - spring.value(target: 1.0, time: 1.2)) == 0, "start and stop are fully still by 1.2 s")
+
+    // 封面从上沿进来：全程只竖着走，一路往下、不回头，停稳在原位
+    var above = SongFlow(size: CGSize(width: 1280, height: 720), center: CGPoint(x: 640, y: 260))
+    above.fromTop = true; above.coverEdge = 500; above.scene = 0
+    expectTrue(above.coverEdge + above.coverShift.height < 0, "cover starts off the top edge")
+    var lastShift = -CGFloat.infinity
+    for i in 0...100 {
+        above.scene = Double(i) / 100
+        expectTrue(above.coverShift.width == 0 && above.coverShift.height >= lastShift, "cover only moves down"); lastShift = above.coverShift.height
+    }
+    expectEqual(above.coverShift, CGSize.zero, "cover ends in place")
     expectTrue(stride(from: 0.0, to: 3, by: 0.01).allSatisfy { spring.value(target: 1.0, time: $0) <= 1.0001 }, "no overshoot")
 
     // 整屏时钟：各种比例下提示不碰数字和日期，都在画面里

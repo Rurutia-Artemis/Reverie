@@ -102,12 +102,12 @@ struct MusicClockScene<Page: View>: View {
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .backgroundPreferenceValue(SmallClockKey.self) { anchor in
             if flow.scene < 1 {
-                GeometryReader { g in SkyClock(now: now, hint: hint, size: size, shrink: shrink, small: small(anchor, g), part: flow.scene > 0 ? .scenery : .all).equatable() }.transition(.identity)
+                GeometryReader { g in SkyClock(now: now, hint: hint, size: size, shrink: shrink, small: small(anchor, g), under: flow.fromTop, part: flow.scene > 0 ? .scenery : .all).equatable() }.transition(.identity)
             }
         }
         .overlayPreferenceValue(SmallClockKey.self) { anchor in
             if flow.scene > 0, flow.scene < 1 {
-                GeometryReader { g in SkyClock(now: now, hint: nil, size: size, shrink: shrink, small: small(anchor, g), part: .numerals) }
+                GeometryReader { g in SkyClock(now: now, hint: nil, size: size, shrink: shrink, small: small(anchor, g), under: flow.fromTop, part: .numerals) }
                     .allowsHitTesting(false).transition(.identity)
             }
         }

@@ -3,7 +3,7 @@
 # REVERIE_THEME / REVERIE_LANG / REVERIE_COST_STYLE / REVERIE_COVER 和出固定图时一样用；REEL_MOTION=gentle 录「减弱动态效果」的样子；REEL_PACE 是放慢几倍来录（默认 4，成片仍是原速）；
 # board（一屏混搭）可用 REEL_SIZE=1280x720 换副屏比例。
 # flow 是音乐页的开始、停止、换歌、打断走一遍（可用 REEL_SIZE）。
-# frames:start|stop|start-flip|stop-flip|song|song-back|song-flip|song-skip|title-first 不录像，离屏逐帧出一张联系表（REEL_STEP 每帧几秒，默认 0.08）。
+# frames:start|stop|start-flip|stop-flip|song|song-back|song-flip|song-skip|title-first 不录像，离屏逐帧出一张联系表（REEL_STEP 每帧几秒，默认 0.08）。frames:measure 量开始、停止各多久完全停住，封面离时钟最近多远。
 # 需要 ffmpeg。窗口藏在桌面底下，不打扰正在用的屏幕；只用示例数据。
 set -euo pipefail
 [ $# -ge 1 ] || { sed -n '2,6p' "$0" >&2; exit 2; }
