@@ -171,10 +171,24 @@ struct ClockLabel: View {
     let now: Date
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            num(TimeText.clock(now), T.Size.clock, weight: .heavy).foregroundStyle(T.text)
-            tx(TimeText.date(now), T.Size.clockDate, bold: false).foregroundStyle(T.textOnCover)
+            num(TimeText.clock(now), T.Size.clock, weight: .heavy).foregroundStyle(T.text).flowText().smallClock(\.clock)
+            tx(TimeText.date(now), T.Size.clockDate, bold: false).foregroundStyle(T.textOnCover).flowText(dx: 120).smallClock(\.date)
         }
+        .modifier(HiddenWhileShrinking())
     }
+}
+
+extension View {
+    /// 报出小时间、小日期的位置，整屏时钟的大数字好收到这里。
+    func smallClock(_ part: WritableKeyPath<SmallClockAnchor, Anchor<CGRect>?>) -> some View {
+        anchorPreference(key: SmallClockKey.self, value: .bounds) { var v = SmallClockAnchor(); v[keyPath: part] = $0; return v }
+    }
+}
+
+/// 大数字还在路上时，小时间先不画，免得有两份。
+struct HiddenWhileShrinking: ViewModifier {
+    @Environment(\.songFlow) private var flow
+    func body(content: Content) -> some View { content.opacity(flow.scene < 1 ? 0 : 1) }
 }
 
 // MARK: - 封面与氛围光
@@ -188,6 +202,8 @@ struct CoverView: View {
     var radius: CGFloat = 32
     /// 左边两个角不画圆（贴着屏幕左边时，屏幕自己有圆角）。
     var squareLeading = false
+    /// 换歌移动中左边两角临时带的圆角；停下来是 nil。
+    var leadRadius: CGFloat? = nil
     var glow: Color = .clear
     var dimmed = false
     var body: some View {
@@ -216,7 +232,7 @@ struct CoverView: View {
     }
 
     private var shape: UnevenRoundedRectangle {
-        let l = squareLeading ? 0 : radius
+        let l = squareLeading ? leadRadius ?? 0 : radius
         return UnevenRoundedRectangle(topLeadingRadius: l, bottomLeadingRadius: l, bottomTrailingRadius: radius, topTrailingRadius: radius, style: .continuous)
     }
 }
@@ -351,10 +367,55 @@ struct TransportControls: View {
 struct ProgressBar: View {
     let vm: MusicVM
     var height: CGFloat = 14
+    /// 换歌途中的上一首：进度和时间从它那里走过来。
+    var from: MusicVM? = nil
+    @Environment(\.songFlow) private var flow
     var body: some View {
+        if flow.busy { moving.transition(.identity) } else { resting.transition(.identity) }
+    }
+
+    /// 换歌、开始播放时的样子：条子被颜色前沿顶起一段弧，或从左边长出来。起止两头和 `resting` 一致。
+    private var moving: some View {
+        let knob = height + 10, k = from == nil ? 1 : flow.meter
+        let progress = blend(from?.progress ?? vm.progress, vm.progress, k), grow = flow.scene < 1 ? flow.barGrow : 1
+        let elapsed = blend(from?.elapsed ?? vm.elapsed, vm.elapsed, k)
+        let left = blend(max(0, (from?.duration ?? 0) - (from?.elapsed ?? 0)), max(0, vm.duration - vm.elapsed), k)
+        return VStack(spacing: 10) {
+            GeometryReader { g in
+                let box = g.frame(in: .named(FlowSpace.name)), w = g.size.width, x = w * progress * grow, r = height / 2
+                let lift = { (at: CGFloat) in g.size.height / 2 - flow.dir * 34 * flow.nudge(flow.distance(CGPoint(x: box.minX + at, y: box.midY))) }
+                let line = { (end: CGFloat) in
+                    Path { p in
+                        p.move(to: CGPoint(x: r, y: lift(r)))
+                        for i in 1...40 { let at = blend(r, max(r, end - r), Double(i) / 40); p.addLine(to: CGPoint(x: at, y: lift(at))) }
+                    }
+                    .stroke(style: StrokeStyle(lineWidth: height, lineCap: .round, lineJoin: .round))
+                }
+                ZStack(alignment: .topLeading) {
+                    if grow > 0.001 {
+                        line(w * grow).fill(T.ink(0.22))
+                        line(max(height, x)).fill(T.palette.playFill.opacity(0.95))
+                        Circle().fill(.white).frame(width: knob, height: knob)
+                            .shadow(color: T.shadow(0.5), radius: 4, y: 2)
+                            .scaleEffect(max(0.0001, grow))
+                            .offset(x: x - knob / 2, y: lift(x) - knob / 2)
+                    }
+                }
+            }
+            .frame(height: knob)
+            HStack {
+                num(fmtTime(elapsed), T.Size.meta, weight: .semibold).flowText()
+                Spacer()
+                num("-" + fmtTime(left), T.Size.meta, weight: .semibold).flowText(dx: 560)
+            }
+            .foregroundStyle(T.textOnCover)
+        }
+    }
+
+    private var resting: some View {
         // 圆点比条子高：外框按圆点算高度，条子自己定高，时间数字才不会被圆点压住。
         let knob = height + 10
-        VStack(spacing: 10) {
+        return VStack(spacing: 10) {
             GeometryReader { g in
                 let x = g.size.width * vm.progress
                 ZStack(alignment: .leading) {

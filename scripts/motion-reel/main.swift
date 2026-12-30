@@ -24,6 +24,9 @@ import SwiftUI
     lazy var second = song("没有地图的森林", "麦田 Field Notes", "Green Hours", Self.forest(), 198,
                            ["把指南针留在车里", "我们从雾最浓的地方进去", "树叶一片一片翻过光", "谁也没有问要走多久", "天黑以前总会听见河", "河会告诉我们方向"])
 
+    lazy var third = song("夜班电车", "白桦 Birch", "Last Train", Self.night(), 221,
+                          ["末班车还亮着灯", "窗外的城市往后退", "我数着熟悉的站名", "没有人在这一站下车", "门开了又关上"])
+
     private func song(_ title: String, _ artist: String, _ album: String, _ art: NSImage?, _ duration: Double, _ lyrics: [String]) -> Song {
         Song(title: title, artist: artist, album: album, art: art, palette: art.flatMap { AlbumPaletteExtractor.extract($0) } ?? Fixtures.palette,
              backdrop: art.flatMap(CoverBackdrop.make), duration: duration, lyrics: Self.lines(lyrics))
@@ -43,6 +46,15 @@ import SwiftUI
         return ImageRenderer(content: art).nsImage
     }
 
+    static func night() -> NSImage? {
+        let art = ZStack {
+            LinearGradient(colors: [Color(hex: 0x2A1E5C), Color(hex: 0x7B3F8C), Color(hex: 0xE0709A)], startPoint: .top, endPoint: .bottom)
+            Circle().fill(Color(hex: 0xF6E9FF)).frame(width: 170).offset(x: -220, y: -200)
+            ForEach(0..<6, id: \.self) { i in Rectangle().fill(Color(hex: 0x160F33)).frame(width: 150, height: 260 + CGFloat(i * 67 % 190)).offset(x: CGFloat(i) * 175 - 437, y: 360) }
+        }.frame(width: 1024, height: 1024).clipped()
+        return ImageRenderer(content: art).nsImage
+    }
+
     func show(_ s: Song, at t: Double) {
         music.phase = .track; music.playing = true
         music.sourceName = L("网易云音乐", "NetEase Cloud Music")
@@ -52,14 +64,18 @@ import SwiftUI
         seek(t)
     }
     /// 真换歌时三样东西是先后到的：歌名先到，封面慢一点，歌词最后。
-    func change(to s: Song) {
+    func change(to s: Song, cover: Double = 0.30, lyrics: Double = 0.75) {
+        music.phase = .track; music.playing = true; music.coverPending = true
         music.title = s.title; music.artist = s.artist; music.album = s.album; music.duration = s.duration
         music.identity = TrackIdentity(source: "reel", key: s.title)
         music.lyrics = []; music.lyricsPending = true
         seek(38.6)
-        after(0.30) { self.music.artwork = s.art; self.music.palette = s.palette; self.music.backdrop = s.backdrop }
-        after(0.75) { self.music.lyrics = s.lyrics; self.music.lyricsPending = false; self.tick() }
+        let id = music.identity
+        after(cover) { guard self.music.identity == id else { return }; self.music.coverPending = false; self.music.artwork = s.art; self.music.palette = s.palette; self.music.backdrop = s.backdrop }
+        after(lyrics) { guard self.music.identity == id else { return }; self.music.lyrics = s.lyrics; self.music.lyricsPending = false; self.tick() }
     }
+    /// 停止播放，回到整屏时钟。
+    func stop() { music = MusicVM(); music.now = Fixtures.clock(.clockDusk) }
     func setPlaying(_ on: Bool) { tick(); music.playing = on; base = music.elapsed; anchor = Date() }
     private func seek(_ t: Double) { base = t; anchor = Date(); tick() }
     func tick() {
@@ -81,7 +97,7 @@ struct ReelView: View {
         ZStack {
             switch reel.page {
             case .blank: Color.black
-            case .music: let _ = (T.palette = Reel.palette.forMusic); MusicPage(vm: reel.music, actions: MusicActions(), onSelectPage: { _ in }, coverStyle: Fixtures.coverStyle)
+            case .music: let _ = (T.palette = Reel.palette.forMusic); MusicStill(vm: reel.music, size: size)
             case .quota: let _ = (T.palette = Reel.palette); QuotaPage(vm: reel.quota, onSelectPage: { _ in }, todayCost: 54.2)
             case .cost: let _ = (T.palette = Reel.palette); CostPage(vm: reel.cost, style: Fixtures.costStyle, onSelectPage: { _ in })
             case .board: let _ = (T.palette = Reel.palette.forMusic); board
@@ -127,6 +143,11 @@ extension Reel { static var palette = T.palette }
         writer.add(input)
     }
 
+    /// 设了就抓这个窗口（只读自己的窗口，不要录屏权限）；没设就直接画图层，锁屏时也能录。
+    var window: NSWindow?
+    private typealias Grab = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+    private static let grab: Grab? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage").map { unsafeBitCast($0, to: Grab.self) }
+
     func run() {
         writer.startWriting(); writer.startSession(atSourceTime: .zero)
         start = Date()
@@ -145,9 +166,14 @@ extension Reel { static var palette = T.palette }
         if let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
                                bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
-            // 图层是从上往下排的，画布是从下往上。
-            ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1)
-            (layer.presentation() ?? layer).render(in: ctx)
+            if let window, let image = Self.grab?(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue() {
+                // 抓自己窗口合成好的样子（8 = 只要这个窗口，1 = 不带窗口阴影）；封面翻动是三维变换，图层直接画画不出来。
+                ctx.draw(image, in: CGRect(origin: .zero, size: size))
+            } else {
+                // 图层是从上往下排的，画布是从下往上。
+                ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1)
+                (layer.presentation() ?? layer).render(in: ctx)
+            }
         }
         CVPixelBufferUnlockBaseAddress(buffer, [])
         if adaptor.append(buffer, withPresentationTime: CMTime(seconds: at, preferredTimescale: 6000)) { frames += 1 }
@@ -166,6 +192,7 @@ extension Reel { static var palette = T.palette }
     if let t = env["REVERIE_THEME"].flatMap(Backdrop.init(rawValue:)) { T.palette = t.resolved(systemIsDark: true); Reel.palette = T.palette }
     if let l = env["REVERIE_LANG"].flatMap(Lang.init(rawValue:)) { Lang.current = l }
     CostParse.timeZone = CostParse.tokyo; TimeText.timeZone = TimeText.tokyo
+    if let kind = env["REEL_FRAMES"] { contactSheet(kind, to: out); return }
     Reel.pace = env["REEL_PACE"].flatMap(Double.init) ?? 4; Motion.pace = Reel.pace
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
@@ -180,6 +207,7 @@ extension Reel { static var palette = T.palette }
     window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
     window.orderFrontRegardless()
     let recorder = try! Recorder(to: out, layer: host.layer!, size: size)
+    if scene == "flow" { recorder.window = window }
     let clock = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in MainActor.assumeIsolated { reel.tick() } }
 
     var length = 6.0
@@ -191,6 +219,19 @@ extension Reel { static var palette = T.palette }
         reel.after(7.0) { reel.change(to: reel.second) }
         reel.after(13.4) { reel.setPlaying(false) }
         reel.after(14.8) { reel.setPlaying(true) }
+    case "flow":       // 真窗口里走一遍：开始、换歌、封面迟到、上一首、连跳、停到一半又开始、停
+        length = 19
+        _ = reel.second; _ = reel.third
+        reel.stop(); reel.page = .music
+        reel.after(0.8) { reel.change(to: reel.first) }
+        reel.after(4.0) { reel.change(to: reel.second) }
+        reel.after(7.0) { reel.change(to: reel.third, cover: 1.6, lyrics: 2.0) }
+        reel.after(10.5) { reel.change(to: reel.second, cover: 0.1, lyrics: 0.2) }
+        reel.after(12.5) { reel.change(to: reel.first, cover: 0.1) }
+        reel.after(12.9) { reel.change(to: reel.third, cover: 0.1) }
+        reel.after(15.2) { reel.stop() }
+        reel.after(15.6) { reel.change(to: reel.third, cover: 0.05, lyrics: 0.1) }
+        reel.after(17.2) { reel.stop() }
     case "quota":
         length = 6.5
         reel.after(1.0) { reel.page = .quota }
@@ -206,11 +247,99 @@ extension Reel { static var palette = T.palette }
         reel.after(1.0) { reel.page = .cost }
         reel.after(3.6) { reel.cost = Fixtures.cost(month: true) }
         reel.after(6.0) { reel.cost = Fixtures.cost(month: false) }
-    default: print("REEL=music|quota|cost|board"); exit(2)
+    default: print("REEL=music|flow|quota|cost|board"); exit(2)
     }
     reel.after(0.3) { recorder.run() }
     reel.after(length) { Task { await recorder.finish(); exit(0) } }
     withExtendedLifetime((clock, window)) { app.run() }
+}
+
+// MARK: - 逐帧出图
+
+/// 不等真实时间：按弹簧算出每一刻走到哪，离屏把那一帧画出来，拼成一张联系表（宽不超过 1600）。
+/// REEL_FRAMES=start|stop|start-flip|stop-flip|song|song-back|song-flip|song-skip|title-first，REEL_SIZE 换比例，REEL_STEP 每帧隔多少秒。
+@MainActor func contactSheet(_ kind: String, to path: String) {
+    let env = ProcessInfo.processInfo.environment
+    let size = BoardCanvas.snapshotSize(env["REEL_SIZE"]), step = env["REEL_STEP"].flatMap(Double.init) ?? 0.08
+    let reel = Reel()
+    reel.show(reel.first, at: 38.5); let a = reel.music
+    reel.show(reel.second, at: 0); let b = reel.music
+    reel.show(reel.third, at: 0); let c = reel.music
+    let spring = Spring(duration: Motion.bigSeconds, bounce: 0)
+    /// 目标在这些时刻改变；带着速度接着走，和 SwiftUI 的弹簧一样。
+    func run(from: Double, _ goals: [(at: Double, to: Double)], seconds: Double) -> [Double] {
+        var x = from, v = 0.0, out: [Double] = [], t = 0.0, target = from
+        let dt = 1.0 / 240
+        while t <= seconds {
+            for g in goals where abs(g.at - t) < dt / 2 { target = g.to }
+            if out.count < Int(t / step + 1e-6) + 1 { out.append(x) }
+            spring.update(value: &x, velocity: &v, target: target, deltaTime: dt)
+            t += dt
+        }
+        return out
+    }
+    let idle = Fixtures.music(.clockDusk)
+    var frames: [(MusicVM, FlowProbe)] = []
+    func scene(_ values: [Double]) { frames = values.map { p in
+        var vm = a; vm.now = idle.now
+        if p < 0.0015 { vm.phase = .idle }
+        return (vm, FlowProbe(scene: min(1, max(0, p > 0.9985 ? 1 : p))))
+    } }
+    func songs(_ values: [Double], _ list: [Int: MusicVM], dir: Double = 1) { frames = values.map { p in
+        let i = dir > 0 ? Int(p.rounded(.down)) : Int(p.rounded(.up)), q = abs(p - Double(i)), n = i + Int(dir)
+        guard q > 0.0015, let to = list[n], let from = list[i] else { return (list[i]!, FlowProbe()) }
+        if q > 0.9985 { return (to, FlowProbe()) }
+        return (to, FlowProbe(from: from, q: q, dir: dir))
+    } }
+    switch kind {
+    case "start": scene(run(from: 0, [(0, 1)], seconds: 1.3))
+    case "stop": scene(run(from: 1, [(0, 0)], seconds: 1.3))
+    case "start-flip": scene(run(from: 0, [(0, 1), (0.4, 0)], seconds: 1.6))
+    case "stop-flip": scene(run(from: 1, [(0, 0), (0.4, 1)], seconds: 1.6))
+    case "song": songs(run(from: 0, [(0, 1)], seconds: 1.3), [0: a, 1: b])
+    case "song-back": songs(run(from: 0, [(0, -1)], seconds: 1.3), [0: b, -1: a], dir: -1)
+    case "song-flip": songs(run(from: 0, [(0, 1), (0.4, 0)], seconds: 1.6), [0: a, 1: b])
+    case "song-skip": songs(run(from: 0, [(0, 1), (0.35, 2)], seconds: 1.8), [0: a, 1: b, 2: c])
+    case "title-first":        // 封面迟到：歌名先换，封面后走
+        var early = b; early.artwork = a.artwork; early.palette = a.palette; early.backdrop = a.backdrop
+        songs(run(from: 0, [(0, 1), (0.9, 2)], seconds: 2.0), [0: a, 1: early, 2: b])
+    default: print("REEL_FRAMES 不认识：\(kind)"); exit(2)
+    }
+    T.palette = Reel.palette.forMusic
+    let wide = size.width / size.height > 2, columns = wide ? 2 : size.width > size.height ? 4 : 6
+    let cellW = (1600 - CGFloat(columns - 1) * 6) / CGFloat(columns), k = cellW / size.width
+    let cellH = (size.height * k).rounded(), rows = (frames.count + columns - 1) / columns
+    let sheet = CGContext(data: nil, width: 1600, height: rows * Int(cellH + 6), bitsPerComponent: 8, bytesPerRow: 0,
+                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    sheet.interpolationQuality = .high
+    let single = env["REEL_SINGLE"].flatMap(Int.init)
+    for (i, (vm, probe)) in frames.enumerated() {
+        if let single, single != i { continue }
+        let r = ImageRenderer(content: MusicStill(vm: vm, size: size).environment(\.flowProbe, probe).environment(\.chromeVisible, false))
+        r.scale = 1
+        guard let image = r.cgImage else { print("没画出第 \(i) 帧"); exit(1) }
+        if single != nil { save(image, path); return }
+        sheet.draw(image, in: CGRect(x: CGFloat(i % columns) * (cellW + 6), y: CGFloat(rows - 1 - i / columns) * (cellH + 6) + 6, width: cellW, height: cellH))
+    }
+    save(sheet.makeImage()!, path)
+    print("\(kind)：\(frames.count) 帧")
+}
+private func save(_ image: CGImage, _ path: String) {
+    try! NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+}
+
+/// 音乐页在任意比例下的样子：带鱼屏原版页，其他比例官方版式。
+struct MusicStill: View {
+    let vm: MusicVM, size: CGSize
+    var body: some View {
+        let canvas = BoardCanvas(screen: size), layout = BoardLayout.official(.auto, profile: canvas.profile)
+        if canvas.isClassicSize {
+            MusicPage(vm: vm, actions: MusicActions(), onSelectPage: { _ in }, coverStyle: Fixtures.coverStyle)
+        } else {
+            GridBoardView(page: layout.pages[0], engine: MagneticGridEngine(grid: layout.grid, canvas: canvas.size),
+                          data: BoardRenderData(now: vm.now, music: vm, quota: { _ in Fixtures.quota(.quotaDesign) }, cost: { _ in Fixtures.cost(month: false) }))
+        }
+    }
 }
 
 extension Reel {

@@ -11,6 +11,8 @@ final class NowPlayingStore: ObservableObject {
     @Published private(set) var backdrop: CoverBackdrop?
     @Published private(set) var lyrics: [LyricLine] = []
     @Published private(set) var lyricsPending = false
+    /// 这首歌的封面和配色还没备齐。查不到封面时到期也算齐，用空封面。
+    @Published private(set) var coverPending = false
     /// 画面上还是上一首的封面：换歌后先留着，新封面和配色备好再一起换，中间不闪空封面。
     private var hold = CoverHold()
     /// 已经拿到、正在取色的新封面。
@@ -97,6 +99,7 @@ final class NowPlayingStore: ObservableObject {
             vm.duration = t.duration
             vm.playing = t.playing
             vm.artwork = artwork
+            vm.coverPending = coverPending
             vm.palette = palette
             vm.backdrop = backdrop
             vm.lyrics = lyrics
@@ -129,6 +132,7 @@ final class NowPlayingStore: ObservableObject {
         if case .track(let t) = r.state {
             if r.identityChanged || identity != t.identity {
                 identity = t.identity
+                coverPending = true
                 holdCover()
                 lyrics = []
                 lyricsPending = true
@@ -142,6 +146,7 @@ final class NowPlayingStore: ObservableObject {
             }
         } else if r.identityChanged {
             identity = nil
+            coverPending = false
             clearCover()
             lyrics = []
             lyricsPending = false
@@ -163,10 +168,18 @@ final class NowPlayingStore: ObservableObject {
 
     /// 换歌：上一首的封面和背景先留在画面上，等新封面；到期还没来就换成空封面，来了还在取色就先换图。
     private func holdCover() {
-        guard artwork != nil else { clearCover(); return }
+        if artwork == nil {
+            clearCover()
+            let token = identity
+            DispatchQueue.main.asyncAfter(deadline: .now() + CoverHold.limit) { [weak self] in
+                if let self, self.identity == token, self.coverPending { self.coverPending = false }
+            }
+            return
+        }
         incoming = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + hold.begin(at: ProcessInfo.processInfo.systemUptime)) { [weak self] in
             guard let self, self.hold.isOver(at: ProcessInfo.processInfo.systemUptime) else { return }
+            self.coverPending = false
             guard let img = self.incoming else { self.clearCover(); return }
             self.artwork = img
             self.incoming = nil
@@ -203,6 +216,7 @@ final class NowPlayingStore: ObservableObject {
                     self.palette = p
                 }
                 if self.backdropGeneration == generation { self.backdrop = b }
+                if p != nil, self.coverPending { self.coverPending = false }
             }
         }
     }

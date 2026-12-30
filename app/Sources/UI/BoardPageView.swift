@@ -53,6 +53,8 @@ struct BoardRenderData {
     let now: Date
     var music = MusicVM()
     var actions = MusicActions()
+    /// 换歌途中的新旧两首；平时只有一首，由 `GridBoardView` 填。
+    var stage: FlowStageState?
     var spectrum: AudioSpectrum?
     var useBeat = false
     var translate = false
@@ -77,20 +79,35 @@ struct GridBoardView: View {
     var layer = Layer.all
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            if layer == .all || layer == .background { background }
-            if layer == .background {
-                EmptyView()
-            } else if layer == .all, page.onlyMusic, data.music.phase != .track {
-                IdleMusicClock(now: data.now, hint: idleHint, scale: min(1, engine.canvas.width / 1150))
-                    .padding(24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                widgets
+        if layer == .all, data.stage == nil, page.widgets.contains(where: { $0.kind.isMusic }) {
+            // 有音乐积木的页：换歌、开始停止由这一层带着走。只有音乐积木的页没放歌时是整屏时钟。
+            MusicFlowStage(live: data.music, size: engine.canvas, center: coverCenter, clockPage: page.onlyMusic) { stage, deck in
+                MusicClockScene(stage: stage, now: data.now, hint: idleHint(data.music.phase), size: engine.canvas) {
+                    GridBoardView(page: page, engine: engine, data: staged(stage, deck))
+                }
             }
+            .frame(width: engine.canvas.width, height: engine.canvas.height)
+        } else {
+            ZStack(alignment: .topLeading) {
+                if layer == .all || layer == .background { background }
+                if layer != .background { widgets }
+            }
+            .frame(width: engine.canvas.width, height: engine.canvas.height)
+            .clipped()
         }
-        .frame(width: engine.canvas.width, height: engine.canvas.height)
-        .clipped()
+    }
+
+    private func staged(_ stage: FlowStageState, _ deck: SongDeck) -> BoardRenderData {
+        var d = data
+        d.music = stage.vm; d.stage = stage; d.actions = deck.wiring(data.actions)
+        return d
+    }
+
+    /// 颜色从封面积木中间散开；没放封面积木就从画布中间。
+    private var coverCenter: CGPoint {
+        guard let cover = page.widgets.first(where: { $0.kind == .musicCover }) else { return CGPoint(x: engine.canvas.width / 2, y: engine.canvas.height / 2) }
+        let r = engine.widgetFrame(cover, cover: data.coverStyle)
+        return CGPoint(x: r.midX, y: r.midY)
     }
 
     /// 积木下方能伸进去的空当：到下一块积木（或画布底）为止；只有同宽、透明底的时钟可以共用，且要给时钟文字留出高度。
@@ -115,11 +132,6 @@ struct GridBoardView: View {
         }
     }
 
-    private var idleHint: String? {
-        guard case .otherApp(let name) = data.music.phase else { return nil }
-        return L("\(name) 正在播放 · 副屏只显示允许的播放来源", "\(name) is playing · only allowed sources show here")
-    }
-
     private var widgets: some View {
         ForEach(page.widgets.filter { layer == .all || layer == .widget($0.id) }) { widget in
             let rect = engine.widgetFrame(widget, cover: data.coverStyle)
@@ -128,14 +140,16 @@ struct GridBoardView: View {
                 .background {
                     if widget.surface == .card { Panel() }
                 }
+                .flowOrigin(rect.minX + T.Board.inset, rect.midY)
+                .modifier(CardRise(on: widget.surface == .card && widget.kind.isMusic, drop: engine.canvas.height - rect.minY + 40))
                 .position(x: rect.midX, y: rect.midY)
         }
     }
 
     @ViewBuilder private var background: some View {
         if page.widgets.contains(where: { $0.kind.isMusic }), data.music.phase == .track {
-            CoverBackground(backdrop: data.music.backdrop, palette: data.music.palette,
-                            center: UnitPoint(x: 0.12, y: 0.5), size: engine.canvas, additionalShade: T.Board.coverShade)
+            let stage = data.stage ?? .rest(data.music, size: engine.canvas)
+            FlowBackground(faces: stage.coverFaces, flow: stage.flow, size: engine.canvas, additionalShade: T.Board.coverShade)
         } else {
             ZStack {
                 T.bg
@@ -165,8 +179,11 @@ struct GridBoardView: View {
             let fill = CoverFit.of(width: rect.width, height: rect.height, bleeds: bleeds)
             // 取整数点：封面带暂停收缩的变换，边长带小数时右边会糊半个像素。
             let side = (fill == .inset ? min(rect.width - engine.grid.margin, rect.height - 2 * engine.grid.margin) : min(rect.width, rect.height)).rounded()
-            CoverView(art: data.music.artwork, side: side, height: fill == .crop ? rect.height : nil, squareLeading: fill == .flush || fill == .crop,
-                      glow: data.music.palette.glow, dimmed: !data.music.playing && data.music.phase == .track)
+            let stage = data.stage ?? .rest(data.music, size: engine.canvas)
+            FlowCover(faces: stage.coverFaces, flow: stage.flow, path: FlowCover<CoverView>.path(cell: rect, canvas: engine.canvas), right: rect.maxX) { vm, lead in
+                CoverView(art: vm.artwork, side: side, height: fill == .crop ? rect.height : nil, squareLeading: fill == .flush || fill == .crop,
+                          leadRadius: lead, glow: vm.palette.glow, dimmed: !vm.playing && vm.phase == .track)
+            }
                 .padding(.leading, fill == .inset ? engine.grid.margin : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: fill == .none ? .center : .leading)
         case .musicControls:
@@ -424,7 +441,8 @@ private struct BoardPlayerWidget: View {
         if classic {
             MusicInfoColumn(vm: data.music, actions: data.actions, showTranslation: data.translate,
                             showClock: config.showClock, showAlbum: config.showAlbum,
-                            showTranslationToggle: config.showTranslationToggle)
+                            showTranslationToggle: config.showTranslationToggle,
+                            faces: data.stage?.textFaces ?? [], from: data.stage?.from)
                 .padding(.top, 20).padding(.bottom, 16).padding(.leading, 26)
                 .frame(maxWidth: 666, maxHeight: .infinity, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -441,35 +459,36 @@ private struct BoardPlayerWidget: View {
             if config.showClock {
                 if compact && size.height < 185 {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        num(TimeText.clock(data.now), T.Size.meta, weight: .heavy).foregroundStyle(T.text)
-                        tx(TimeText.date(data.now), T.Size.meta, bold: false).foregroundStyle(T.textOnCover)
+                        num(TimeText.clock(data.now), T.Size.meta, weight: .heavy).foregroundStyle(T.text).flowText().smallClock(\.clock)
+                        tx(TimeText.date(data.now), T.Size.meta, bold: false).foregroundStyle(T.textOnCover).flowText(dx: 80).smallClock(\.date)
                     }
+                    .modifier(HiddenWhileShrinking())
                     .lineLimit(1).minimumScaleFactor(0.75)
                 } else {
                     ClockLabel(now: data.now)
                 }
             }
             if active {
-                Swap(key: vm.title + "\n" + vm.artist, rise: 10) { VStack(alignment: .leading, spacing: compact ? 5 : T.Board.spacing) {
+                FlowTitles(vm: vm, faces: data.stage?.textFaces ?? [], rise: 10) { vm in VStack(alignment: .leading, spacing: compact ? 5 : T.Board.spacing) {
                 tx(vm.title, compact ? (size.height < 185 && config.showClock ? 34 : 40) : min(T.Size.trackTitle, size.width * 0.15), cjkTracking: -1)
-                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.6).flowText(nudge: 34)
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
                     tx(vm.artist, compact ? T.Size.meta : T.Size.trackArtist, bold: false)
-                        .foregroundStyle(T.textOnCover).lineLimit(1).minimumScaleFactor(0.8)
+                        .foregroundStyle(T.textOnCover).lineLimit(1).minimumScaleFactor(0.8).flowText()
                     if compact && config.showAlbum && !vm.album.isEmpty {
-                        tx("·  " + vm.album, T.Size.meta, bold: false).foregroundStyle(T.textOnCover).lineLimit(1)
+                        tx("·  " + vm.album, T.Size.meta, bold: false).foregroundStyle(T.textOnCover).lineLimit(1).flowText(dx: 120)
                     }
                 }
                 if !compact && config.showAlbum && !vm.album.isEmpty {
-                    tx(vm.album, T.Size.album, bold: false).foregroundStyle(T.textOnCover).lineLimit(1)
+                    tx(vm.album, T.Size.album, bold: false).foregroundStyle(T.textOnCover).lineLimit(1).flowText()
                 }
                 } }
             } else {
                 tx(L("未在播放", "Nothing playing"), T.Size.name).foregroundStyle(T.text2)
             }
             if !compact { Spacer(minLength: 4) }
-            if active && (!compact || size.height >= 185) { ProgressBar(vm: vm, height: compact ? 5 : 8) }
+            if active && (!compact || size.height >= 185) { ProgressBar(vm: vm, height: compact ? 5 : 8, from: data.stage?.from) }
             transport(active)
         }
         .padding(.horizontal, inset)
@@ -484,15 +503,15 @@ private struct BoardPlayerWidget: View {
         return HStack(spacing: 4) {
             if config.showTranslationToggle && hasTranslation {
                 IconButton(symbol: "text.quote", size: side, icon: side * 0.38, enabled: active,
-                           tint: data.translate ? T.onBackground(vm.palette.progressStart) : nil, action: data.actions.toggleLyrics)
+                           tint: data.translate ? T.onBackground(vm.palette.progressStart) : nil, action: data.actions.toggleLyrics).flowPop()
                     .accessibilityLabel(L("切换歌词翻译", "Toggle lyric translation"))
             }
             Spacer(minLength: 0)
-            IconButton(symbol: "backward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.prev)
+            IconButton(symbol: "backward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.prev).flowPop()
                 .accessibilityLabel(L("上一首", "Previous track"))
-            PlayButton(size: side, playing: vm.playing, accent: vm.palette.glow, enabled: active, action: data.actions.playPause)
+            PlayButton(size: side, playing: vm.playing, accent: vm.palette.glow, enabled: active, action: data.actions.playPause).flowPop()
                 .accessibilityLabel(vm.playing ? L("暂停", "Pause") : L("播放", "Play"))
-            IconButton(symbol: "forward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.next)
+            IconButton(symbol: "forward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.next).flowPop()
                 .accessibilityLabel(L("下一首", "Next track"))
             Spacer(minLength: 0)
         }
@@ -513,24 +532,32 @@ private struct BoardLyricsWidget: View {
             if vm.phase != .track {
                 tx(L("播放音乐后显示歌词", "Lyrics appear when music plays"), T.Size.meta, bold: false)
                     .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.7)
-            } else if config.displayMode == .spectrum
-                        || (config.displayMode == .followGlobal && (data.useBeat || (vm.lyrics.isEmpty && !vm.lyricsPending))) {
-                let bars = min(44, max(9, Int(size.width / 18)))
-                let height = min(220, size.height * 0.65)
-                if let spectrum = data.spectrum { LiveBeat(vm: vm, spectrum: spectrum, height: height, bars: bars) }
-                else { MiddleBeat(vm: vm, height: height, bars: bars) }
-            } else if vm.lyrics.isEmpty && vm.lyricsPending {
-                Color.clear
-            } else if vm.lyrics.isEmpty {
-                tx(L("没有歌词", "No lyrics"), T.Size.meta, bold: false).foregroundStyle(T.text2)
-            } else if classic {
-                // 2 行高、够大时照原版五行大字歌词：最宽 960，右边留 16（带鱼屏正好落在原版 x1304）。
-                MusicLyricColumn(vm: vm, showTranslation: config.showTranslation ?? data.translate)
-                    .frame(width: min(960, size.width - T.Board.inset - 16), alignment: .leading)
-                    .padding(.trailing, 16 - T.Board.inset)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
             } else {
-                lyrics(vm)
+                FlowRight(faces: data.stage?.textFaces ?? [SongFace(id: 0, vm: vm)],
+                          beat: config.displayMode == .spectrum || (config.displayMode == .followGlobal && data.useBeat)) { vm, content in
+                    switch content {
+                    case .waiting:
+                        Color.clear
+                    case .beat where config.displayMode == .lyrics:
+                        tx(L("没有歌词", "No lyrics"), T.Size.meta, bold: false).foregroundStyle(T.text2).flowText()
+                    case .beat:
+                        let bars = min(44, max(9, Int(size.width / 18)))
+                        let height = min(220, size.height * 0.65)
+                        Group {
+                            if let spectrum = data.spectrum { LiveBeat(vm: vm, spectrum: spectrum, height: height, bars: bars) }
+                            else { MiddleBeat(vm: vm, height: height, bars: bars) }
+                        }
+                        .flowGrow()
+                    case .lyrics where classic:
+                        // 2 行高、够大时照原版五行大字歌词：最宽 960，右边留 16（带鱼屏正好落在原版 x1304）。
+                        MusicLyricColumn(vm: vm, showTranslation: config.showTranslation ?? data.translate)
+                            .frame(width: min(960, size.width - T.Board.inset - 16), alignment: .leading)
+                            .padding(.trailing, 16 - T.Board.inset)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    case .lyrics:
+                        lyrics(vm)
+                    }
+                }
             }
         }
         .padding(.horizontal, T.Board.inset)
@@ -552,10 +579,10 @@ private struct BoardLyricsWidget: View {
                 Group {
                     tx(line?.text ?? " ", offset == 0 ? lead : other, bold: offset == 0, cjkTracking: -1)
                         .foregroundStyle(T.text.opacity(offset == 0 ? 1 : abs(offset) == 1 ? 0.60 : 0.38))
-                        .lineLimit(1).minimumScaleFactor(0.58)
+                        .lineLimit(1).minimumScaleFactor(0.58).flowText(nudge: offset == 0 ? 48 : 32, dy: CGFloat(offset) * lead)
                     if offset == 0, showsTranslation, let translation = line?.translation {
                         tx(translation, T.Size.meta, bold: false).foregroundStyle(T.textOnCover)
-                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .lineLimit(1).minimumScaleFactor(0.8).flowText()
                     }
                 }
                 .transition(motion == .full ? .asymmetric(
@@ -566,4 +593,11 @@ private struct BoardLyricsWidget: View {
         // 只有两行时，下一句要穿过唱完那句的位置：等它淡掉再升，不叠字。
         .animation(motion == .full ? Motion.lyric.lag(compact ? 0.1 : 0) : nil, value: current)
     }
+}
+
+/// 带底板的音乐积木没有封面颜色可跟：开始播放时整块从屏幕下沿升上来，停止时原路下去。
+private struct CardRise: ViewModifier {
+    let on: Bool, drop: CGFloat
+    @Environment(\.songFlow) private var flow
+    func body(content: Content) -> some View { content.offset(y: on && flow.scene < 1 ? drop * (1 - flow.coverPush) : 0) }
 }

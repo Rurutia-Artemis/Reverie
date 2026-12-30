@@ -13,72 +13,146 @@ struct MusicPage: View {
     /// 真实频谱（每根条 0…1）；nil = 出图用的示意律动。
     /// 实机传正在听的频谱；出图时为 nil，律动条按时间画示意。
     var spectrum: AudioSpectrum? = nil
-    @Environment(\.motion) private var motion
+    private var coverSide: CGFloat { coverStyle == .fullBleed ? Stage.canvas.height : Stage.canvas.height - 40 }
 
     var body: some View {
-        switch vm.phase {
-        case .track:
-            trackBody
-        case .idle:
-            idleBody(hint: nil)
-        case .otherApp(let name):
-            idleBody(hint: L("\(name) 正在播放 · 副屏只显示允许的播放来源", "\(name) is playing · only allowed sources show here"))
+        let inset: CGFloat = coverStyle == .fullBleed ? 0 : 20
+        MusicFlowStage(live: vm, size: Stage.canvas, center: CGPoint(x: inset + coverSide / 2, y: Stage.canvas.height / 2), clockPage: true) { stage, deck in
+            ZStack(alignment: .topLeading) {
+                MusicClockScene(stage: stage, now: vm.now, hint: idleHint(vm.phase), size: Stage.canvas) {
+                    track(stage, deck.wiring(actions), inset: inset)
+                }
+                HoverNav(active: 0, onSelect: onSelectPage)
+            }
         }
+        .frame(width: Stage.canvas.width, height: Stage.canvas.height)
     }
 
-    // MARK: 播放中
-
-    private var trackBody: some View {
-        ZStack(alignment: .topLeading) {
-            CoverBackground(backdrop: vm.backdrop, palette: vm.palette, center: UnitPoint(x: 0.12, y: 0.5))
+    private func track(_ stage: FlowStageState, _ actions: MusicActions, inset: CGFloat) -> some View {
+        let vm = stage.vm
+        return ZStack(alignment: .topLeading) {
+            FlowBackground(faces: stage.coverFaces, flow: stage.flow, size: Stage.canvas)
             // 贴边：封面贴满左侧整列（528×528），左边两个角是屏幕自己的圆角，右上、右下画 32 圆角。
             // 留边：改版前的样子，四周留 20、四角都圆。右边几列位置两种一样。
-            if coverStyle == .fullBleed {
-                CoverView(art: vm.artwork, side: Stage.canvas.height, radius: 32, squareLeading: true, glow: vm.palette.glow, dimmed: !vm.playing)
-            } else {
-                CoverView(art: vm.artwork, side: Stage.canvas.height - 40, radius: 32, glow: vm.palette.glow, dimmed: !vm.playing)
-                    .padding(.leading, 20).padding(.top, 20)
+            FlowCover(faces: stage.coverFaces, flow: stage.flow, path: .vertical(Stage.canvas.height + 12), right: inset + coverSide) { vm, lead in
+                CoverView(art: vm.artwork, side: coverSide, radius: 32, squareLeading: coverStyle == .fullBleed, leadRadius: lead,
+                          glow: vm.palette.glow, dimmed: !vm.playing)
             }
-            MusicInfoColumn(vm: vm, actions: actions, showTranslation: showTranslation)
+            .padding(.leading, inset).padding(.top, inset)
+            MusicInfoColumn(vm: vm, actions: actions, showTranslation: showTranslation, faces: stage.textFaces, from: stage.from)
                 .frame(width: 640, height: 528 - 44 - 40, alignment: .topLeading)
+                .flowOrigin(584, 200)
                 .padding(.leading, 584).padding(.top, 44)
-            Swap(key: MusicRightContent(vm, beat: showBeat), alignment: .leading) {
-                switch MusicRightContent(vm, beat: showBeat) {
+            FlowRight(faces: stage.textFaces, beat: showBeat) { vm, content in
+                switch content {
                 case .waiting:
                     Color.clear
                 case .beat:
-                    if let spectrum {
-                        LiveBeat(vm: vm, spectrum: spectrum)
-                    } else {
-                        MiddleBeat(vm: vm, height: 220, bars: 44)
+                    Group {
+                        if let spectrum {
+                            LiveBeat(vm: vm, spectrum: spectrum)
+                        } else {
+                            MiddleBeat(vm: vm, height: 220, bars: 44)
+                        }
                     }
+                    .flowGrow()
                 case .lyrics:
                     MusicLyricColumn(vm: vm, showTranslation: showTranslation)
                 }
             }
+            .flowOrigin(1304, 264)
             .frame(width: 960, height: 528, alignment: .leading)
             .padding(.leading, 1304)
             .opacity(vm.playing ? 1 : 0.6)
-            .animation(motion == .still ? nil : Motion.toggle, value: vm.playing)
-            HoverNav(active: 0, onSelect: onSelectPage)
+            .modifier(ToggleFade(playing: vm.playing))
         }
-        .frame(width: Stage.canvas.width, height: Stage.canvas.height)
+        .frame(width: Stage.canvas.width, height: Stage.canvas.height, alignment: .topLeading)
+    }
+}
+
+private struct ToggleFade: ViewModifier {
+    let playing: Bool
+    @Environment(\.motion) private var motion
+    func body(content: Content) -> some View { content.animation(motion == .still ? nil : Motion.toggle, value: playing) }
+}
+
+/// 别的 App 在播放时，整屏时钟上的那行提示。
+func idleHint(_ phase: MusicVM.Phase) -> String? {
+    guard case .otherApp(let name) = phase else { return nil }
+    return L("\(name) 正在播放 · 副屏只显示允许的播放来源", "\(name) is playing · only allowed sources show here")
+}
+
+/// 整屏时钟和播放页叠在一起：停着时只有其中一个在；过渡时时钟的天和水垫底，播放页盖上来，数字走在最上面。
+struct MusicClockScene<Page: View>: View {
+    let stage: FlowStageState
+    let now: Date
+    let hint: String?
+    let size: CGSize
+    @ViewBuilder let page: Page
+
+    var body: some View {
+        let flow = stage.flow, shrink = flow.clockShrink
+        ZStack(alignment: .topLeading) {
+            if flow.scene > 0 {
+                ZStack(alignment: .topLeading) { page }
+                    .frame(width: size.width, height: size.height, alignment: .topLeading)
+                    .transition(.identity)
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .backgroundPreferenceValue(SmallClockKey.self) { anchor in
+            if flow.scene < 1 {
+                GeometryReader { g in SkyClock(now: now, hint: hint, size: size, shrink: shrink, small: small(anchor, g), part: flow.scene > 0 ? .scenery : .all).equatable() }.transition(.identity)
+            }
+        }
+        .overlayPreferenceValue(SmallClockKey.self) { anchor in
+            if flow.scene > 0, flow.scene < 1 {
+                GeometryReader { g in SkyClock(now: now, hint: nil, size: size, shrink: shrink, small: small(anchor, g), part: .numerals) }
+                    .allowsHitTesting(false).transition(.identity)
+            }
+        }
+        .coordinateSpace(.named(FlowSpace.name))
+        .clipped()
     }
 
-    // MARK: 未播放 / 其它应用在播放
+    private func small(_ a: SmallClockAnchor, _ g: GeometryProxy) -> SmallClock? { a.clock.map { SmallClock(clock: g[$0], date: a.date.map { g[$0] }) } }
+}
 
-    private func idleBody(hint: String?) -> some View {
-        ZStack(alignment: .topLeading) {
-            ZStack {
-                T.bg
-                RadialGradient(colors: [Color(hex: 0xFF6A3D, T.palette.glowWarm), .clear], center: UnitPoint(x: 0.3, y: 1.0), startRadius: 0, endRadius: 720)
-                RadialGradient(colors: [Color(hex: 0x2F7BFF, T.palette.glowCool), .clear], center: UnitPoint(x: 0.7, y: 0.0), startRadius: 0, endRadius: 720)
+extension SongDeck {
+    /// 按了上一首、下一首就记一笔，封面好知道往哪边翻。
+    func wiring(_ actions: MusicActions) -> MusicActions {
+        var a = actions
+        a.prev = { [weak self] in self?.note(direction: -1); actions.prev() }
+        a.next = { [weak self] in self?.note(direction: 1); actions.next() }
+        return a
+    }
+}
+
+/// 右边那一栏：换歌时旧歌词逐字翻走、新歌词翻进来；两首都是律动条就一直留着。
+struct FlowRight<Content: View>: View {
+    let faces: [SongFace]
+    let beat: Bool
+    @ViewBuilder let content: (MusicVM, MusicRightContent) -> Content
+    @Environment(\.motion) private var motion
+
+    var body: some View {
+        let last = faces[faces.count - 1], kind = MusicRightContent(last.vm, beat: beat)
+        if motion == .gentle {
+            Swap(key: kind, alignment: .leading) { content(last.vm, kind) }
+        } else {
+            Overlap(vertical: 0.5) {
+                if faces.count > 1, let first = faces.first {
+                    let old = MusicRightContent(first.vm, beat: beat)
+                    if !(old == .beat && kind == .beat) {
+                        content(first.vm, old).environment(\.flowRole, .leaving).id(first.id).transition(.identity)
+                    }
+                    content(last.vm, kind).environment(\.flowRole, old == .beat && kind == .beat ? .steady : .arriving).environment(\.flowLate, true)
+                        .id(kind == .beat ? -99 : last.id).transition(.identity)
+                } else {
+                    content(last.vm, kind).environment(\.flowLate, true).id(kind == .beat ? -99 : last.id).transition(.identity)
+                }
             }
-            IdleMusicClock(now: vm.now, hint: hint)
-            .frame(width: Stage.canvas.width, height: Stage.canvas.height)
-            HoverNav(active: 0, onSelect: onSelectPage)
         }
-        .frame(width: Stage.canvas.width, height: Stage.canvas.height)
     }
 }
 
@@ -88,26 +162,6 @@ enum MusicRightContent: Hashable {
 
     init(_ vm: MusicVM, beat: Bool) {
         self = beat ? .beat : !vm.lyrics.isEmpty ? .lyrics(vm.identity) : vm.lyricsPending ? .waiting : .beat
-    }
-}
-
-struct IdleMusicClock: View {
-    let now: Date
-    let hint: String?
-    var scale: CGFloat = 1
-
-    var body: some View {
-        VStack(spacing: 18 * scale) {
-            HStack(alignment: .center, spacing: 40 * scale) {
-                num(TimeText.clock(now), T.Size.idleClock * scale, weight: .heavy).foregroundStyle(T.text)
-                Rectangle().fill(T.ink(0.14)).frame(width: 2, height: 150 * scale)
-                VStack(alignment: .leading, spacing: 4) {
-                    tx(TimeText.monthDay(now), T.Size.idleDate * scale).foregroundStyle(T.text)
-                    tx(TimeText.weekday(now), T.Size.idleWeekday * scale, bold: false).foregroundStyle(T.text2)
-                }
-            }
-            if let hint { tx(hint, T.Size.meta, bold: false).foregroundStyle(T.text2).multilineTextAlignment(.center) }
-        }
     }
 }
 
@@ -181,6 +235,27 @@ struct MiddleBeat: View {
     }
 }
 
+/// 歌名那一块：换歌时两份叠着逐字翻；「减弱动态效果」下照旧淡入淡出。
+struct FlowTitles<Block: View>: View {
+    let vm: MusicVM
+    let faces: [SongFace]
+    let rise: CGFloat
+    @ViewBuilder let block: (MusicVM) -> Block
+    @Environment(\.motion) private var motion
+
+    var body: some View {
+        if motion == .gentle {
+            Swap(key: vm.title + "\n" + vm.artist, rise: rise) { block(vm) }
+        } else {
+            Overlap(vertical: 0) {
+                ForEach(faces.isEmpty ? [SongFace(id: 0, vm: vm)] : faces) { face in
+                    block(face.vm).environment(\.flowRole, face.role).transition(.identity)
+                }
+            }
+        }
+    }
+}
+
 /// 音乐页中间一列：时钟、歌名、歌手、专辑、进度条、播放控制。原版页和网格积木（2 行高）共用。
 struct MusicInfoColumn: View {
     let vm: MusicVM
@@ -189,31 +264,35 @@ struct MusicInfoColumn: View {
     var showClock = true
     var showAlbum = true
     var showTranslationToggle = true
+    /// 换歌途中旧、新两份歌名；平时空着，只画 `vm`。
+    var faces: [SongFace] = []
+    var from: MusicVM? = nil
+    @Environment(\.motion) private var motion
 
     private var hasTranslation: Bool { vm.lyrics.contains { $0.translation != nil } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showClock { ClockLabel(now: vm.now) }
-            Swap(key: vm.title + "\n" + vm.artist, rise: 14) { VStack(alignment: .leading, spacing: 4) {
+            FlowTitles(vm: vm, faces: faces, rise: 14) { vm in VStack(alignment: .leading, spacing: 4) {
                 // 方圆体的英文偏宽，英文字距收一点；放不下就缩字，不折行。
                 tx(vm.title, T.Size.trackTitle, cjkTracking: -2, latinTracking: -1.2)
-                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.5)
-                tx(vm.artist, T.Size.trackArtist, bold: false).foregroundStyle(T.textOnCover).lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.5).flowText(nudge: 34, dy: -50)
+                tx(vm.artist, T.Size.trackArtist, bold: false).foregroundStyle(T.textOnCover).lineLimit(1).minimumScaleFactor(0.7).flowText()
                 if showAlbum && !vm.album.isEmpty {
-                    tx(vm.album, T.Size.album, bold: false).foregroundStyle(T.textOnCover.opacity(0.8)).lineLimit(1)
+                    tx(vm.album, T.Size.album, bold: false).foregroundStyle(T.textOnCover.opacity(0.8)).lineLimit(1).flowText()
                 }
             } }
             .padding(.top, 16)
             Spacer(minLength: 12)
-            ProgressBar(vm: vm, height: 10)
+            ProgressBar(vm: vm, height: 10, from: from)
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
-                IconButton(symbol: "backward.fill", size: 88, icon: 38, action: actions.prev)
+                IconButton(symbol: "backward.fill", size: 88, icon: 38, action: actions.prev).flowPop()
                 Spacer(minLength: 0)
-                PlayButton(size: 88, playing: vm.playing, accent: vm.palette.glow, action: actions.playPause)
+                PlayButton(size: 88, playing: vm.playing, accent: vm.palette.glow, action: actions.playPause).flowPop()
                 Spacer(minLength: 0)
-                IconButton(symbol: "forward.fill", size: 88, icon: 38, action: actions.next)
+                IconButton(symbol: "forward.fill", size: 88, icon: 38, action: actions.next).flowPop()
                 Spacer(minLength: 0)
             }
             .overlay(alignment: .leading) {
@@ -222,7 +301,7 @@ struct MusicInfoColumn: View {
                 IconButton(symbol: "text.quote", size: 72, icon: 32, enabled: hasTranslation,
                            tint: showTranslation && hasTranslation ? T.onBackground(vm.palette.progressStart) : nil,
                            action: actions.toggleLyrics)
-                    .offset(x: -16)
+                    .flowPop().offset(x: -16)
                 }
             }
             .padding(.top, 10)
@@ -276,7 +355,7 @@ private struct LyricRow: View {
     @SwiftUI.State private var narrow: CGFloat = 0
 
     var body: some View {
-        let current = distance == 0
+        let current = distance == 0, rowY = CGFloat(distance) * 88
         let stretch = wide > 0 && narrow > 0 ? wide / narrow : Self.ratio
         // 带翻译时大字那一行比整块的中线高这么多；小字跟着挪，交替时两份字不错位。
         let shift: CGFloat = translation == nil ? 0 : 27
@@ -284,11 +363,11 @@ private struct LyricRow: View {
             if abs(distance) <= 1 {
                 VStack(alignment: .leading, spacing: 14) {
                     tx(text, T.Size.lyricCurrent, cjkTracking: -1).foregroundStyle(T.text)
-                        .lineLimit(1).minimumScaleFactor(0.55)
+                        .lineLimit(1).minimumScaleFactor(0.55).flowText(nudge: 56, dy: rowY)
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
                         .shadow(color: glow.opacity(0.35), radius: 16)
                     if let translation {
-                        tx(translation, T.Size.lyricTranslation, bold: false).foregroundStyle(T.textOnCover).lineLimit(1).minimumScaleFactor(0.8)
+                        tx(translation, T.Size.lyricTranslation, bold: false).foregroundStyle(T.textOnCover).lineLimit(1).minimumScaleFactor(0.8).flowText(dy: rowY)
                     }
                 }
                 .frame(height: translation == nil ? 126 : 170, alignment: .leading)
@@ -298,7 +377,7 @@ private struct LyricRow: View {
             }
             tx(text, T.Size.lyricOther, bold: false)
                 .foregroundStyle(T.text.opacity(current || abs(distance) > reach ? 0 : abs(distance) == 1 ? 0.45 : 0.22))
-                .lineLimit(1).minimumScaleFactor(0.7)
+                .lineLimit(1).minimumScaleFactor(0.7).flowText(dy: rowY)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { narrow = $0 }
                 .frame(height: 88, alignment: .leading)
                 .scaleEffect(x: current ? stretch : 1, y: current ? Self.ratio : 1, anchor: .leading)

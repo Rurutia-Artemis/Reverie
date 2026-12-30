@@ -36,6 +36,12 @@ enum Motion {
     /// 工作台：积木吸附到位、让位。
     static var snap: Animation { paced(.spring(duration: 0.3, bounce: 0.12)) }
 
+    /// 大变化（换歌、开始和停止播放）：临界阻尼，不过头、不回弹，约 1.2 秒停住；中途改目标会带着速度接着走。
+    static let bigSeconds = 1.05
+    static var big: Animation { paced(.spring(duration: bigSeconds, bounce: 0)) }
+    /// 小变化（换分钟、晚到的歌词）：同一条曲线，0.9 秒内停住。
+    static var small: Animation { paced(.spring(duration: 0.75, bounce: 0)) }
+
     /// 整体放慢几倍。应用里永远是 1，只有录像工具（scripts/motion-reel.sh）会调大，好逐帧看。
     nonisolated(unsafe) static var pace = 1.0
     private static func paced(_ a: Animation) -> Animation { pace == 1 ? a : a.speed(1 / pace) }
