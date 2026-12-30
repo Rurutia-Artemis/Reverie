@@ -43,10 +43,10 @@ struct CostRingLayout: View {
         HStack(spacing: Stage.gap) {
             CostRingHero(vm: vm)
                 .frame(width: costHeroWidth, height: Stage.cardHeight)
-                .background(Panel())
+                .background(Panel().flowSpot(.panel(0), .panel(32)))
             CostRingColumns(vm: vm)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Panel())
+                .background(Panel().flowSpot(.panel(1), .panel(32)))
         }
     }
 }
@@ -60,11 +60,10 @@ struct CostRingHero: View {
         ZStack {
             CostTotalRing(providers: vm.providers, radius: 160 * scale, line: 44 * scale)
             VStack(spacing: 2 * scale) {
-                RollingValue(value: vm.total) { v in
-                    num(Money.bare(v, goal: vm.total), T.Size.costTotal * scale, weight: .heavy).foregroundStyle(costLeadStyle(vm))
-                        .lineLimit(1).minimumScaleFactor(0.6).frame(width: 250 * scale)
-                }
-                tx(vm.periodName, T.Size.railLabel * scale, bold: false).foregroundStyle(T.text2)
+                let figure = Figure(Money.bare(vm.total), T.Size.costTotal * scale, weight: .heavy, ink: costLeadInk(vm))
+                RollFigure(figure: figure, align: .center) { $0.lineLimit(1).minimumScaleFactor(0.6).frame(width: 250 * scale) }
+                    .flowSpot(.total, .figure(figure, .center))
+                RollLine(line: vm.periodName) { tx($0, T.Size.railLabel * scale, bold: false).foregroundStyle(T.text2) }.pagePop()
             }
         }
     }
@@ -78,7 +77,7 @@ struct CostRingColumns: View {
         HStack(spacing: 0) {
             ForEach(Array(vm.providers.prefix(3).enumerated()), id: \.offset) { i, p in
                 CostColumn(provider: p, labels: vm.dayLabels, many: vm.many)
-                    .overlay(alignment: .leading) { if i > 0 { Rectangle().fill(T.ink(0.07)).frame(width: 1) } }
+                    .overlay(alignment: .leading) { if i > 0 { Rectangle().fill(T.ink(0.07)).frame(width: 1).pageRise() } }
             }
         }
     }
@@ -89,38 +88,49 @@ struct CostTotalRing: View {
     let providers: [CostVM.Provider]
     let radius: CGFloat
     let line: CGFloat
-    @Environment(\.motion) private var motion
 
-    var body: some View {
+    /// 每家从哪开始、多长。
+    struct Arcs: Equatable { var names: [String], starts: [Double], lengths: [Double] }
+
+    static func arcs(_ providers: [CostVM.Provider], radius: CGFloat, line: CGFloat) -> Arcs {
         let act = providers.filter { !$0.isZero }
+        guard act.count != 1 else { return Arcs(names: [act[0].name], starts: [0], lengths: [1]) }
         let total = max(act.reduce(0) { $0 + $1.total }, 0.0001)
         let gapF = Double((line + 10) / (2 * .pi * radius))     // 圆头会各伸出半个线宽，留 line+10 看上去缝是 10
         let usable = 1 - gapF * Double(act.count)
         let raw = act.map { max(0.001, usable * $0.total / total) }
         let k = usable / max(raw.reduce(0, +), 0.0001)
         let lens = raw.map { $0 * k }
-        let starts = lens.indices.map { i in gapF / 2 + lens[..<i].reduce(0, +) + gapF * Double(i) }
+        return Arcs(names: act.map(\.name), starts: lens.indices.map { i in gapF / 2 + lens[..<i].reduce(0, +) + gapF * Double(i) }, lengths: lens)
+    }
+
+    var body: some View {
+        let arcs = Self.arcs(providers, radius: radius, line: line)
+        let colors = Dictionary(providers.map { ($0.name, $0.colors) }, uniquingKeysWith: { a, _ in a })
         ZStack {
             Circle().stroke(T.ink(0.06), lineWidth: line)
-            if act.count == 1 {
-                Circle().stroke(costFill(act[0].colors), lineWidth: line)
-                    .shadow(color: act[0].colors.0.opacity(0.4), radius: 9)
-            } else {
-                // 进页时从 12 点顺时针扫一圈，扫到哪家画到哪家；换周期时各段滑到新的占比。
-                RollingValue(value: 1) { head in
-                    // 还没扫到的段先藏着，不能中途才插进来：滚动途中插入的视图不会显示。
-                    ForEach(Array(act.enumerated()), id: \.offset) { i, p in
-                        Circle().trim(from: starts[i], to: max(starts[i], min(starts[i] + lens[i], head)))
-                            .stroke(costFill(p.colors), style: StrokeStyle(lineWidth: line, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .shadow(color: p.colors.0.opacity(0.4), radius: 9)
-                            .opacity(head > starts[i] ? 1 : 0)
+            // 混搭页翻进来时从 12 点顺时针扫一圈；占比变了各段滑到新的占比。
+            Rolled(value: arcs) { a, b, p in
+                Arriving { head in
+                    if b.names.count == 1, p >= 1 {
+                        Circle().stroke(costFill(colors[b.names[0]]!), lineWidth: line).shadow(color: colors[b.names[0]]!.0.opacity(0.4), radius: 9)
+                    } else {
+                        ForEach(Array(b.names.enumerated()), id: \.element) { i, name in
+                            let c = colors[name] ?? (.clear, .clear), j = a.names.firstIndex(of: name)
+                            let start = blend(j.map { a.starts[$0] } ?? b.starts[i], b.starts[i], p), length = blend(j.map { a.lengths[$0] } ?? 0, b.lengths[i], p)
+                            // 还没扫到的段先藏着，不能中途才插进来：滚动途中插入的视图不会显示。
+                            Circle().trim(from: start, to: max(start, min(start + length, head)))
+                                .stroke(costFill(c), style: StrokeStyle(lineWidth: line, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                                .shadow(color: c.0.opacity(0.4), radius: 9)
+                                .opacity(head > start ? 1 : 0)
+                        }
                     }
                 }
-                .animation(motion == .full ? Motion.value : nil, value: lens)
             }
         }
         .frame(width: radius * 2, height: radius * 2)
+        .flowSpot(.segments, .segments(arcs.names.indices.map { FlowSpot.Segment(name: arcs.names[$0], start: arcs.starts[$0], length: arcs.lengths[$0], colors: colors[arcs.names[$0]]!) }, line: line))
     }
 }
 
@@ -134,60 +144,66 @@ private struct CostColumn: View {
         let p = provider
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                num(p.name, T.Size.provider, weight: .heavy).foregroundStyle(p.isZero ? T.text2 : T.text).lineLimit(1)
+                let name = num(p.name, T.Size.provider, weight: .heavy).foregroundStyle(p.isZero ? T.text2 : T.text)
+                name.lineLimit(1).flowSpot(.name(p.name), .text(name))
                 Spacer(minLength: 12)
-                RollingValue(value: p.total) { v in
-                    costMoney(v, T.Size.bigNumber, goal: p.total).foregroundStyle(costProviderStyle(p)).fixedSize()
-                }
+                RollFigure(figure: Figure(money: p.total, T.Size.bigNumber, ink: costProviderInk(p)), align: .trailing) { $0.fixedSize() }.pageText()
             }
             .frame(height: 68)
-            Swap(key: labels) { breakdown }
-        }
-        .padding(.top, 30).padding(.horizontal, 38).padding(.bottom, 26)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    /// 模型明细和每天柱：换周期时整块重画。
-    private var breakdown: some View {
-        let p = provider
-        return VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 0) {
                 if p.isZero {
                     tx(L("这段时间没用", "No use in this period"), T.Size.costRow, bold: false).foregroundStyle(T.text3).frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 } else {
                     ForEach(Array(p.models.prefix(4).enumerated()), id: \.offset) { i, m in
                         HStack(spacing: 0) {
-                            Capsule().fill(costFill(p.colors)).frame(width: 8, height: 26).opacity(costShades[min(i, 3)]).padding(.trailing, 14)
-                            tx(m.name, T.Size.costRow, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.7)
+                            Capsule().fill(costFill(p.colors)).frame(width: 8, height: 26).opacity(costShades[min(i, 3)]).pagePop().padding(.trailing, 14)
+                            RollLine(line: m.name) { tx($0, T.Size.costRow, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.7) }
                             Spacer(minLength: 12)
-                            num(Money.text(m.usd), T.Size.costRow, weight: .semibold).foregroundStyle(T.text).fixedSize()
+                            RollFigure(figure: Figure(Money.text(m.usd), T.Size.costRow, weight: .semibold, ink: .flat(T.text)), align: .trailing) { $0.fixedSize() }
                         }
-                        .frame(height: 40)
+                        .frame(height: 40).pageText()
                     }
                 }
             }
             .padding(.top, 14)
-            Slots(count: p.daily.count) { i in
-                let mx = max(p.daily.max() ?? 0, 0.0001)
-                let v = p.daily[i]
-                let today = i == p.daily.count - 1
-                if p.isZero {
-                    RoundedRectangle(cornerRadius: many ? 4.5 : 5, style: .continuous).fill(T.ink(0.12)).frame(width: many ? 9 : 30, height: 10)
-                } else {
-                    RollingValue(value: v / mx, delay: barDelay(i, of: p.daily.count)) { k in
-                        RoundedRectangle(cornerRadius: many ? 4.5 : 10, style: .continuous).fill(costFill(p.colors))
-                            .frame(width: many ? 9 : 30, height: max(many ? 9 : 10, 120 * CGFloat(k)))
-                            .opacity(today ? 1 : 0.5)
-                            .shadow(color: today ? p.colors.0.opacity(0.5) : .clear, radius: 9)
-                    }
+            BarRow(pieces: pieces, count: p.daily.count) { bars }
+                .frame(maxHeight: .infinity).pageRise()
+            DayRow(labels: labels, size: T.Size.meta) { DayLabels(labels: labels) }.frame(height: 30).pageText().padding(.top, 8)
+        }
+        .padding(.top, 30).padding(.horizontal, 38).padding(.bottom, 26)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var peak: Double { max(provider.daily.max() ?? 0, 0.0001) }
+    private var width: CGFloat { many ? 9 : 30 }
+    private func height(_ v: Double) -> CGFloat { provider.isZero ? 10 : max(many ? 9 : 10, 120 * CGFloat(v / peak)) }
+
+    /// 停着的样子。
+    private var bars: some View {
+        let p = provider
+        return Slots(count: p.daily.count) { i in
+            let today = i == p.daily.count - 1
+            if p.isZero {
+                RoundedRectangle(cornerRadius: many ? 4.5 : 5, style: .continuous).fill(T.ink(0.12)).frame(width: width, height: 10)
+            } else {
+                Arriving(delay: barDelay(i, of: p.daily.count)) { k in
+                    RoundedRectangle(cornerRadius: many ? 4.5 : 10, style: .continuous).fill(costFill(p.colors))
+                        .frame(width: width, height: height(p.daily[i] * k))
+                        .opacity(today ? 1 : 0.5)
+                        .shadow(color: today ? p.colors.0.opacity(0.5) : .clear, radius: 9)
                 }
             }
-            .frame(maxHeight: .infinity)
-            DayLabels(labels: labels).frame(height: 30).padding(.top, 8)
+        }
+    }
+    private func pieces(_ size: CGSize) -> [BarPiece] {
+        let p = provider, slot = size.width / CGFloat(max(1, p.daily.count))
+        return p.daily.enumerated().map { i, v in
+            let r = CGRect(x: slot * (CGFloat(i) + 0.5) - width / 2, y: size.height - height(v), width: width, height: height(v)), today = i == p.daily.count - 1
+            return BarPiece(day: i, source: p.name, rect: r, column: r, radius: many ? 4.5 : p.isZero ? 5 : 10, colors: .init(p.isZero ? (T.ink(0.12), T.ink(0.12)) : p.colors),
+                            opacity: p.isZero || today ? 1 : 0.5, glow: today && !p.isZero ? 0.5 : 0)
         }
     }
 }
 
 /// 柱子从左到右依次长起来，整排前后差 0.2 秒以内。
 func barDelay(_ i: Int, of count: Int) -> Double { min(0.03, 0.2 / Double(max(count, 1))) * Double(i) }
-

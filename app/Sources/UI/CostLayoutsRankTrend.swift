@@ -6,14 +6,14 @@ import SwiftUI
 let costHeroWidth: CGFloat = 464
 
 /// 花得最多的那家（同额按 Claude、Codex、Antigravity 的顺序）；没有花费时为 nil。
-private func leadProvider(_ vm: CostVM) -> CostVM.Provider? {
+func costLeadProvider(_ vm: CostVM) -> CostVM.Provider? {
     vm.providers.enumerated().filter { !$0.element.isZero }
         .max { ($0.element.total, -$0.offset) < ($1.element.total, -$1.offset) }?.element
 }
 
 /// 周期总额的颜色：花得最多的那家的颜色（Claude 橙、Codex 蓝、Antigravity 紫），深色主题上浅下深；没有花费时主文字色。
 func costLeadStyle(_ vm: CostVM) -> AnyShapeStyle {
-    guard let p = leadProvider(vm) else { return AnyShapeStyle(T.text) }
+    guard let p = costLeadProvider(vm) else { return AnyShapeStyle(T.text) }
     return AnyShapeStyle(LinearGradient(colors: T.numberColors(p.colors.0, p.colors.1), startPoint: .top, endPoint: .bottom))
 }
 
@@ -28,12 +28,11 @@ private struct CostHeroTotal: View {
     let vm: CostVM
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            tx(vm.periodName, T.Size.railLabel, bold: false).foregroundStyle(T.text2).frame(height: 32, alignment: .leading)
-            RollingValue(value: vm.total) { v in
-                costAmount(v, T.Size.costHeroTotal, dollar: 0.5, style: costLeadStyle(vm))
-                    .lineLimit(1).minimumScaleFactor(0.6).frame(height: 124, alignment: .leading)
-            }
-            .padding(.top, 6)
+            RollLine(line: vm.periodName) { tx($0, T.Size.railLabel, bold: false).foregroundStyle(T.text2).frame(height: 32, alignment: .leading) }.pageText()
+            let figure = Figure(amount: vm.total, T.Size.costHeroTotal, dollar: 0.5, ink: costLeadInk(vm))
+            RollFigure(figure: figure) { $0.lineLimit(1).minimumScaleFactor(0.6).frame(height: 124, alignment: .leading) }
+                .flowSpot(.total, .figure(figure, .leading))
+                .padding(.top, 6)
         }
     }
 }
@@ -49,8 +48,8 @@ struct CostRankLayout: View {
 
     var body: some View {
         HStack(spacing: Stage.gap) {
-            CostRankHero(vm: vm).frame(width: costHeroWidth, height: Stage.cardHeight).background(Panel())
-            CostRankLanes(vm: vm).frame(maxWidth: .infinity, maxHeight: .infinity).background(Panel())
+            CostRankHero(vm: vm).frame(width: costHeroWidth, height: Stage.cardHeight).background(Panel().flowSpot(.panel(0), .panel(32)))
+            CostRankLanes(vm: vm).frame(maxWidth: .infinity, maxHeight: .infinity).background(Panel().flowSpot(.panel(1), .panel(32)))
         }
     }
 }
@@ -68,7 +67,7 @@ struct CostRankHero: View {
         let peakName = isToday ? L("今天", "today") : vm.period == .month ? L("\(peakIdx + 1) 日", "day \(peakIdx + 1)") : TimeText.weekdayFull(short: dayLabel)
         return VStack(alignment: .leading, spacing: 0) {
             CostHeroTotal(vm: vm)
-            CostShareBar(providers: vm.providers).frame(height: 44).padding(.top, 44)
+            CostShareBar(providers: vm.providers).pageBar().frame(height: 44).padding(.top, 44)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 stat(L("日均", "Daily avg"), vm.total / Double(max(totals.count, 1)))
@@ -81,9 +80,10 @@ struct CostRankHero: View {
 
     private func stat(_ label: String, _ v: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            tx(label, T.Size.railLabel, bold: false).foregroundStyle(T.text2).lineLimit(1)
-            costAmount(v, T.Size.costStat).lineLimit(1).fixedSize()
+            RollLine(line: label) { tx($0, T.Size.railLabel, bold: false).foregroundStyle(T.text2).lineLimit(1) }
+            RollFigure(figure: Figure(amount: v, T.Size.costStat, ink: .flat(T.text))) { $0.lineLimit(1).fixedSize() }
         }
+        .pageText()
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -103,7 +103,7 @@ struct CostRankLanes: View {
             ForEach(Array(ranked.enumerated()), id: \.offset) { r, p in
                 CostRankLane(rank: r + 1, provider: p, ofLead: lead > 0 ? p.total / lead : 0, ofTotal: sum > 0 ? p.total / sum : 0, trackW: trackWidth)
                     .frame(height: 160)
-                    .overlay(alignment: .top) { if r > 0 { Rectangle().fill(T.ink(0.07)).frame(height: 1).padding(.horizontal, 40) } }
+                    .overlay(alignment: .top) { if r > 0 { Rectangle().fill(T.ink(0.07)).frame(height: 1).pageBar().padding(.horizontal, 40) } }
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -146,18 +146,18 @@ private struct CostRankLane: View {
     var body: some View {
         let p = provider
         ZStack(alignment: .topLeading) {
-            num("\(rank)", T.Size.costRankNo, weight: .heavy).foregroundStyle(T.text3).offset(x: 40, y: 24)
-            num(p.name, T.Size.costRankName, weight: .heavy).foregroundStyle(p.isZero ? T.text2 : T.text)
-                .lineLimit(1).minimumScaleFactor(0.8).frame(width: 250, alignment: .leading).offset(x: 108, y: 24)
-            num(percent, T.Size.railLabel, weight: .regular).foregroundStyle(T.text2).offset(x: 108, y: 70)
-            track.offset(x: Self.trackX, y: 30)
-            models.offset(x: Self.trackX, y: 106)
-            RollingValue(value: p.total) { v in
-                costAmount(v, T.Size.costRankAmount, style: AnyShapeStyle(p.isZero ? T.text3 : T.text))
-                    .lineLimit(1).minimumScaleFactor(0.6)       // 横条右端到面板右边只有 256 宽，五位数时缩小而不压到横条
+            num("\(rank)", T.Size.costRankNo, weight: .heavy).foregroundStyle(T.text3).pageText().offset(x: 40, y: 24)
+            RollLine(line: p.name) { num($0, T.Size.costRankName, weight: .heavy).foregroundStyle(p.isZero ? T.text2 : T.text).lineLimit(1).minimumScaleFactor(0.8) }
+                .flowSpot(.name(p.name), .text(num(p.name, T.Size.costRankName, weight: .heavy).foregroundStyle(p.isZero ? T.text2 : T.text)))
+                .frame(width: 250, alignment: .leading).offset(x: 108, y: 24)
+            num(percent, T.Size.railLabel, weight: .regular).foregroundStyle(T.text2).pageText().offset(x: 108, y: 70)
+            track.pageBar().offset(x: Self.trackX, y: 30)
+            models.pageText().offset(x: Self.trackX, y: 106)
+            RollFigure(figure: Figure(amount: p.total, T.Size.costRankAmount, ink: .flat(p.isZero ? T.text3 : T.text)), align: .trailing) {
+                $0.lineLimit(1).minimumScaleFactor(0.6)       // 横条右端到面板右边只有 256 宽，五位数时缩小而不压到横条
                     .frame(width: 240, alignment: .trailing)
             }
-                .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 40).offset(y: 18)
+                .pageText().frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 40).offset(y: 18)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -223,7 +223,7 @@ private struct CostRankLane: View {
                     HStack(spacing: 0) {
                         Circle().fill(p.colors.0).frame(width: 14, height: 14).opacity(costShades[min(i, 3)]).padding(.trailing, 10)
                         tx(m.name, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1)
-                        num(Money.text(m.usd), T.Size.meta, weight: .semibold).foregroundStyle(T.text).padding(.leading, 10)
+                        RollFigure(figure: Figure(Money.text(m.usd), T.Size.meta, weight: .semibold, ink: .flat(T.text))) { $0 }.padding(.leading, 10)
                     }
                     .fixedSize()
                 }
@@ -240,8 +240,8 @@ struct CostTrendLayout: View {
 
     var body: some View {
         HStack(spacing: Stage.gap) {
-            CostTrendHero(vm: vm).frame(width: costHeroWidth, height: Stage.cardHeight).background(Panel())
-            CostTrendChart(vm: vm).frame(maxWidth: .infinity, maxHeight: .infinity).background(Panel())
+            CostTrendHero(vm: vm).frame(width: costHeroWidth, height: Stage.cardHeight).background(Panel().flowSpot(.panel(0), .panel(32)))
+            CostTrendChart(vm: vm).frame(maxWidth: .infinity, maxHeight: .infinity).background(Panel().flowSpot(.panel(1), .panel(32)))
         }
     }
 }
@@ -257,14 +257,14 @@ struct CostTrendHero: View {
             ForEach(Array(vm.providers.prefix(3).enumerated()), id: \.offset) { i, p in
                 HStack(spacing: 0) {
                     Circle().fill(p.isZero ? AnyShapeStyle(T.ink(0.16)) : AnyShapeStyle(LinearGradient(colors: [p.colors.1, p.colors.0], startPoint: .top, endPoint: .bottom)))
-                        .frame(width: 18, height: 18).padding(.trailing, 14)
+                        .frame(width: 18, height: 18).pagePop().padding(.trailing, 14)
                     num(p.name, T.Size.costSourceName, weight: .heavy).foregroundStyle(p.isZero ? T.text2 : T.text).lineLimit(1)
+                        .flowSpot(.name(p.name), .text(num(p.name, T.Size.costSourceName, weight: .heavy).foregroundStyle(p.isZero ? T.text2 : T.text)))
                     Spacer(minLength: 12)
-                    costAmount(p.total, T.Size.costStat, dollarColor: p.isZero ? T.text3 : T.text2,
-                               style: AnyShapeStyle(p.isZero ? T.text3 : T.text)).lineLimit(1).fixedSize()
+                    RollFigure(figure: Figure(amount: p.total, T.Size.costStat, dollarColor: p.isZero ? T.text3 : T.text2, ink: .flat(p.isZero ? T.text3 : T.text)), align: .trailing) { $0.lineLimit(1).fixedSize() }.pageText()
                 }
                 .frame(height: 68)
-                .overlay(alignment: .top) { if i > 0 { Rectangle().fill(T.ink(0.07)).frame(height: 1) } }
+                .overlay(alignment: .top) { if i > 0 { Rectangle().fill(T.ink(0.07)).frame(height: 1).pageBar() } }
             }
         }
         .padding(.vertical, 32).padding(.horizontal, 40)
@@ -277,7 +277,53 @@ struct CostTrendChart: View {
     let vm: CostVM
 
     var body: some View {
-        Swap(key: vm.period) { chart }
+        GeometryReader { g in
+            Rolled(value: face(g.size), big: { $0.labels.count != $1.labels.count || $0.many != $1.many }, same: { $0.size != $1.size }) { a, b, p in
+                ZStack {
+                    chart.opacity(p < 1 ? 0 : 1)
+                    if p < 1 { TrendMorph(a: a, b: b, p: p).transition(.identity) }
+                }
+            }
+        }
+    }
+
+    /// 一种周期的整张图：柱子、每天合计、日期、今天那块浅底各在哪。
+    fileprivate struct Face: Equatable { var size: CGSize, many: Bool, pieces: [BarPiece], amounts: [Figure], labels: [String] }
+
+    private func face(_ size: CGSize) -> Face {
+        let many = vm.period == .month, totals = vm.dayTotals, n = totals.count
+        let raw = many ? (totals.max() ?? 0) : (vm.providers.flatMap(\.daily).max() ?? 0), peak = raw > 0 ? raw : 1
+        let edge: CGFloat = many ? 28 : 32, slot = (size.width - 2 * edge) / CGFloat(max(n, 1)), floor = size.height - 18 - 8 - 32 - 10
+        var pieces: [BarPiece] = []
+        for i in 0..<n {
+            let x = edge + slot * (CGFloat(i) + 0.5), today = i == n - 1, list = Array(vm.providers.prefix(3))
+            if many {
+                let parts = list.compactMap { p in p.daily.indices.contains(i) && p.daily[i] > 0 ? (p, p.daily[i]) : nil }, sum = parts.reduce(0) { $0 + $1.1 }
+                let h = max(34, 366 * CGFloat(sum / peak)) - 3 * CGFloat(max(parts.count - 1, 0))
+                let heights = parts.map { max(6, h * CGFloat($0.1 / sum)) }, whole = heights.reduce(0, +) + 3 * CGFloat(max(parts.count - 1, 0))
+                let column = CGRect(x: x - 17, y: floor - whole, width: 34, height: whole)
+                var y = floor
+                for (j, part) in parts.enumerated() {
+                    pieces.append(BarPiece(day: i, source: part.0.name, rect: CGRect(x: x - 17, y: y - heights[j], width: 34, height: heights[j]), column: column, radius: 17,
+                                           colors: .init(part.0.colors), opacity: today ? 1 : pastOpacity))
+                    y -= heights[j] + 3
+                }
+            } else {
+                let wide = CGFloat(list.count) * 52 + CGFloat(max(0, list.count - 1)) * 10
+                for (j, p) in list.enumerated() {
+                    let v = p.daily.indices.contains(i) ? p.daily[i] : 0, h = v <= 0 ? 52 : max(52, 318 * CGFloat(v / peak))
+                    let r = CGRect(x: x - wide / 2 + CGFloat(j) * 62, y: floor - h, width: 52, height: h)
+                    pieces.append(BarPiece(day: i, source: p.name, rect: r, column: r, radius: 26, colors: .init(v <= 0 ? (T.ink(0.10), T.ink(0.10)) : p.colors),
+                                           opacity: today || v <= 0 ? 1 : pastOpacity, glow: today && v > 0 ? 0.55 * costGlow : 0, glowRadius: 8))
+                }
+            }
+        }
+        return Face(size: size, many: many, pieces: pieces, amounts: many ? [] : totals.indices.map { amount($0, totals) }, labels: vm.dayLabels)
+    }
+
+    private func amount(_ i: Int, _ totals: [Double]) -> Figure {
+        let today = i == totals.count - 1
+        return Figure(amount: totals[i], today ? T.Size.costDayToday : T.Size.costDay, dollar: 0.7, ink: .flat(today ? T.text : T.text2))
     }
 
     private var chart: some View {
@@ -293,19 +339,19 @@ struct CostTrendChart: View {
                     if !many {
                         costAmount(totals[i], today ? T.Size.costDayToday : T.Size.costDay, dollar: 0.7,
                                    style: AnyShapeStyle(today ? T.text : T.text2))
-                            .lineLimit(1).fixedSize().frame(height: 40)
+                            .lineLimit(1).fixedSize().frame(height: 40).pageText()
                     }
                     Group {
                         if many { stack(day: i, peak: peak, today: today) } else { triple(day: i, peak: peak, today: today) }
                     }
-                    .frame(maxHeight: .infinity, alignment: .bottom).padding(.top, many ? 4 : 10)
+                    .frame(maxHeight: .infinity, alignment: .bottom).pageRise().padding(.top, many ? 4 : 10)
                     tx(vm.dayLabels.indices.contains(i) ? vm.dayLabels[i] : "", many ? T.Size.meta : T.Size.railLabel, bold: today)
                         .foregroundStyle(today ? T.text : T.text3).lineLimit(1).fixedSize()
-                        .frame(height: 32).padding(.top, 10)
+                        .frame(height: 32).pageText().padding(.top, 10)
                 }
                 .padding(.top, 10).padding(.bottom, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: many ? 22 : 32, style: .continuous).fill(today ? T.ink(0.055) : .clear))
+                .background(RoundedRectangle(cornerRadius: many ? 22 : 32, style: .continuous).fill(today ? T.ink(0.055) : .clear).pageRise())
             }
         }
         .padding(.top, 20).padding(.bottom, 18).padding(.horizontal, many ? 28 : 32)
@@ -319,7 +365,7 @@ struct CostTrendChart: View {
                 if v <= 0 {
                     Capsule().fill(T.ink(0.10)).frame(width: 52, height: 52)
                 } else {
-                    RollingValue(value: v / peak, delay: barDelay(i, of: vm.dayTotals.count)) { k in
+                    Arriving(delay: barDelay(i, of: vm.dayTotals.count)) { go in let k = go * v / peak
                         Capsule().fill(LinearGradient(colors: [p.colors.1, p.colors.0], startPoint: .top, endPoint: .bottom))
                             .frame(width: 52, height: max(52, 318 * CGFloat(k)))
                             .opacity(today ? 1 : pastOpacity)
@@ -337,8 +383,8 @@ struct CostTrendChart: View {
             return v > 0 ? (v, p.colors) : nil
         }
         let sum = parts.reduce(0) { $0 + $1.0 }
-        return RollingValue(value: sum / peak, delay: barDelay(i, of: vm.dayTotals.count)) { k in
-            let h = max(34, 366 * CGFloat(k)) - 3 * CGFloat(max(parts.count - 1, 0))
+        return Arriving(delay: barDelay(i, of: vm.dayTotals.count)) { go in
+            let k = go * sum / peak, h = max(34, 366 * CGFloat(k)) - 3 * CGFloat(max(parts.count - 1, 0))
             VStack(spacing: 3) {
                 ForEach(Array(parts.enumerated().reversed()), id: \.offset) { _, part in
                     Rectangle().fill(LinearGradient(colors: [part.1.1, part.1.0], startPoint: .top, endPoint: .bottom))
@@ -348,5 +394,46 @@ struct CostTrendChart: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
         .opacity(today ? 1 : pastOpacity)
+    }
+}
+
+/// 趋势图从一种周期走到另一种：柱子裂开或并拢，今天那块浅底滑过去，每天合计翻走、翻进来。
+private struct TrendMorph: View {
+    let a: CostTrendChart.Face, b: CostTrendChart.Face, p: Double
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            let x = today(a), y = today(b), r = CGRect(x: blend(x.minX, y.minX, p), y: x.minY, width: blend(x.width, y.width, p), height: x.height)
+            RoundedRectangle(cornerRadius: blend(a.many ? 22 : 32, b.many ? 22 : 32, p), style: .continuous).fill(T.ink(0.055)).frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY)
+            BarMorph(from: a.pieces, to: b.pieces, p: p)
+            Canvas { ctx, _ in
+                if a.many == b.many, a.amounts.count == b.amounts.count {
+                    for i in b.amounts.indices { RollGlyphs.draw(ctx, a.amounts[i], b.amounts[i], p, in: spot(b, i), align: .center) }
+                } else {
+                    for i in a.amounts.indices { PageTravel.write(ctx, .figure(a.amounts[i], .center), .figure(a.amounts[i], .center), 1, in: spot(a, i), show: 1 - unit(p / 0.4)) }
+                    for i in b.amounts.indices { PageTravel.write(ctx, .figure(b.amounts[i], .center), .figure(b.amounts[i], .center), 1, in: spot(b, i), show: unit((p - 0.55) / 0.4)) }
+                }
+            }
+            if a.many == b.many { labels(b) } else {
+                labels(a).modifier(Flip(show: 1 - unit(p / 0.4), up: true))
+                labels(b).modifier(Flip(show: unit((p - 0.55) / 0.4), up: false))
+            }
+        }
+        .frame(width: b.size.width, height: b.size.height, alignment: .topLeading)
+    }
+
+    private func edge(_ f: CostTrendChart.Face) -> CGFloat { f.many ? 28 : 32 }
+    private func slot(_ f: CostTrendChart.Face) -> CGFloat { (f.size.width - 2 * edge(f)) / CGFloat(max(1, f.labels.count)) }
+    private func today(_ f: CostTrendChart.Face) -> CGRect { CGRect(x: f.size.width - edge(f) - slot(f), y: 20, width: slot(f), height: f.size.height - 38) }
+    private func spot(_ f: CostTrendChart.Face, _ i: Int) -> CGRect { CGRect(x: edge(f) + slot(f) * CGFloat(i), y: 30, width: slot(f), height: 40) }
+    private func labels(_ f: CostTrendChart.Face) -> some View {
+        ZStack {
+            ForEach(Array(f.labels.enumerated()), id: \.offset) { i, s in
+                let now = i == f.labels.count - 1
+                tx(s, f.many ? T.Size.meta : T.Size.railLabel, bold: now).foregroundStyle(now ? T.text : T.text3).lineLimit(1).fixedSize()
+                    .position(x: edge(f) + slot(f) * (CGFloat(i) + 0.5), y: 16)
+            }
+        }
+        .frame(width: f.size.width, height: 32).offset(y: f.size.height - 58)
     }
 }

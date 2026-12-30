@@ -129,8 +129,9 @@ struct SideRail<Top: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             top
             Spacer(minLength: 0)
-            num(TimeText.clock(now), T.Size.railClock, weight: .heavy).foregroundStyle(T.text)
-            tx(TimeText.date(now), T.Size.meta, bold: false).foregroundStyle(T.text2).padding(.top, 2)
+            let clock = num(TimeText.clock(now), T.Size.railClock, weight: .heavy).foregroundStyle(T.text), date = tx(TimeText.date(now), T.Size.meta, bold: false).foregroundStyle(T.text2)
+            clock.flowSpot(.clock, .text(clock))
+            date.flowSpot(.date, .text(date)).padding(.top, 2)
         }
         .frame(width: Stage.railWidth, alignment: .leading)
         .padding(.top, 26).padding(.bottom, 28)
@@ -152,7 +153,7 @@ struct WarnLine: View {
 
 /// 左栏里的一条分隔线。
 struct RailDivider: View {
-    var body: some View { Rectangle().fill(T.ink(0.10)).frame(width: 204, height: 1).padding(.vertical, 16) }
+    var body: some View { Rectangle().fill(T.ink(0.10)).frame(width: 204, height: 1).pageBar().padding(.vertical, 16) }
 }
 
 /// 2304×528 画布的几何常量。
@@ -171,8 +172,9 @@ struct ClockLabel: View {
     let now: Date
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            num(TimeText.clock(now), T.Size.clock, weight: .heavy).foregroundStyle(T.text).flowText().smallClock(\.clock)
-            tx(TimeText.date(now), T.Size.clockDate, bold: false).foregroundStyle(T.textOnCover).flowText(dx: 120).smallClock(\.date)
+            let clock = num(TimeText.clock(now), T.Size.clock, weight: .heavy).foregroundStyle(T.text), date = tx(TimeText.date(now), T.Size.clockDate, bold: false).foregroundStyle(T.textOnCover)
+            clock.flowText().smallClock(\.clock).flowSpot(.clock, .text(clock))
+            date.flowText(dx: 120).smallClock(\.date).flowSpot(.date, .text(date))
         }
         .modifier(HiddenWhileShrinking())
     }
@@ -377,7 +379,7 @@ struct ProgressBar: View {
     /// 换歌、开始播放时的样子：条子被颜色前沿顶起一段弧，或从左边长出来。起止两头和 `resting` 一致。
     private var moving: some View {
         let knob = height + 10, k = from == nil ? 1 : flow.meter
-        let progress = blend(from?.progress ?? vm.progress, vm.progress, k), grow = flow.scene < 1 ? flow.barGrow : 1
+        let progress = blend(from?.progress ?? vm.progress, vm.progress, k), grow = (flow.scene < 1 ? flow.barGrow : 1) * flow.page
         let elapsed = blend(from?.elapsed ?? vm.elapsed, vm.elapsed, k)
         let left = blend(max(0, (from?.duration ?? 0) - (from?.elapsed ?? 0)), max(0, vm.duration - vm.elapsed), k)
         return VStack(spacing: 10) {
@@ -449,9 +451,29 @@ struct QuotaRing: View {
     let showUsed: Bool
     /// 一张卡里几圈依次画出来的先后。
     var delay: Double = 0
+    /// 是这家的第几圈，翻页时好对上。
+    var index = 0
+    /// 数值变了时圆环鼓一下（一个鼓包，过去就停）。
+    var bump: Double = 0
+
+    /// 只看比例：重置时间每次刷新会差几秒，不算变化。
+    private struct Face: Equatable {
+        var fraction: Double, used: Double?, resetsAt: Date?
+        static func == (a: Self, b: Self) -> Bool { a.fraction == b.fraction }
+    }
+
     var body: some View {
-        let frac = ((showUsed ? card.used : card.remaining) ?? 0) / 100
-        RollingValue(value: frac, delay: delay) { ring($0) }
+        let frac = ((showUsed ? card.used : card.remaining) ?? 0) / 100, (c1, c2) = QuotaColors.colors(for: card.id)
+        let reset = { (a: Face, b: Face) in QuotaReset.happened(used: (a.used, b.used), at: (a.resetsAt, b.resetsAt)) }
+        Rolled(value: Face(fraction: frac, used: card.used, resetsAt: card.resetsAt), big: reset) { a, b, p in
+            Arriving(delay: delay) { k in
+                // 重置：一边补满一边转一圈。
+                if p < 1 {
+                    ring(blend(a.fraction, b.fraction, p)).rotationEffect(.degrees(reset(a, b) ? 360 * p : 0)).scaleEffect(1 + bump * sin(.pi * p)).transition(.identity)
+                } else { ring(b.fraction * k).transition(.identity) }
+            }
+        }
+        .flowSpot(.ring(card.provider, index), .ring(RingLook(line: line, fraction: frac, a: c1, b: c2, card: card.id, used: card.used, resetsAt: card.resetsAt, missing: card.remaining == nil)))
     }
 
     private func ring(_ frac: Double) -> some View {
@@ -474,11 +496,13 @@ struct ArcRing: View {
     let colors: (Color, Color)
     let diameter: CGFloat
     let line: CGFloat
+    /// 翻页时轨道和弧头圆点的投影淡掉多少；平时都是 1。
+    var track = 1.0, dot = 1.0
     var body: some View {
         let (c1, c2) = colors
         let r = diameter / 2
         ZStack {
-            Circle().stroke(c1.opacity(T.palette.isLight ? 0.26 : 0.16), lineWidth: line)
+            Circle().stroke(c1.opacity((T.palette.isLight ? 0.26 : 0.16) * track), lineWidth: line)
             Circle().trim(from: 0, to: max(0.001, fraction))
                 .stroke(AngularGradient(colors: [c1, c2], center: .center, startAngle: .degrees(0), endAngle: .degrees(360 * max(0.001, fraction))),
                         style: StrokeStyle(lineWidth: line, lineCap: .round))
@@ -486,7 +510,7 @@ struct ArcRing: View {
                 .shadow(color: c1.opacity(0.45), radius: 10)
             let a = (-90 + 360 * fraction) * .pi / 180
             Circle().fill(c2).frame(width: line, height: line)
-                .shadow(color: T.shadow(0.55), radius: 5, x: 3 * cos(a + .pi / 2), y: 3 * sin(a + .pi / 2))
+                .shadow(color: T.shadow(0.55 * dot), radius: 5, x: 3 * cos(a + .pi / 2), y: 3 * sin(a + .pi / 2))
                 .offset(x: r * cos(a), y: r * sin(a))
         }
         .frame(width: diameter, height: diameter)
@@ -508,6 +532,7 @@ struct GlowBar: View {
             }
         }
         .frame(height: height)
+        .pageBar()
     }
 }
 
@@ -521,9 +546,9 @@ struct LegendRow: View {
         let (c1, c2) = QuotaColors.colors(for: card.id)
         HStack(alignment: .center, spacing: 16) {
             Capsule().fill(card.value == .missing ? AnyShapeStyle(c1.opacity(0.35)) : AnyShapeStyle(LinearGradient(colors: [c1, c2], startPoint: .top, endPoint: .bottom)))
-                .frame(width: 6, height: 64)
+                .frame(width: 6, height: 64).pagePop()
             VStack(alignment: .leading, spacing: 4) {
-                tx(card.title, T.Size.name).foregroundStyle(card.value == .missing ? T.text2 : T.text).lineLimit(1).minimumScaleFactor(0.86)
+                tx(card.title, T.Size.name).foregroundStyle(card.value == .missing ? T.text2 : T.text).lineLimit(1).minimumScaleFactor(0.86).pageText()
                 HStack(spacing: 10) {
                     switch card.value {
                     case .missing:
@@ -535,18 +560,19 @@ struct LegendRow: View {
                         let full = TimeText.reset(card.resetsAt, now: now)
                         let short = TimeText.reset(card.resetsAt, now: now, short: true)
                         ViewThatFits(in: .horizontal) {
-                            ForEach(Array(Set([full, short])).sorted { $0.count > $1.count }, id: \.self) { text in
-                                HStack(spacing: 10) {
-                                    tx(text, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).fixedSize()
-                                    if card.pace(now: now)?.fast == true { FastBadge() }
+                            ForEach(Array(Array(Set([full, short])).sorted { $0.count > $1.count }.enumerated()), id: \.offset) { _, text in
+                                HStack(spacing: 0) {
+                                    ResetLine(line: text, at: card.resetsAt) { tx($0, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).fixedSize() }
+                                    FastMark(on: card.pace(now: now)?.fast == true)
                                 }
                             }
                         }
                     }
                 }
+                .pageText()
             }
             .layoutPriority(1)
-            if showNumber { number(c1, c2).padding(.leading, 24) }   // 紧跟在名字后面，不推到最右边
+            if showNumber { number(c1, c2).pageText().padding(.leading, 24) }   // 紧跟在名字后面，不推到最右边
         }
     }
 
@@ -559,7 +585,7 @@ struct LegendRow: View {
                     .lineLimit(1).minimumScaleFactor(0.6)   // 64×0.6≈38，仍大于最小字号 24
             case .percent:
                 HStack(alignment: .lastTextBaseline, spacing: 2) {
-                    num("\(QuotaNumbers.percent((showUsed ? card.used : card.remaining) ?? 0))", T.Size.bigNumber, weight: .heavy)
+                    RollFigure(figure: Figure("\(QuotaNumbers.percent((showUsed ? card.used : card.remaining) ?? 0))", T.Size.bigNumber, weight: .heavy, ink: .fade(T.numberColors(c1, c2)))) { $0 }
                     num("%", T.Size.unit).foregroundStyle(T.unitColor(c1, c2))
                 }
                 .foregroundStyle(LinearGradient(colors: T.numberColors(c1, c2), startPoint: .top, endPoint: .bottom))
@@ -572,14 +598,13 @@ struct LegendRow: View {
 struct RingNumber: View {
     let value: Double
     let c1: Color, c2: Color
+    var provider = ""
     private let widen: CGFloat = 1.08
     var body: some View {
-        RollingValue(value: value) { v in
-            num("\(QuotaNumbers.percent(v))", T.Size.quotaHero, weight: .heavy)
-                .foregroundStyle(LinearGradient(colors: T.numberColors(c1, c2), startPoint: .top, endPoint: .bottom))
-                .lineLimit(1).fixedSize()
-        }
-        .scaleEffect(x: widen, y: 1)
+        let figure = Figure("\(QuotaNumbers.percent(value))", T.Size.quotaHero, weight: .heavy, ink: .fade(T.numberColors(c1, c2)))
+        RollFigure(figure: figure, align: .center) { $0.lineLimit(1).fixedSize() }
+            .scaleEffect(x: widen, y: 1)
+            .flowSpot(.number(provider), .figure(figure, .center, stretch: widen))
     }
 }
 
@@ -618,12 +643,24 @@ struct RingCenter: View {
         let (c1, c2) = QuotaColors.colors(for: card.id)
         return VStack(spacing: 0) {
             if let value = showUsed ? card.used : card.remaining {
-                RingNumber(value: value, c1: c1, c2: c2)
+                RingNumber(value: value, c1: c1, c2: c2, provider: card.provider)
             } else {
                 tx(L("暂无", "None"), T.Size.meta, bold: false).foregroundStyle(T.text3)
             }
         }
         .frame(width: width)
+    }
+}
+
+/// 「偏快」小牌：来了从小变大，走了收掉。
+struct FastMark: View {
+    let on: Bool
+    var body: some View {
+        Rolled(value: on) { a, b, p in
+            // 收掉时宽度一起收，同一组里别的字不会最后跳一下。
+            if b, a || p == 1 { FastBadge().padding(.leading, 10) }
+            else if a || b { Squash(k: b ? p : 1 - p, across: true) { FastBadge().scaleEffect(max(0.0001, b ? p : 1 - p), anchor: .leading).padding(.leading, 10) }.transition(.identity) }
+        }
     }
 }
 
@@ -647,7 +684,7 @@ struct QuotaHero: View {
         ZStack {
             QuotaRing(card: card, diameter: diameter, line: line, now: now, showUsed: showUsed)
             if let value = showUsed ? card.used : card.remaining {
-                RingNumber(value: value, c1: c1, c2: c2)
+                RingNumber(value: value, c1: c1, c2: c2, provider: card.provider)
                     .frame(width: diameter - line * 2 - 12)
             } else {
                 tx(L("暂无数据", "No data"), T.Size.meta, bold: false).foregroundStyle(T.text3)
@@ -674,6 +711,7 @@ struct ColorBadge: View {
             .padding(.horizontal, 12).padding(.vertical, 3)
             .background(Capsule().fill(LinearGradient(colors: [colors.1, colors.0], startPoint: .topLeading, endPoint: .bottomTrailing)))
             .shadow(color: colors.0.opacity(0.35), radius: 8)
+            .pagePop()
     }
 }
 
@@ -691,13 +729,14 @@ struct CycleBar: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     tx((9000...12000).contains(w) ? L("本周已过", "Week elapsed") : ((240...360).contains(w) ? L("这 5 小时已过", "5h window elapsed") : L("本周期已过", "Period elapsed")), T.Size.meta)
                         .foregroundStyle(T.text)
-                    num("\(QuotaNumbers.percent(elapsed * 100))%", T.Size.meta, weight: .bold)
-                        .foregroundStyle(LinearGradient(colors: T.numberColors(c1, c2), startPoint: .top, endPoint: .bottom))
+                    RollFigure(figure: Figure("\(QuotaNumbers.percent(elapsed * 100))%", T.Size.meta, ink: .fade(T.numberColors(c1, c2)))) { $0 }
                     Spacer(minLength: 8)
-                    tx((soon ? L("快重置了 · ", "Resetting soon · ") : "") + L("还剩 ", "") + TimeText.left(until: r, now: now) + L("", " left"), T.Size.meta, bold: false)
-                        .foregroundStyle(soon ? T.warn : T.text2).lineLimit(1)
+                    ResetLine(line: (soon ? L("快重置了 · ", "Resetting soon · ") : "") + L("还剩 ", "") + TimeText.left(until: r, now: now) + L("", " left"), at: r, align: .trailing) {
+                        tx($0, T.Size.meta, bold: false).foregroundStyle(soon ? T.warn : T.text2).lineLimit(1)
+                    }
                 }
-                GlowBar(fraction: elapsed, colors: (c1, c2))
+                .pageText()
+                RollingValue(value: elapsed, slack: 0.02) { GlowBar(fraction: $0, colors: (c1, c2)) }
             }
         }
     }

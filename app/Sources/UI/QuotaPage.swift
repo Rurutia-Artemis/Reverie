@@ -19,12 +19,7 @@ struct QuotaPage: View {
     }
 
     private var background: some View {
-        ZStack {
-            T.bg
-            RadialGradient(colors: [Color(hex: 0xFF6A3D, T.palette.glowWarm), .clear], center: UnitPoint(x: 0.2, y: 1.0), startRadius: 0, endRadius: 700)
-            RadialGradient(colors: [Color(hex: 0x2F7BFF, T.palette.glowCool), .clear], center: UnitPoint(x: 0.55, y: 0.0), startRadius: 0, endRadius: 640)
-            RadialGradient(colors: [Color(hex: 0x7B5CFF, T.palette.glowCool), .clear], center: UnitPoint(x: 0.9, y: 1.0), startRadius: 0, endRadius: 700)
-        }
+        PageBackdrop(kind: .quota).pageBack()
     }
 
     // MARK: 左栏
@@ -37,37 +32,37 @@ struct QuotaPage: View {
     private var staleMinutes: Int? { vm.stale.values.max() }
 
     @ViewBuilder private var railTop: some View {
-        tx("Usage", T.Size.pageTitle).foregroundStyle(T.text)
+        tx("Usage", T.Size.pageTitle).foregroundStyle(T.text).pageText()
         if let m = staleMinutes {
-            WarnLine(text: L("刷新失败", "Refresh failed")).padding(.top, 8)
+            WarnLine(text: L("刷新失败", "Refresh failed")).pageText().padding(.top, 8)
             tx(m < 0 ? L("更新时间未知", "Last update unknown") : L("已过期 " + TimeText.ago(m).replacingOccurrences(of: "前", with: ""), "Stale · " + TimeText.ago(m)), T.Size.meta, bold: false)
-                .foregroundStyle(T.text2).padding(.top, 2)
+                .foregroundStyle(T.text2).pageText().padding(.top, 2)
         } else if let m = vm.updatedMinutes {
-            tx(L("更新于 ", "Updated ") + TimeText.ago(m), T.Size.meta, bold: false).foregroundStyle(T.text2).padding(.top, 8)
+            tx(L("更新于 ", "Updated ") + TimeText.ago(m), T.Size.meta, bold: false).foregroundStyle(T.text2).pageText().padding(.top, 8)
         }
-        if staleMinutes == nil, fastCount > 0 {
-            WarnLine(text: L("\(fastCount) 项偏快", "\(fastCount) running fast")).padding(.top, 10)
-        }
+        WarnRoom(text: staleMinutes == nil && fastCount > 0 ? L("\(fastCount) 项偏快", "\(fastCount) running fast") : nil, top: 10)
         RailDivider()
         if let p = loginNeeded {
             VStack(alignment: .leading, spacing: 2) {
                 tx(p, T.Size.meta).foregroundStyle(T.text).lineLimit(1)
                 tx(L("需要重新登录", "Sign in again"), T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1)
             }
+            .pageText()
             Button { onLogin(p) } label: {
                 tx(L("重新登录", "Sign in"), T.Size.meta).foregroundStyle(Color(hex: 0x1A1206))
                     .padding(.horizontal, 22).padding(.vertical, 8)
                     .background(Capsule().fill(Color(hex: 0xFFC04D)))
                     .contentShape(Rectangle().inset(by: -14))
             }
-            .buttonStyle(PressStyle())
+            .buttonStyle(PressStyle()).pagePop()
             .padding(.top, 12)
         } else if let todayCost {
             Button { onSelectPage(Page.cost.rawValue) } label: {
                 HStack(alignment: .lastTextBaseline, spacing: 10) {
-                    tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2)
-                    num(Money.text(todayCost), T.Size.railValue2, weight: .bold).foregroundStyle(T.text)
-                    Image(systemName: "chevron.right").font(.system(size: 20, weight: .bold)).foregroundStyle(T.text3)
+                    let label = tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2), figure = Figure(Money.text(todayCost), T.Size.railValue2, ink: .flat(T.text))
+                    label.flowSpot(.todayLabel, .text(label))
+                    RollFigure(figure: figure) { $0 }.flowSpot(.today, .figure(figure, .leading))
+                    Image(systemName: "chevron.right").font(.system(size: 20, weight: .bold)).foregroundStyle(T.text3).pagePop()
                 }
                 .frame(height: 48, alignment: .leading)
                 .contentShape(Rectangle().inset(by: -12))
@@ -92,7 +87,7 @@ struct QuotaPage: View {
                 let inset = QuotaLayout.leadingInset(widths: widths, available: Double(Stage.cardsRight - Stage.cardsX), gap: Double(Stage.gap))
                 HStack(alignment: .top, spacing: Stage.gap) {
                     ForEach(Array(g.enumerated()), id: \.offset) { i, group in
-                        ProviderTile(provider: group.provider, cards: group.cards, vm: vm, width: CGFloat(widths[i]))
+                        ProviderTile(provider: group.provider, cards: group.cards, vm: vm, width: CGFloat(widths[i]), index: i)
                     }
                 }
                 .padding(.leading, Stage.cardsX + CGFloat(inset)).padding(.top, Stage.cardTop)
@@ -127,6 +122,7 @@ struct ProviderTile: View {
     /// 网格积木复用时传积木的高、不自带底板（积木外层已有 Panel）；plan 传 .some(nil) 表示不显示套餐牌。默认值即原版。
     var height: CGFloat = Stage.cardHeight
     var framed: Bool = true
+    var index = 0
     var plan: String?? = nil
 
     private var ringCards: [QuotaCard] { cards.filter(\.isRing) }
@@ -143,20 +139,21 @@ struct ProviderTile: View {
         }
         .padding(28)
         .frame(width: width, height: height, alignment: .topLeading)
-        .background { if framed { Panel() } }
+        .background { if framed { Panel().flowSpot(.panel(index), .panel(32)) } }
         .saturation(staleMinutes == nil ? 1 : 0.35)
         .opacity(staleMinutes == nil ? 1 : 0.8)
     }
 
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            num(provider, T.Size.provider, weight: .heavy).foregroundStyle(T.text)
+            let name = num(provider, T.Size.provider, weight: .heavy).foregroundStyle(T.text)
+            name.flowSpot(.name(provider), .text(name))
             if let plan = plan ?? vm.plans[provider] { PlanBadge(text: plan, provider: provider) }
             Spacer(minLength: 8)
             if let problem = vm.problems[provider] {
-                tx(problem, T.Size.meta, bold: false).foregroundStyle(T.warn).lineLimit(1)
+                tx(problem, T.Size.meta, bold: false).foregroundStyle(T.warn).lineLimit(1).pageText()
             } else if let m = staleMinutes {
-                tx(m < 0 ? L("更新时间未知", "Last update unknown") : L("数据停在 ", "Data from ") + TimeText.ago(m), T.Size.meta, bold: false).foregroundStyle(T.warn).lineLimit(1)
+                tx(m < 0 ? L("更新时间未知", "Last update unknown") : L("数据停在 ", "Data from ") + TimeText.ago(m), T.Size.meta, bold: false).foregroundStyle(T.warn).lineLimit(1).pageText()
             }
         }
         .frame(height: 40)
@@ -198,7 +195,7 @@ struct ProviderTile: View {
     private func rings(outer: CGFloat, line: CGFloat, step: CGFloat) -> some View {
         ZStack {
             ForEach(Array(ringOrder.enumerated()), id: \.element.id) { i, c in
-                QuotaRing(card: c, diameter: outer - CGFloat(i) * step, line: line, now: vm.now, showUsed: vm.showUsed, delay: Double(i) * 0.06)
+                QuotaRing(card: c, diameter: outer - CGFloat(i) * step, line: line, now: vm.now, showUsed: vm.showUsed, delay: Double(i) * 0.06, index: i, bump: framed ? 0.03 : 0)
             }
         }
     }
@@ -221,14 +218,16 @@ private struct HeroLegend: View {
     var body: some View {
         let (c1, c2) = QuotaColors.colors(for: card.id)
         HStack(spacing: 16) {
-            Capsule().fill(LinearGradient(colors: [c1, c2], startPoint: .top, endPoint: .bottom)).frame(width: 6, height: 64)
+            Capsule().fill(LinearGradient(colors: [c1, c2], startPoint: .top, endPoint: .bottom)).frame(width: 6, height: 64).pagePop()
             VStack(alignment: .leading, spacing: 4) {
-                tx(card.title, T.Size.name).foregroundStyle(T.text).lineLimit(1)
-                HStack(spacing: 10) {
-                    tx(card.value == .missing ? L("暂无数据", "No data") : TimeText.reset(card.resetsAt, now: now), T.Size.meta, bold: false)
-                        .foregroundStyle(T.text2).lineLimit(1)
-                    if card.pace(now: now)?.fast == true { FastBadge() }
+                tx(card.title, T.Size.name).foregroundStyle(T.text).lineLimit(1).pageText()
+                HStack(spacing: 0) {
+                    ResetLine(line: card.value == .missing ? L("暂无数据", "No data") : TimeText.reset(card.resetsAt, now: now), at: card.resetsAt) {
+                        tx($0, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1)
+                    }
+                    FastMark(on: card.pace(now: now)?.fast == true)
                 }
+                .pageText()
             }
         }
         .fixedSize()

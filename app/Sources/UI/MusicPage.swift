@@ -38,6 +38,7 @@ struct MusicPage: View {
                 CoverView(art: vm.artwork, side: coverSide, radius: 32, squareLeading: coverStyle == .fullBleed, leadRadius: lead,
                           glow: vm.palette.glow, dimmed: !vm.playing)
             }
+            .flowSpot(.cover, .cover(vm.artwork, radius: 32, square: coverStyle == .fullBleed, dimmed: !vm.playing, glow: vm.palette.glow))
             .padding(.leading, inset).padding(.top, inset)
             MusicInfoColumn(vm: vm, actions: actions, showTranslation: showTranslation, faces: stage.textFaces, from: stage.from)
                 .frame(width: 640, height: 528 - 44 - 40, alignment: .topLeading)
@@ -89,6 +90,7 @@ struct MusicClockScene<Page: View>: View {
     let hint: String?
     let size: CGSize
     @ViewBuilder let page: Page
+    @Environment(\.pageFlow) private var turning
 
     var body: some View {
         let flow = stage.flow, shrink = flow.clockShrink
@@ -102,7 +104,8 @@ struct MusicClockScene<Page: View>: View {
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .backgroundPreferenceValue(SmallClockKey.self) { anchor in
             if flow.scene < 1 {
-                GeometryReader { g in SkyClock(now: now, hint: hint, size: size, shrink: shrink, small: small(anchor, g), under: flow.fromTop, part: flow.scene > 0 ? .scenery : .all).equatable() }.transition(.identity)
+                GeometryReader { g in SkyClock(now: now, hint: turning.staged ? nil : hint, size: size, shrink: shrink, small: small(anchor, g), under: flow.fromTop, part: flow.scene > 0 || turning.staged ? .scenery : .all, drain: turning.staged ? 1 - smooth((turning.weight - 0.82) / 0.17) : 0).equatable()
+                    .flowSpot(.sky, .sky(now)) }.transition(.identity)
             }
         }
         .overlayPreferenceValue(SmallClockKey.self) { anchor in

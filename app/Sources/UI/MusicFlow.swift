@@ -8,6 +8,8 @@ import SwiftUI
 
 struct SongFlow: Equatable {
     var scene = 1.0
+    /// 翻页时这一页的字露出多少（`PageFlow.text`）；不翻页是 1。
+    var page = 1.0
     /// 旧歌到新歌走了多少。
     var q = 0.0
     /// 1 往后换（新的从下面上来），-1 往回换（从上面下来）。
@@ -25,7 +27,7 @@ struct SongFlow: Equatable {
     var coverEdge: CGFloat = 0
 
     static let rest = SongFlow()
-    var busy: Bool { scene < 1 || q > 0 || late < 1 }
+    var busy: Bool { scene < 1 || page < 1 || q > 0 || late < 1 }
 
     init() {}
     init(size: CGSize, center: CGPoint) {
@@ -259,6 +261,7 @@ struct MusicFlowStage<Content: View>: View {
     @ViewBuilder let content: (FlowStageState, SongDeck) -> Content
     @Environment(\.motion) private var motion
     @Environment(\.flowProbe) private var probe
+    @Environment(\.pageFlow) private var page
     @SwiftUI.State private var deck = SongDeck()
     @SwiftUI.State private var position = 0.0
     @SwiftUI.State private var scene: Double
@@ -286,6 +289,8 @@ struct MusicFlowStage<Content: View>: View {
                 draw(clockPage || live.phase == .track ? deck.frame(position: p, scene: s, late: l, size: size, center: center) : still)
             }
             .onChange(of: Trigger(phase: live.phase, identity: live.identity, pending: live.coverPending), initial: true) { react() }
+            // 翻页途中先不换歌、不开始也不停，翻完马上接上。
+            .onChange(of: page.staged) { _, moving in if !moving { react() } }
             .onChange(of: RightKey(live)) { old, new in
                 // 歌已经换好、歌词才到：歌词自己进来，别的不动。
                 guard old.identity == new.identity, old.waiting, !new.waiting else { return }
@@ -302,6 +307,7 @@ struct MusicFlowStage<Content: View>: View {
 
     private func draw(_ state: FlowStageState) -> some View {
         var s = state
+        s.flow.page = page.text
         if let coverAbove { s.flow.fromTop = true; s.flow.coverEdge = coverAbove }
         return content(s, deck).environment(\.songFlow, s.flow)
     }
@@ -325,6 +331,7 @@ struct MusicFlowStage<Content: View>: View {
     }
 
     private func react() {
+        guard !page.staged else { return }
         guard deck.latest.phase == .track else {
             _ = deck.next(at: Date())
             if clockPage { move { scene = 0 } }
@@ -385,6 +392,7 @@ private struct FlowText: ViewModifier {
             // 逐字画时系统不再按行高缩字，所以排版仍由原来那份（不画）决定，逐字的那份按它的宽度等比缩，字号不跳。
             content.hidden().overlay(alignment: .topLeading) {
                 GeometryReader { g in
+                    if PageAudit.on, flow.page < 1 { PageAudit.see(.fixed, g.frame(in: .named(PageAudit.space)), show: flow.page, name: "song") }
                     content.fixedSize()
                         .textRenderer(FlowGlyphs(flow: flow, role: role, origin: CGPoint(x: origin.x + dx, y: origin.y + dy), amp: amp, late: late ? flow.late : 1, room: g.size.width))
                 }
@@ -400,7 +408,7 @@ private struct FlowText: ViewModifier {
 
     /// 这一处现在露出多少（1 完整，0 完全翻走）。
     static func shown(_ flow: SongFlow, _ role: FlowRole, _ d: Double) -> Double {
-        let enter = flow.scene < 1 ? flow.entered(d) : 1
+        let enter = (flow.scene < 1 ? flow.entered(d) : 1) * flow.page
         switch role {
         case .steady: return enter
         case .leaving: return enter * (1 - flow.passed(d))
@@ -455,7 +463,7 @@ private struct FlowPop: ViewModifier {
     func body(content: Content) -> some View {
         content.visualEffect { [flow] v, g in
             let r = g.frame(in: .named(FlowSpace.name)), d = flow.distance(CGPoint(x: r.midX, y: r.midY))
-            let f = flow.nudge(d), s = flow.scene < 1 ? flow.popped(d) : 1
+            let f = flow.nudge(d), s = (flow.scene < 1 ? flow.popped(d) : 1) * flow.page
             return v.scaleEffect(max(0.0001, s * (1 + 0.2 * f))).offset(y: -flow.dir * f * 40)
         }
     }

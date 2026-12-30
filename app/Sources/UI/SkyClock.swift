@@ -214,6 +214,8 @@ struct SkyNumerals: View, Animatable {
     /// 小时间在封面下面：日期要绕过封面和数字走。
     var under = false
     var date = ""
+    /// 倒影收掉多少：翻到别的页时数字一走倒影就从下往上收干净。
+    var drain = 0.0
     let size: CGSize
 
     var animatableData: AnimatablePair<Double, Double> {
@@ -267,7 +269,8 @@ struct SkyNumerals: View, Animatable {
 
     private func reflection(_ ctx: GraphicsContext, _ s: SkyLayout, line: Bool = true) {
         // 竖屏的日期要从水面升上来：倒影先从下往上收干净，给它让路（停止时日期走了倒影才回来）。
-        let depth = min(s.size.height - s.horizon, s.digit * 0.72) * (s.stacked ? 1 - smooth(shrink / 0.2) : 1)
+        let depth = min(s.size.height - s.horizon, s.digit * 0.72) * (s.stacked ? 1 - smooth(shrink / 0.2) : 1) * (1 - drain)
+        guard depth > 0.5 else { return }
         var cut = Path()
         for j in 0..<s.ripples {
             let step = depth / Double(s.ripples)
@@ -440,11 +443,12 @@ struct SkyClock: View, Equatable {
     var under = false
     var part = Layer.all
     enum Layer { case all, scenery, numerals }
+    var drain = 0.0
 
     /// 每秒刷新时，只要还是同一分钟就当没变，整块跳过。
     static func == (a: Self, b: Self) -> Bool {
         skyMinute(a.now) == skyMinute(b.now) && TimeText.date(a.now) == TimeText.date(b.now)
-            && a.hint == b.hint && a.size == b.size && a.shrink == b.shrink && a.small == b.small && a.under == b.under && a.part == b.part
+            && a.hint == b.hint && a.size == b.size && a.shrink == b.shrink && a.small == b.small && a.under == b.under && a.part == b.part && a.drain == b.drain
     }
 
     var body: some View {
@@ -454,7 +458,7 @@ struct SkyClock: View, Equatable {
                 if part == .all, roll >= 1 {
                     SkyNumerals(part: .digits, old: new, now: new, date: TimeText.date(now), size: size).resting.transition(.identity)
                 } else if part != .numerals {
-                    SkyNumerals(part: .reflection, old: old, now: new, roll: roll, shrink: shrink, small: small, size: size)
+                    SkyNumerals(part: .reflection, old: old, now: new, roll: roll, shrink: shrink, small: small, drain: drain, size: size)
                 }
                 if let hint, part != .numerals { hintText(hint) }
                 if part == .numerals || part == .all && roll < 1 {

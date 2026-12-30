@@ -146,7 +146,9 @@ struct GridBoardView: View {
             block(widget, in: rect)
                 .frame(width: rect.width, height: rect.height)
                 .background {
-                    if widget.surface == .card { Panel() }
+                    if widget.surface == .card {
+                        if page.role == .music { Panel() } else { Panel().flowSpot(.panel(page.widgets.firstIndex { $0.id == widget.id } ?? 0), .panel(32)) }
+                    }
                 }
                 .flowOrigin(rect.minX + T.Board.inset, rect.midY)
                 .modifier(CardRise(on: widget.surface == .card && widget.kind.isMusic, drop: engine.canvas.height - rect.minY + 40))
@@ -159,13 +161,7 @@ struct GridBoardView: View {
             let stage = data.stage ?? .rest(data.music, size: engine.canvas)
             FlowBackground(faces: stage.coverFaces, flow: stage.flow, size: engine.canvas, additionalShade: T.Board.coverShade)
         } else {
-            ZStack {
-                T.bg
-                RadialGradient(colors: [Color(hex: 0xFF6A3D, T.palette.glowWarm), .clear],
-                               center: .bottomLeading, startRadius: 0, endRadius: 760)
-                RadialGradient(colors: [Color(hex: 0x2F7BFF, T.palette.glowCool), .clear],
-                               center: .topTrailing, startRadius: 0, endRadius: 680)
-            }
+            PageBackdrop(kind: .board).pageBack()
         }
     }
 
@@ -192,6 +188,7 @@ struct GridBoardView: View {
                 CoverView(art: vm.artwork, side: side, height: fill == .crop ? rect.height : nil, squareLeading: fill == .flush || fill == .crop,
                           leadRadius: lead, glow: vm.palette.glow, dimmed: !vm.playing && vm.phase == .track)
             }
+                .flowSpot(.cover, .cover(data.music.artwork, radius: 32, square: fill == .flush || fill == .crop, dimmed: !data.music.playing && data.music.phase == .track, glow: data.music.palette.glow))
                 .padding(.leading, fill == .inset ? engine.grid.margin : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: fill == .none ? .center : .leading)
         case .musicControls:
@@ -264,36 +261,36 @@ private struct BoardStatusWidget: View {
         let stale = status.stale.values.max()
         VStack(alignment: .leading, spacing: 0) {
             if config.showTitle {
-                tx(title, T.Size.pageTitle).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.68)
+                tx(title, T.Size.pageTitle).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.68).pageText()
             }
             if config.showUpdated {
                 if let m = stale {
-                    WarnLine(text: L("刷新失败", "Refresh failed")).padding(.top, 8)
+                    WarnLine(text: L("刷新失败", "Refresh failed")).pageText().padding(.top, 8)
                     tx(m < 0 ? L("更新时间未知", "Last update unknown") : L("已过期 " + TimeText.ago(m).replacingOccurrences(of: "前", with: ""), "Stale · " + TimeText.ago(m)), T.Size.meta, bold: false)
-                        .foregroundStyle(T.text2).lineLimit(1).padding(.top, 2)
+                        .foregroundStyle(T.text2).lineLimit(1).pageText().padding(.top, 2)
                 } else if let m = status.updatedMinutes {
                     tx(L("更新于 ", "Updated ") + TimeText.ago(m), T.Size.meta, bold: false)
-                        .foregroundStyle(T.text2).lineLimit(1).padding(.top, 8)
+                        .foregroundStyle(T.text2).lineLimit(1).pageText().padding(.top, 8)
                 }
             }
             if config.showFastWarn, stale == nil {
                 let fast = status.cards.filter { $0.pace(now: data.now)?.fast == true }.count
-                if fast > 0 { WarnLine(text: L("\(fast) 项偏快", "\(fast) running fast")).padding(.top, 10) }
+                WarnRoom(text: fast > 0 ? L("\(fast) 项偏快", "\(fast) running fast") : nil, top: 10)
             }
             if config.showCostPeriodAndDelta {
-                PeriodSwitch(active: cost.period, onSelect: data.setPeriod).padding(.top, 10)
+                PeriodSwitch(active: cost.period, onSelect: data.setPeriod).pagePop().padding(.top, 10)
             }
             RailDivider()
             if config.showTodayCost, let today {
                 if spend {
-                    tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2)
-                    costMoney(today, T.Size.railValue).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.7)
+                    SpendToday(value: today)
                 } else {
                     Button(action: data.showCost) {
                         HStack(alignment: .lastTextBaseline, spacing: 10) {
-                            tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2)
-                            num(Money.text(today), T.Size.railValue2, weight: .bold).foregroundStyle(T.text)
-                            Image(systemName: "chevron.right").font(.system(size: 20, weight: .bold)).foregroundStyle(T.text3)
+                            let label = tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2), figure = Figure(Money.text(today), T.Size.railValue2, ink: .flat(T.text))
+                            label.flowSpot(.todayLabel, .text(label))
+                            RollFigure(figure: figure) { $0 }.flowSpot(.today, .figure(figure, .leading))
+                            Image(systemName: "chevron.right").font(.system(size: 20, weight: .bold)).foregroundStyle(T.text3).pagePop()
                         }
                         .frame(height: 48, alignment: .leading)
                         .contentShape(Rectangle().inset(by: -12))
@@ -302,10 +299,10 @@ private struct BoardStatusWidget: View {
                 }
             }
             if config.showCostPeriodAndDelta, let change = cost.weekChange {
-                tx(L("本周比上周", "vs last week"), T.Size.railLabel, bold: false).foregroundStyle(T.text2).padding(.top, 18)
+                tx(L("本周比上周", "vs last week"), T.Size.railLabel, bold: false).foregroundStyle(T.text2).pageText().padding(.top, 18)
                 let pct = Int((change * 100).rounded())
                 num((pct > 0 ? "+" : "") + "\(pct)%", T.Size.railValue2, weight: .heavy)
-                    .foregroundStyle(pct > 0 ? T.warn : T.good)
+                    .foregroundStyle(pct > 0 ? T.warn : T.good).pageText()
             }
         }
         // 原版左栏上半比一格高（消费页约 300），按原版字号往下排，不压缩。
@@ -326,23 +323,23 @@ private struct BoardStatusWidget: View {
         container {
             if config.showTitle {
                 tx(title, horizontal ? T.Size.pageTitle : min(T.Size.pageTitle, 36))
-                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.68)
+                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.68).pageText()
             }
             if horizontal { Spacer(minLength: 0) }
             if config.showUpdated {
                 if !status.stale.isEmpty {
                     Label(L("刷新失败", "Refresh failed"), systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(T.warn).font(.system(size: T.Size.meta)).lineLimit(1)
+                        .foregroundStyle(T.warn).font(.system(size: T.Size.meta)).lineLimit(1).pageText()
                 } else if let m = status.updatedMinutes, horizontal || size.width > 210 {
                     tx(L("更新于 ", "Updated ") + TimeText.ago(m), T.Size.meta, bold: false)
-                        .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.85)
+                        .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.85).pageText()
                 }
             }
             if config.showFastWarn, status.stale.isEmpty {
                 let fast = status.cards.filter { $0.pace(now: data.now)?.fast == true }.count
                 if fast > 0 {
                     tx(L("\(fast) 项偏快", "\(fast) running fast"), T.Size.meta)
-                        .foregroundStyle(T.warn).lineLimit(1).minimumScaleFactor(0.85)
+                        .foregroundStyle(T.warn).lineLimit(1).minimumScaleFactor(0.85).pageText()
                 }
             }
             if config.showCostPeriodAndDelta {
@@ -350,11 +347,12 @@ private struct BoardStatusWidget: View {
                     PeriodSwitch(active: cost.period, onSelect: data.setPeriod)
                     compactPeriodSwitch(cost.period)
                 }
+                .pagePop()
                 .frame(maxWidth: horizontal ? nil : max(1, size.width - 2 * T.Board.compactInset), alignment: .leading)
                 if let delta = cost.weekChange {
                     let percent = Int((delta * 100).rounded())
                     num((percent > 0 ? "+" : "") + "\(percent)%", T.Size.railLabel, weight: .bold)
-                        .foregroundStyle(percent > 0 ? T.warn : T.text2)
+                        .foregroundStyle(percent > 0 ? T.warn : T.text2).pagePop()
                         .accessibilityLabel(L("与前 7 天相比", "Compared with previous seven days"))
                 }
             }
@@ -362,9 +360,9 @@ private struct BoardStatusWidget: View {
                 let scale = horizontal ? 1 : min(1, max(0.62, size.width / 235))
                 Button(action: data.showCost) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        tx(L("今天", "Today"), T.Size.meta * scale, bold: false)
-                            .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.75)
-                        costMoney(today, T.Size.railValue * scale).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.65)
+                        let label = tx(L("今天", "Today"), T.Size.meta * scale, bold: false).foregroundStyle(T.text2), figure = Figure(money: today, T.Size.railValue * scale, ink: .flat(T.text))
+                        label.lineLimit(1).minimumScaleFactor(0.75).flowSpot(.todayLabel, .text(label))
+                        RollFigure(figure: figure) { $0.lineLimit(1).minimumScaleFactor(0.65) }.flowSpot(.today, .figure(figure, .leading))
                     }
                     .lineLimit(1)
                 }
@@ -378,7 +376,7 @@ private struct BoardStatusWidget: View {
     private func compactPeriodSwitch(_ active: CostPeriod) -> some View {
         HStack(spacing: 2) {
             ForEach(CostPeriod.allCases) { period in
-                Button { data.setPeriod(period) } label: {
+                Button { MotionGate.periodTapped(); data.setPeriod(period) } label: {
                     tx(period.title, T.Size.meta, bold: active == period)
                         .foregroundStyle(active == period ? T.text : T.text2)
                         .lineLimit(1).minimumScaleFactor(0.65)
@@ -409,10 +407,10 @@ private struct BoardClockWidget: View {
         if underStatus, size.width >= 220, size.width < 320, size.height >= 200, size.height < 300 {
             // 左栏型：和原版左栏底部一样，大时间 + 日期，贴底（原版下留 28、x=36）；左右按对齐设置。
             VStack(alignment: alignment, spacing: 0) {
-                num(TimeText.clock(now), T.Size.railClock, weight: .heavy).foregroundStyle(T.text).lineLimit(1)
+                clockText(T.Size.railClock).lineLimit(1).flowSpot(.clock, .text(clockText(T.Size.railClock)))
                 if !date.isEmpty {
-                    tx(date.count == 2 ? TimeText.date(now) : date[0], T.Size.meta, bold: false).foregroundStyle(T.text2)
-                        .lineLimit(1).padding(.top, 2)
+                    let day = tx(date.count == 2 ? TimeText.date(now) : date[0], T.Size.meta, bold: false).foregroundStyle(T.text2)
+                    day.lineLimit(1).flowSpot(.date, .text(day)).padding(.top, 2)
                 }
             }
             .padding(.leading, config.align == .leading ? Stage.railX - T.Board.inset : 0).padding(.bottom, 4)
@@ -422,13 +420,14 @@ private struct BoardClockWidget: View {
         }
     }
 
+    private func clockText(_ size: CGFloat) -> Text { num(TimeText.clock(now), size, weight: .heavy).foregroundStyle(T.text) }
+
     private func stack(date: [String], alignment: HorizontalAlignment, frame: Alignment, font: CGFloat) -> some View {
         VStack(alignment: alignment, spacing: 6) {
-            num(TimeText.clock(now), font, weight: .heavy).foregroundStyle(T.text)
-                .lineLimit(1).minimumScaleFactor(0.52)
+            clockText(font).lineLimit(1).minimumScaleFactor(0.52).flowSpot(.clock, .text(clockText(font)))
             if !date.isEmpty {
-                tx(date.joined(separator: "  "), T.Size.meta, bold: false).foregroundStyle(T.text2)
-                    .lineLimit(1).minimumScaleFactor(0.85)
+                let day = tx(date.joined(separator: "  "), T.Size.meta, bold: false).foregroundStyle(T.text2)
+                day.lineLimit(1).minimumScaleFactor(0.85).flowSpot(.date, .text(day))
             }
         }
         .padding(.horizontal, T.Board.compactInset)
@@ -467,8 +466,9 @@ private struct BoardPlayerWidget: View {
             if config.showClock {
                 if compact && size.height < 185 {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        num(TimeText.clock(data.now), T.Size.meta, weight: .heavy).foregroundStyle(T.text).flowText().smallClock(\.clock)
-                        tx(TimeText.date(data.now), T.Size.meta, bold: false).foregroundStyle(T.textOnCover).flowText(dx: 80).smallClock(\.date)
+                        let clock = num(TimeText.clock(data.now), T.Size.meta, weight: .heavy).foregroundStyle(T.text), date = tx(TimeText.date(data.now), T.Size.meta, bold: false).foregroundStyle(T.textOnCover)
+                        clock.flowText().smallClock(\.clock).flowSpot(.clock, .text(clock))
+                        date.flowText(dx: 80).smallClock(\.date).flowSpot(.date, .text(date))
                     }
                     .modifier(HiddenWhileShrinking())
                     .lineLimit(1).minimumScaleFactor(0.75)

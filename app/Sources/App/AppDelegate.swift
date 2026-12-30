@@ -291,8 +291,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                                 object: nil, queue: .main) { [weak self] _ in self?.scheduleReposition() })
         let ws = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
-            observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.scheduleReposition() })
+            observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MotionGate.woke(); self?.scheduleReposition() })
         }
+        MotionGate.woke()       // 刚打开也一样：缓存先画，第一轮刷新到了直接换
         // 副屏上两指横滑翻页。
         if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in
             guard let self, e.window === self.panel, e.hasPreciseScrollingDeltas else { return e }

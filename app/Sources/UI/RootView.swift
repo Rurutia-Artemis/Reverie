@@ -41,7 +41,8 @@ struct RootView: View {
             withAnimation(.easeOut(duration: 0.25)) { settings.selectBoardPage(i, in: layout) }
         }
         return ZStack {
-            Group {
+            PageFlowStage(pages: layout.pages.map(\.face), current: page.id, size: canvas.size) { id in
+                let page = layout.pages.first { $0.id == id } ?? page
                 if page.rendersClassic(on: canvas) {
                     classic(page.role)
                         .environment(\.chromeVisible, false)
@@ -50,9 +51,10 @@ struct RootView: View {
                                   engine: MagneticGridEngine(grid: layout.grid, canvas: canvas.size),
                                   spectrum: spectrum ?? AudioSpectrum.idle, fixedNow: fixedNow)
                 }
+            } back: { id in
+                let page = layout.pages.first { $0.id == id } ?? page
+                PageBackdrop(kind: !page.rendersClassic(on: canvas) ? .board : page.role == .cost ? .cost : .quota)
             }
-            .id(page.id)
-            .transition(.opacity)
             HoverNav(active: index, onSelect: select, names: layout.pages.enumerated().map { $0.element.title(at: $0.offset) },
                      canvasWidth: canvas.size.width, onSettings: openSettings, onQuit: quit)
         }

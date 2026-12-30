@@ -172,7 +172,7 @@ struct DeskRing: View {
     var delay = 0.0
     var body: some View {
         if let value {
-            RollingValue(value: value, delay: delay) { ArcRing(fraction: $0, colors: hue, diameter: diameter, line: line) }
+            RollingValue(value: value, delay: delay, small: Motion.value) { ArcRing(fraction: $0, colors: hue, diameter: diameter, line: line) }
         } else {
             Circle().stroke(hue.0.opacity(T.palette.isLight ? 0.26 : 0.16), lineWidth: line).frame(width: diameter, height: diameter)
         }

@@ -133,11 +133,15 @@ let costShades: [Double] = [1, 0.58, 0.32, 0.18]
 func costMoney(_ v: Double, _ size: CGFloat, goal: Double = 0) -> Text {
     num("$", (size * 0.6).rounded(), weight: .semibold) + num(v <= 0 ? "0" : Money.bare(v, goal: goal), size, weight: .heavy)
 }
+/// 来源金额的颜色，给会滚的数字用。
+func costProviderInk(_ p: CostVM.Provider) -> Figure.Ink { p.isZero ? .flat(T.text3) : .fade(T.numberColors(p.colors.0, p.colors.1)) }
 /// 来源金额：上浅下深的来源色；这段时间没用时灰掉。
 func costProviderStyle(_ p: CostVM.Provider) -> AnyShapeStyle {
     p.isZero ? AnyShapeStyle(T.text3)
              : AnyShapeStyle(LinearGradient(colors: T.numberColors(p.colors.0, p.colors.1), startPoint: .top, endPoint: .bottom))
 }
+/// 总额的颜色，同 `costLeadStyle`。
+func costLeadInk(_ vm: CostVM) -> Figure.Ink { costLeadProvider(vm).map { .fade(T.numberColors($0.colors.0, $0.colors.1)) } ?? .flat(T.text) }
 /// 柱子、圆环、色点的来源渐变（上浅下深）。
 func costFill(_ c: (Color, Color)) -> LinearGradient { LinearGradient(colors: [c.1, c.0], startPoint: .top, endPoint: .bottom) }
 
@@ -150,11 +154,7 @@ struct CostPage: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ZStack {
-                T.bg
-                RadialGradient(colors: [Color(hex: 0xFF6A3D, T.palette.glowWarm), .clear], center: UnitPoint(x: 0.27, y: 1.0), startRadius: 0, endRadius: 760)
-                RadialGradient(colors: [Color(hex: 0x2F7BFF, T.palette.glowCool), .clear], center: UnitPoint(x: 0.82, y: 0.0), startRadius: 0, endRadius: 760)
-            }
+            PageBackdrop(kind: .cost).pageBack()
             SideRail(now: vm.now) { railTop }
             content
             HoverNav(active: 2, onSelect: onSelectPage)
@@ -163,18 +163,17 @@ struct CostPage: View {
     }
 
     @ViewBuilder private var railTop: some View {
-        tx("Spend", T.Size.pageTitle).foregroundStyle(T.text)
-        PeriodSwitch(active: vm.period, onSelect: onPeriod).padding(.top, 10)
+        tx("Spend", T.Size.pageTitle).foregroundStyle(T.text).pageText()
+        PeriodSwitch(active: vm.period, onSelect: onPeriod).pagePop().padding(.top, 10)
         RailDivider()
         if !vm.providers.isEmpty {
-            tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2)
-            costMoney(vm.today, T.Size.railValue).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.7)
+            SpendToday(value: vm.today)
         }
         if let change = vm.weekChange {
-            tx(L("本周比上周", "vs last week"), T.Size.railLabel, bold: false).foregroundStyle(T.text2).padding(.top, 18)
+            tx(L("本周比上周", "vs last week"), T.Size.railLabel, bold: false).foregroundStyle(T.text2).pageText().padding(.top, 18)
             let pct = Int((change * 100).rounded())
             num((pct > 0 ? "+" : "") + "\(pct)%", T.Size.railValue2, weight: .heavy)
-                .foregroundStyle(pct > 0 ? T.warn : T.good)
+                .foregroundStyle(pct > 0 ? T.warn : T.good).pageText()
         }
     }
 
@@ -201,6 +200,16 @@ struct CostPage: View {
     }
 }
 
+/// 左栏的「今天」和金额，额度页也有，翻页时走过去。
+struct SpendToday: View {
+    let value: Double
+    var body: some View {
+        let label = tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2), figure = Figure(money: value, T.Size.railValue, ink: .flat(T.text))
+        label.flowSpot(.todayLabel, .text(label))
+        RollFigure(figure: figure) { $0.lineLimit(1).minimumScaleFactor(0.7) }.flowSpot(.today, .figure(figure, .leading))
+    }
+}
+
 /// 「7 天 / 本月」切换，和右上角页面切换同一种胶囊。
 struct PeriodSwitch: View {
     let active: CostPeriod
@@ -208,7 +217,7 @@ struct PeriodSwitch: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(CostPeriod.allCases) { p in
-                Button { onSelect(p) } label: {
+                Button { MotionGate.periodTapped(); onSelect(p) } label: {
                     tx(p.title, T.Size.meta, bold: p == active)
                         .foregroundStyle(p == active ? T.text : T.text2)
                         // 英文「7 days / Month」比中文宽，内边距收一点，整条不伸出左栏、不碰到卡片。
