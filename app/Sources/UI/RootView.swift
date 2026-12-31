@@ -119,14 +119,9 @@ private struct MusicHost: View {
     var body: some View {
         TimelineView(PlaybackSchedule(interval: 1, extra: music.lyricSwitches(after: .now))) { ctx in
             let vm = music.vm(now: fixedNow ?? ctx.date)
-            MusicPage(vm: vm, actions: actions(for: vm), onSelectPage: onSelect, showTranslation: settings.lyricsTranslation, coverStyle: settings.coverStyle,
+            MusicPage(vm: vm, actions: musicActions(music: music, settings: settings), onSelectPage: onSelect, showTranslation: settings.lyricsTranslation, coverStyle: settings.coverStyle,
                       showBeat: settings.musicRight == .visualizer, spectrum: fixedNow == nil ? spectrum : nil)
         }
-    }
-
-    /// 按钮带着「界面上显示的这首歌」，和当前播放对不上就不执行。
-    private func actions(for vm: MusicVM) -> MusicActions {
-        musicActions(vm: vm, music: music, settings: settings)
     }
 }
 
@@ -183,7 +178,7 @@ private struct BoardGridHost: View {
             let now = fixedNow ?? ctx.date
             let vm = needsPlayback ? music.vm(now: now) : MusicVM()
             GridBoardView(page: page, engine: engine, data: BoardRenderData(
-                now: now, music: vm, actions: musicActions(vm: vm, music: music, settings: settings),
+                now: now, music: vm, actions: musicActions(music: music, settings: settings),
                 spectrum: fixedNow == nil ? spectrum : nil, useBeat: settings.musicRight == .visualizer,
                 translate: settings.lyricsTranslation, quota: { config in
                     let ids = config?.quotaIDs(global: settings.quotaSelected) ?? settings.quotaSelected
@@ -203,10 +198,9 @@ private struct BoardGridHost: View {
     }
 }
 
-private func musicActions(vm: MusicVM, music: NowPlayingStore, settings: SettingsStore) -> MusicActions {
-    let id = vm.identity
-    return MusicActions(identity: id, prev: { music.prev(expected: id) }, playPause: { music.playPause(expected: id) },
-                        next: { music.next(expected: id) }, toggleLyrics: { settings.lyricsTranslation.toggle() })
+private func musicActions(music: NowPlayingStore, settings: SettingsStore) -> MusicActions {
+    MusicActions(send: { music.control($0, expected: $1, sameSource: true) },
+                 toggleLyrics: { settings.lyricsTranslation.toggle() })
 }
 
 private func spendVM(_ cost: CostStore, period: CostPeriod, now: Date) -> CostVM {

@@ -21,6 +21,7 @@ final class NowPlayingStore: ObservableObject {
     static let lyricsWait: TimeInterval = 4
 
     private var reducer: PlaybackReducer
+    private let sendControl: (Controls.Command, TrackIdentity) -> Void
     private var identity: TrackIdentity?
     @Published private(set) var albumYear: Int?
     @Published private(set) var trackNo: Int?
@@ -42,8 +43,13 @@ final class NowPlayingStore: ObservableObject {
     private var backdropGeneration = UUID()
 
     /// liveStream = false 时只轮询 get（快照调试用，不碰别的实例的 stream）。
-    init(allowed: [String]) {
-        reducer = PlaybackReducer(allowed: Set(allowed))
+    convenience init(allowed: [String]) {
+        self.init(reducer: PlaybackReducer(allowed: Set(allowed)))
+    }
+
+    init(reducer: PlaybackReducer, sendControl: @escaping (Controls.Command, TrackIdentity) -> Void = { command, _ in Controls.send(command) }) {
+        self.reducer = reducer
+        self.sendControl = sendControl
     }
 
     func start(liveStream: Bool = true) {
@@ -117,13 +123,13 @@ final class NowPlayingStore: ObservableObject {
 
     // MARK: 操作（点击时再核对一次当前歌曲，避免控制到别的来源）
 
-    /// expected 是界面上显示的那首歌；和当前播放对不上（刚换歌、换了来源）就不发命令。
-    func playPause(expected: TrackIdentity?) {
-        guard let e = expected, reducer.canControl(e) else { return }
-        Controls.togglePlay()
+    /// 本机按钮对准画面已经显示的播放器，点击时取该播放器的实时身份；远程仍须逐首精确匹配。
+    @discardableResult func control(_ command: Controls.Command, expected: TrackIdentity?, sameSource: Bool = false) -> Bool {
+        guard let expected, case .track(let live) = reducer.state,
+              sameSource ? live.identity.source == expected.source : reducer.canControl(expected) else { return false }
+        sendControl(command, live.identity)
+        return true
     }
-    func next(expected: TrackIdentity?) { guard let e = expected, reducer.canControl(e) else { return }; Controls.next() }
-    func prev(expected: TrackIdentity?) { guard let e = expected, reducer.canControl(e) else { return }; Controls.previous() }
 
     // MARK: 归并结果
 

@@ -24,7 +24,8 @@ enum Motion {
     static var backdrop: Animation { paced(.timingCurve(0.45, 0, 0.2, 1, duration: 1.1)) }
     /// 歌名、歌手进场；旧的那份退场更快。
     static var title: Animation { paced(.timingCurve(0.23, 1, 0.32, 1, duration: 0.45)) }
-    static var leave: Animation { paced(.easeOut(duration: 0.16)) }
+    static let leaveSeconds = 0.16
+    static var leave: Animation { paced(.easeOut(duration: leaveSeconds)) }
     /// 歌词上滚一行：没有回弹。
     static var lyric: Animation { paced(.spring(duration: 0.55, bounce: 0)) }
     /// 进页时圆环画出、柱子长起。

@@ -55,6 +55,7 @@ struct BoardRenderData {
     var actions = MusicActions()
     /// 换歌途中的新旧两首；平时只有一首，由 `GridBoardView` 填。
     var stage: FlowStageState?
+    var deck: SongDeck?
     var spectrum: AudioSpectrum?
     var useBeat = false
     var translate = false
@@ -100,7 +101,7 @@ struct GridBoardView: View {
 
     private func staged(_ stage: FlowStageState, _ deck: SongDeck) -> BoardRenderData {
         var d = data
-        d.music = stage.vm; d.stage = stage; d.actions = deck.wiring(data.actions, for: stage)
+        d.music = stage.vm; d.stage = stage; d.deck = deck
         return d
     }
 
@@ -461,7 +462,7 @@ private struct BoardPlayerWidget: View {
             MusicInfoColumn(vm: data.music, actions: data.actions, showTranslation: data.translate,
                             showClock: config.showClock, showAlbum: config.showAlbum,
                             showTranslationToggle: config.showTranslationToggle,
-                            faces: data.stage?.textFaces ?? [], from: data.stage?.from,
+                            stage: data.stage, deck: data.deck,
                             titleHeadroom: titleHeadroom(spacing: 16))
                 .padding(.top, 20).padding(.bottom, 16).padding(.leading, 26)
                 .frame(maxWidth: 666, maxHeight: .infinity, alignment: .topLeading)
@@ -471,12 +472,18 @@ private struct BoardPlayerWidget: View {
         }
     }
 
-    @ViewBuilder private var compactBody: some View {
+    private var compactBody: some View {
+        MusicTransport(vm: data.music, stage: data.stage, deck: data.deck, actions: data.actions) { send in
+            playerColumn(send: send)
+        }
+    }
+
+    private func playerColumn(send: @escaping (Controls.Command) -> Void) -> some View {
         let vm = data.music
         let active = vm.phase == .track
         let inset = T.Board.compactInset
         let spacing = compact ? 5 : T.Board.spacing
-        VStack(alignment: .leading, spacing: spacing) {
+        return VStack(alignment: .leading, spacing: spacing) {
             if config.showClock {
                 if compact && size.height < 185 {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -494,7 +501,7 @@ private struct BoardPlayerWidget: View {
                 FlowTitles(vm: vm, faces: data.stage?.textFaces ?? [], rise: 10) { vm in VStack(alignment: .leading, spacing: compact ? 5 : T.Board.spacing) {
                 tx(vm.title, compact ? (size.height < 185 && config.showClock ? 34 : 40) : min(T.Size.trackTitle, size.width * 0.15), cjkTracking: -1)
                     .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.6)
-                    .flowText(nudge: 34, titleHeadroom: titleHeadroom(spacing: spacing))
+                    .songTitle(vm.identity, headroom: titleHeadroom(spacing: spacing))
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
                     tx(vm.artist, compact ? T.Size.meta : T.Size.trackArtist, bold: false)
@@ -512,7 +519,7 @@ private struct BoardPlayerWidget: View {
             }
             if !compact { Spacer(minLength: 4) }
             if active && (!compact || size.height >= 185) { ProgressBar(vm: vm, height: compact ? 5 : 8, from: data.stage?.from) }
-            transport(active)
+            transport(active, send: send)
         }
         .padding(.horizontal, inset)
         .padding(.vertical, compact ? 3 : inset)
@@ -523,7 +530,7 @@ private struct BoardPlayerWidget: View {
         protectTitle && config.showClock ? max(0, spacing - 4) : nil
     }
 
-    private func transport(_ active: Bool) -> some View {
+    private func transport(_ active: Bool, send: @escaping (Controls.Command) -> Void) -> some View {
         let vm = data.music
         let side: CGFloat = compact ? min(size.height < 185 ? 46 : 60, size.height * 0.42) : min(88, (size.width - 56) / 4)
         let hasTranslation = vm.lyrics.contains { $0.translation != nil }
@@ -534,11 +541,11 @@ private struct BoardPlayerWidget: View {
                     .accessibilityLabel(L("切换歌词翻译", "Toggle lyric translation"))
             }
             Spacer(minLength: 0)
-            IconButton(symbol: "backward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.prev).flowPop()
+            IconButton(symbol: "backward.fill", size: side, icon: side * 0.38, enabled: active, action: { send(.previous) }).flowPop()
                 .accessibilityLabel(L("上一首", "Previous track"))
-            PlayButton(size: side, playing: vm.playing, accent: vm.palette.glow, enabled: active, action: data.actions.playPause).flowPop()
+            PlayButton(size: side, playing: vm.playing, accent: vm.palette.glow, enabled: active, action: { send(.playPause) }).flowPop()
                 .accessibilityLabel(vm.playing ? L("暂停", "Pause") : L("播放", "Play"))
-            IconButton(symbol: "forward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.next).flowPop()
+            IconButton(symbol: "forward.fill", size: side, icon: side * 0.38, enabled: active, action: { send(.next) }).flowPop()
                 .accessibilityLabel(L("下一首", "Next track"))
             Spacer(minLength: 0)
         }

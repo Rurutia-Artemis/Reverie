@@ -359,10 +359,14 @@ struct TransportControls: View {
     var large = true
     var body: some View {
         HStack(spacing: large ? 22 : 12) {
-            IconButton(symbol: "backward.fill", size: large ? 108 : 88, icon: large ? 46 : 38, action: actions.prev)
-            PlayButton(size: large ? 132 : 104, playing: vm.playing, accent: vm.palette.glow, action: actions.playPause)
-            IconButton(symbol: "forward.fill", size: large ? 108 : 88, icon: large ? 46 : 38, action: actions.next)
+            IconButton(symbol: "backward.fill", size: large ? 108 : 88, icon: large ? 46 : 38, action: { send(.previous) })
+            PlayButton(size: large ? 132 : 104, playing: vm.playing, accent: vm.palette.glow, action: { send(.playPause) })
+            IconButton(symbol: "forward.fill", size: large ? 108 : 88, icon: large ? 46 : 38, action: { send(.next) })
         }
+    }
+
+    private func send(_ command: Controls.Command) {
+        if let identity = vm.identity { _ = actions.send(command, identity) }
     }
 }
 

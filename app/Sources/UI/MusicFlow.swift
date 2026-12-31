@@ -124,6 +124,15 @@ struct FlowStageState {
     var from: MusicVM? { faces.count > 1 ? faces[0].vm : nil }
     /// 歌名没变（封面晚到）时，文字只画一份。
     var textFaces: [SongFace] { flow.textMoves ? faces : [steady] }
+    /// 只在扫过新旧歌名的最后一个位置、旧字全翻走后，把控制权交给新播放器。
+    func transportIdentity(titleDistances: [TrackIdentity: Double]) -> TrackIdentity? {
+        guard flow.textMoves, let old = from?.identity, let new = vm.identity, old.source != new.source else {
+            return vm.identity
+        }
+        guard let outgoing = titleDistances[old], let incoming = titleDistances[new],
+              flow.passed(max(outgoing, incoming)) >= 1 else { return old }
+        return new
+    }
     var coverFaces: [SongFace] { flow.coverMoves ? faces : [steady] }
     private var steady: SongFace { var f = faces[faces.count - 1]; f.role = .steady; return f }
 
@@ -156,6 +165,15 @@ final class SongDeck {
     var current: MusicVM? { faces[target] }
 
     func note(direction: Int) { hint = (direction, Date()) }
+
+    func send(_ command: Controls.Command, to identity: TrackIdentity?, using actions: MusicActions) {
+        guard let identity, actions.send(command, identity) else { return }
+        switch command {
+        case .previous: note(direction: -1)
+        case .next: note(direction: 1)
+        case .playPause: break
+        }
+    }
 
     /// 每次刷新都报一次现在的真实状态：还是同一首就更新画面上这份，不是就先不动，等 `next`。
     func absorb(_ live: MusicVM) {

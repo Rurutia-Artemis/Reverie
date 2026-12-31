@@ -23,23 +23,94 @@ func runMusicFlowTests() {
     expectEqual(deck.current?.title, "0", "the old song stays while the cover loads")
     expectEqual(deck.next(at: t0), .wait(SongDeck.patience), "waits for the cover")
 
-    // Same song key in two sources: the pending track is live, but its buttons must not control it from the old face.
-    let player = SongDeck(), old = song(0)
-    var incoming = song(0, pending: true)
-    incoming.identity = TrackIdentity(source: "other", key: "0")
-    var commands: [String] = []
-    let liveActions = MusicActions(identity: incoming.identity, prev: { commands.append("prev") },
-                                   playPause: { commands.append("playPause") }, next: { commands.append("next") })
-    func press(_ buttons: MusicActions) { buttons.prev(); buttons.playPause(); buttons.next() }
-    player.absorb(old); player.absorb(incoming)
-    expectEqual(frame(player, 0).vm.identity, old.identity, "the rendered face is still from the old source")
-    press(player.wiring(liveActions, for: frame(player, 0)))
-    expectEqual(commands, [], "cover wait does not send any transport command to the incoming song")
-    player.commit(resting: false)
-    press(player.wiring(liveActions, for: frame(player, 0.3)))
-    expectEqual(commands, [], "transport waits until there is only one song on screen")
-    press(player.wiring(liveActions, for: frame(player, Double(player.target))))
-    expectEqual(commands, ["prev", "playPause", "next"], "the settled live face handles all transport commands")
+    // Send three clicks, with the live song changing before the screen catches up each time.
+    // Run with a ready cover, a cover delayed until mid-transition, and no cover at all.
+    for cover in ["ready", "late", "missing"] {
+        let rapid = SongDeck()
+        var sent: [TrackIdentity] = []
+        var commands: [Controls.Command] = []
+        var current = NowPlayingStore(allowed: [])
+        let actions = MusicActions(send: { current.control($0, expected: $1, sameSource: true) })
+        for i in 0..<3 {
+            let live = song(i, pending: i > 0 && cover != "ready")
+            var reducer = PlaybackReducer(allowed: ["t"])
+            _ = reducer.reduceGet(["bundleIdentifier": "t", "title": live.title, "contentItemIdentifier": live.title], now: 0)
+            current = NowPlayingStore(reducer: reducer, sendControl: { command, id in
+                sent.append(id)
+                commands.append(command)
+            })
+            if i == 0 { rapid.absorb(live) }
+            let position = i == 0 || cover != "ready" ? 0 : 0.10 + Double(i) * 0.05
+            let shown = frame(rapid, position)
+            rapid.send(.next, to: shown.transportIdentity(titleDistances: [:]), using: actions)
+            rapid.absorb(live)
+            if i > 0 && cover == "ready" { rapid.commit(resting: false) }
+        }
+        expectEqual(sent, (0..<3).compactMap { song($0).identity }, "all three rapid Next clicks use the live identity with a \(cover) cover")
+        if cover != "ready" {
+            expectEqual(rapid.next(at: t0), .wait(SongDeck.patience), "same player can skip during the cover wait")
+            if cover == "late" { rapid.absorb(song(2)) }
+            let elapsed = cover == "late" ? 0.4 : SongDeck.patience
+            expectEqual(rapid.next(at: t0.addingTimeInterval(elapsed)), .go, "the title starts at arrival or timeout")
+            rapid.commit(resting: false)
+            let shown = frame(rapid, 0.10).transportIdentity(titleDistances: [:])
+            rapid.send(.previous, to: shown, using: actions)
+            rapid.send(.playPause, to: shown, using: actions)
+            expectEqual(Array(commands.suffix(2)), [.previous, .playPause], "same-player Previous and Pause work mid-wave with a \(cover) cover")
+            expectEqual(Array(sent.suffix(2)), Array(repeating: song(2).identity!, count: 2), "both commands use the current song")
+        }
+    }
+
+    // The same title and track key in two sources still need a visual handoff.
+    for cover in ["ready", "late", "missing"] {
+        let player = SongDeck(), old = song(0)
+        var incoming = song(0, pending: cover != "ready")
+        let incomingID = TrackIdentity(source: "other", key: "0")
+        incoming.identity = incomingID
+        var reducer = PlaybackReducer(allowed: ["t", "other"])
+        _ = reducer.reduceGet(["bundleIdentifier": "other", "title": "0", "contentItemIdentifier": "0"], now: 0)
+        var commands: [Controls.Command] = []
+        let live = NowPlayingStore(reducer: reducer, sendControl: { command, identity in
+            expectEqual(identity, incomingID, "the command reaches the live source")
+            commands.append(command)
+        })
+        let actions = MusicActions(send: { live.control($0, expected: $1, sameSource: true) })
+        // Use two different widths so the handoff waits for the further title, not just its leading letter.
+        let distances = [old.identity!: 410.0, incomingID: 520.0]
+        func press(_ q: Double, _ command: Controls.Command = .next) {
+            let shown = frame(player, q).transportIdentity(titleDistances: distances)
+            player.send(command, to: shown, using: actions)
+        }
+
+        player.absorb(old)
+        player.absorb(incoming)
+        press(0)
+        expectEqual(commands, [], "old title must not send a command to a different live player (\(cover))")
+        if cover == "ready" {
+            expectEqual(player.next(at: t0), .go, "ready cover starts the swap immediately")
+        } else {
+            expectEqual(player.next(at: t0), .wait(SongDeck.patience), "the old title stays while the cover loads")
+            press(0, .previous)
+            expectEqual(commands, [], "wait does not release a cross-player Previous")
+            if cover == "late" { incoming.coverPending = false; incoming.artwork = covers[0]; player.absorb(incoming) }
+            let elapsed = cover == "late" ? 0.4 : SongDeck.patience
+            expectEqual(player.next(at: t0.addingTimeInterval(elapsed)), .go, "arrival or timeout starts the title swap")
+        }
+
+        player.commit(resting: false)
+        let handoff = stride(from: 0.01, to: 0.998, by: 0.001).first { frame(player, $0).flow.passed(520) == 1 }!
+        press(handoff - 0.001, .playPause)
+        expectEqual(commands, [], "cross-player Pause is blocked until the wave clears both titles")
+        expectTrue(frame(player, handoff).flow.textMoves, "the spring is still in flight at title handoff")
+        press(handoff)
+        expectEqual(commands, [.next], "cross-player Next works on the first newly titled frame (\(cover))")
+        press(handoff, .previous)
+        press(handoff, .playPause)
+        expectEqual(commands, [.next, .previous, .playPause], "all controls share the title handoff")
+        expectFalse(live.control(.next, expected: old.identity), "a remote command still needs the exact live identity")
+        expectFalse(live.control(.next, expected: TrackIdentity(source: "other", key: "old")),
+                    "a stale remote command from the same player remains rejected")
+    }
 
     deck.absorb(song(2, pending: true))
     guard case .wait(let left) = deck.next(at: t0.addingTimeInterval(0.4)) else { return expectTrue(false, "still waiting") }

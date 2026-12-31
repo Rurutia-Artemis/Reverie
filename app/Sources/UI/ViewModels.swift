@@ -105,10 +105,7 @@ enum MusicMiddle: String, CaseIterable, Identifiable {
 }
 
 struct MusicActions {
-    var identity: TrackIdentity? = nil
-    var prev: () -> Void = {}
-    var playPause: () -> Void = {}
-    var next: () -> Void = {}
+    var send: (Controls.Command, TrackIdentity) -> Bool = { _, _ in false }
     var toggleLyrics: () -> Void = {}
 }
 
