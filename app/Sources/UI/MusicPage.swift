@@ -21,7 +21,7 @@ struct MusicPage: View {
         MusicFlowStage(live: vm, size: Stage.canvas, center: CGPoint(x: inset + coverSide / 2, y: Stage.canvas.height / 2), clockPage: true) { stage, deck in
             ZStack(alignment: .topLeading) {
                 MusicClockScene(stage: stage, now: vm.now, hint: idleHint(vm.phase), size: Stage.canvas) {
-                    track(stage, deck.wiring(actions), inset: inset)
+                    track(stage, deck.wiring(actions, for: stage), inset: inset)
                 }
                 HoverNav(active: 0, onSelect: onSelectPage)
             }
@@ -125,8 +125,12 @@ struct MusicClockScene<Page: View>: View {
 }
 
 extension SongDeck {
-    /// 按了上一首、下一首就记一笔，封面好知道往哪边翻。
-    func wiring(_ actions: MusicActions) -> MusicActions {
+    /// 只在这一帧明确显示命令对应的歌曲时允许控制；正在交叠的两个歌名不共用播放按钮。
+    func wiring(_ actions: MusicActions, for stage: FlowStageState) -> MusicActions {
+        guard let identity = actions.identity, stage.vm.identity == identity, !stage.flow.textMoves else {
+            return MusicActions(toggleLyrics: actions.toggleLyrics)
+        }
+        // 按了上一首、下一首就记一笔，封面好知道往哪边翻。
         var a = actions
         a.prev = { [weak self] in self?.note(direction: -1); actions.prev() }
         a.next = { [weak self] in self?.note(direction: 1); actions.next() }
@@ -273,6 +277,7 @@ struct MusicInfoColumn: View {
     /// 换歌途中旧、新两份歌名；平时空着，只画 `vm`。
     var faces: [SongFace] = []
     var from: MusicVM? = nil
+    var titleHeadroom: CGFloat? = nil
     @Environment(\.motion) private var motion
 
     private var hasTranslation: Bool { vm.lyrics.contains { $0.translation != nil } }
@@ -283,7 +288,7 @@ struct MusicInfoColumn: View {
             FlowTitles(vm: vm, faces: faces, rise: 14) { vm in VStack(alignment: .leading, spacing: 4) {
                 // 方圆体的英文偏宽，英文字距收一点；放不下就缩字，不折行。
                 tx(vm.title, T.Size.trackTitle, cjkTracking: -2, latinTracking: -1.2)
-                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.5).flowText(nudge: 34, dy: -50)
+                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.5).flowText(nudge: 34, dy: -50, titleHeadroom: titleHeadroom)
                 tx(vm.artist, T.Size.trackArtist, bold: false).foregroundStyle(T.textOnCover).lineLimit(1).minimumScaleFactor(0.7).flowText()
                 if showAlbum && !vm.album.isEmpty {
                     tx(vm.album, T.Size.album, bold: false).foregroundStyle(T.textOnCover.opacity(0.8)).lineLimit(1).flowText()

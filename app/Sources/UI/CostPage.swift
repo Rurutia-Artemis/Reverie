@@ -156,7 +156,7 @@ struct CostPage: View {
         ZStack(alignment: .topLeading) {
             PageBackdrop(kind: .cost).pageBack()
             SideRail(now: vm.now) { railTop }
-            content
+            content.environment(\.spendPeriod, vm.period)
             HoverNav(active: 2, onSelect: onSelectPage)
         }
         .frame(width: Stage.canvas.width, height: Stage.canvas.height)
@@ -217,7 +217,11 @@ struct PeriodSwitch: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(CostPeriod.allCases) { p in
-                Button { MotionGate.periodTapped(); onSelect(p) } label: {
+                Button {
+                    guard p != active else { return }
+                    MotionGate.periodTapped(p)
+                    onSelect(p)
+                } label: {
                     tx(p.title, T.Size.meta, bold: p == active)
                         .foregroundStyle(p == active ? T.text : T.text2)
                         // 英文「7 days / Month」比中文宽，内边距收一点，整条不伸出左栏、不碰到卡片。

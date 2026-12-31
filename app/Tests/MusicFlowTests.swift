@@ -22,6 +22,25 @@ func runMusicFlowTests() {
     deck.absorb(song(1, pending: true))
     expectEqual(deck.current?.title, "0", "the old song stays while the cover loads")
     expectEqual(deck.next(at: t0), .wait(SongDeck.patience), "waits for the cover")
+
+    // Same song key in two sources: the pending track is live, but its buttons must not control it from the old face.
+    let player = SongDeck(), old = song(0)
+    var incoming = song(0, pending: true)
+    incoming.identity = TrackIdentity(source: "other", key: "0")
+    var commands: [String] = []
+    let liveActions = MusicActions(identity: incoming.identity, prev: { commands.append("prev") },
+                                   playPause: { commands.append("playPause") }, next: { commands.append("next") })
+    func press(_ buttons: MusicActions) { buttons.prev(); buttons.playPause(); buttons.next() }
+    player.absorb(old); player.absorb(incoming)
+    expectEqual(frame(player, 0).vm.identity, old.identity, "the rendered face is still from the old source")
+    press(player.wiring(liveActions, for: frame(player, 0)))
+    expectEqual(commands, [], "cover wait does not send any transport command to the incoming song")
+    player.commit(resting: false)
+    press(player.wiring(liveActions, for: frame(player, 0.3)))
+    expectEqual(commands, [], "transport waits until there is only one song on screen")
+    press(player.wiring(liveActions, for: frame(player, Double(player.target))))
+    expectEqual(commands, ["prev", "playPause", "next"], "the settled live face handles all transport commands")
+
     deck.absorb(song(2, pending: true))
     guard case .wait(let left) = deck.next(at: t0.addingTimeInterval(0.4)) else { return expectTrue(false, "still waiting") }
     expectTrue(abs(left - (SongDeck.patience - 0.4)) < 0.001, "skipping again does not restart the wait")
@@ -84,6 +103,11 @@ func runMusicFlowTests() {
     }
     flow.q = 0.98
     expectTrue(flow.passed(Double(flow.reach)) > 0.999, "colour has crossed the whole screen before the end")
+    flow.q = 0.5
+    let crest = flow.front - flow.soft * 0.35
+    let constrained = flow.textNudge(crest, amplitude: 32, scale: 0.07, height: 40, headroom: 16)
+    expectTrue(constrained > 0 && constrained * (32 + 0.07 * 20) <= 13.001, "a bump fits its actual headroom, including glyph scaling")
+    expectEqual(flow.textNudge(crest, amplitude: 32, scale: 0.07, height: 40, headroom: 44), flow.nudge(crest), "enough room preserves the original bump")
     flow.q = 0; flow.scene = 0.99
     expectTrue(flow.entered(Double(flow.reach)) > 0.99 && flow.coverPush == 1, "everything is in place at the end")
 

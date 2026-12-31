@@ -11,6 +11,7 @@ final class RollDeck<V: Equatable> {
     private(set) var target = 0
     var position = 0.0
     var round = 0
+    var spendPeriod: CostPeriod?
     /// 离整数这么近就当停稳，弹簧最后一点尾巴不画。
     static var tail: Double { 0.008 }
 
@@ -55,6 +56,7 @@ struct Rolled<V: Equatable, Content: View>: View {
     var same: (V, V) -> Bool = { _, _ in false }
     @ViewBuilder let content: (V, V, Double) -> Content
     @Environment(\.motion) private var motion
+    @Environment(\.spendPeriod) private var spendPeriod
     @SwiftUI.State private var deck = RollDeck<V>()
     @SwiftUI.State private var pos = 0.0
 
@@ -69,8 +71,11 @@ struct Rolled<V: Equatable, Content: View>: View {
     }
 
     private func arrive() {
-        if deck.faces.isEmpty, let entering, motion == .full, MotionGate.changingPeriod { deck.absorb(entering, jump: true) }
-        deck.absorb(value, jump: motion != .full || MotionGate.dataQuiet || deck.faces[deck.target].map { same($0, value) } ?? false)
+        let changingPeriod = MotionGate.changingPeriod(from: deck.spendPeriod, to: spendPeriod)
+        deck.spendPeriod = spendPeriod
+        if deck.faces.isEmpty, let entering, motion == .full, changingPeriod { deck.absorb(entering, jump: true) }
+        let quiet = MotionGate.dataQuiet && !changingPeriod
+        deck.absorb(value, jump: motion != .full || quiet || (deck.faces[deck.target].map { same($0, value) } ?? false))
     }
 
     private func go() {

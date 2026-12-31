@@ -205,7 +205,7 @@ private struct BoardGridHost: View {
 
 private func musicActions(vm: MusicVM, music: NowPlayingStore, settings: SettingsStore) -> MusicActions {
     let id = vm.identity
-    return MusicActions(prev: { music.prev(expected: id) }, playPause: { music.playPause(expected: id) },
+    return MusicActions(identity: id, prev: { music.prev(expected: id) }, playPause: { music.playPause(expected: id) },
                         next: { music.next(expected: id) }, toggleLyrics: { settings.lyricsTranslation.toggle() })
 }
 

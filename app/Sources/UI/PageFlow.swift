@@ -625,7 +625,7 @@ struct PageTravel: View {
     struct Pose { var center = CGPoint.zero; var radius = 0.0, line = 0.0, start = 0.0, length = 0.0, track = 0.0, total = 0.0 }
     private struct Ring: Identifiable { var id: String; var order: Int; var look: RingLook; var fill: (Color, Color); var pose: Pose }
 
-    private var rings: [Ring] {
+    private var ringLandings: [Ring] {
         let quota = all(.quota).compactMap { k, f, i -> (String, Int, CGRect, RingLook)? in
             if case .ring(let p, let n) = k, case .ring(let l) = i, !l.missing { (p, n, f, l) } else { nil }
         }.sorted { ($0.1 > 0 ? 1 : 0, ($0.2.midY / 40).rounded(), $0.2.midX, $0.1) < ($1.1 > 0 ? 1 : 0, ($1.2.midY / 40).rounded(), $1.2.midX, $1.1) }
@@ -656,13 +656,22 @@ struct PageTravel: View {
             out.append(Ring(id: g.name, order: out.count, look: RingLook(line: line, fraction: g.length, a: g.colors.0, b: g.colors.1), fill: g.colors,
                             pose: Pose(center: total.middle, radius: total.width / 2, line: line * show, start: g.start, length: g.length * show, total: 1)))
         }
+        return out
+    }
+
+    private static func ringDrift(_ progress: Double, order: Int) -> Double {
+        smooth((progress - 0.32 - 0.02 * Double(order)) / 0.35)
+    }
+
+    private var rings: [Ring] {
+        var out = ringLandings
         guard m > 0 else { return out }
         let cover = spot(.music, .cover)?.0
         for i in out.indices {
             let b = out[i].pose, o = Double(out[i].order)
             if let cover {
                 // 先在封面外面缩成圆环大小，再滚到各自的位置。
-                out[i].pose.center = mix(cover.middle, b.center, smooth((u - 0.32 - 0.02 * o) / 0.35))
+                out[i].pose.center = mix(cover.middle, b.center, Self.ringDrift(u, order: out[i].order))
                 out[i].pose.radius = blend(min(cover.width, cover.height) / 2 * 1.03 + 6 * o, b.radius, smooth(u / 0.36))
                 out[i].pose.line = b.line * smooth((u - 0.05) / 0.35)
                 out[i].pose.start = b.start - (0.9 + 0.35 * o) * (1 - smooth((u - 0.02) / 0.76))
@@ -801,29 +810,58 @@ struct PageTravel: View {
         guard let (f, ink) = spot(.music, .clock) else { return rest }
         guard let to = a.flatMap({ x in b.map { mix(x.0, $0.0, s) } }) ?? a?.0 ?? b?.0 else { return Clock(box: f, from: ink, to: ink, p: 1, show: PageFlow.text(m)) }
         // 连着翻过三页时，三条路混在一起绕不开圆环：时间就地翻走，等只剩两页再翻回来。
-        return Clock(box: Self.route(f, to, u, size, over: s), from: ink, to: a?.1 ?? b!.1, p: u, show: 1 - smooth((min(m, q, c) - 0.012) / 0.05))
+        let drop = wide && q > 0 ? underpassEnd(from: f, to: to) : 0.50
+        return Clock(box: Self.route(f, to, u, size, over: s, dropUntil: drop), from: ink, to: a?.1 ?? b!.1, p: u, show: 1 - smooth((min(m, q, c) - 0.012) / 0.05))
     }
     private func isName(_ k: FlowSpot.Key) -> Bool { if case .name = k { true } else { false } }
 
+    /// 超宽屏往左之前已经要落到环下。按圆环何时够到文字左缘，给下落留出提前量。
+    private func underpassEnd(from a: CGRect, to b: CGRect) -> Double {
+        guard let cover = spot(.music, .cover)?.0 else { return 0.50 }
+        let targets = ringLandings
+        func reachesClock(_ progress: Double) -> Bool {
+            let left = Self.wideClockX(a, b, progress)
+            return targets.contains { ring in
+                let pose = ring.pose
+                let x = blend(cover.midX, pose.center.x, Self.ringDrift(progress, order: ring.order))
+                return x + pose.radius + pose.line / 2 + 8 >= left
+            }
+        }
+        guard reachesClock(0.50) else { return 0.50 }
+        // 这一段圆环的半径已经固定，只会向右或留在文字左边。
+        var lo = 0.40, hi = 0.50
+        for _ in 0..<8 {
+            let mid = (lo + hi) / 2
+            if reachesClock(mid) { hi = mid } else { lo = mid }
+        }
+        return lo - 0.025
+    }
+
+    private static func wideClockX(_ a: CGRect, _ b: CGRect, _ u: Double) -> CGFloat {
+        blend(a.minX, b.minX, smooth((u - 0.44) / 0.28))
+    }
+
     /// 小时间从音乐页走到额度、消费页：绕开正在滚出去的圆环。
-    /// 超宽屏先落到圆环下面，再往左进左栏；其余比例先贴着封面下面走到右边，再沿右边上去。
-    static func route(_ a: CGRect, _ b: CGRect, _ u: Double, _ size: CGSize, over: Double = 0) -> CGRect {
+    static func route(_ a: CGRect, _ b: CGRect, _ u: Double, _ size: CGSize, over: Double = 0, dropUntil: Double = 0.50) -> CGRect {
         let k = smooth((u - 0.28) / 0.42), w = blend(a.width, b.width, k), h = blend(a.height, b.height, k)
         let wide = size.width / size.height > 2.6
         if size.height > size.width {
-            // 竖屏：趁圆环还叠在封面那里，先靠右边上去，再往左到位。
-            let side = max(a.minX, size.width - 24 - max(a.width, b.width)), y = smooth((u - 0.34) / 0.22)
-            let x = blend(blend(a.minX, side, smooth((u - 0.26) / 0.14)), b.minX, smooth((u - 0.50) / 0.22))
-            return CGRect(x: x, y: blend(a.midY, b.midY, y) - h / 2, width: w, height: h)
+            // 用出发时的窄字框走右侧通道；越过圆环后，才向内落进可能宽得多的终点字框。
+            let side = max(a.minX, size.width - 24 - a.width), y = smooth((u - 0.34) / 0.22)
+            let land = smooth((u - 0.53) / 0.19)
+            let x = blend(blend(a.minX, side, smooth((u - 0.26) / 0.14)), b.minX, land)
+            let height = blend(a.height, b.height, land)
+            return CGRect(x: x, y: blend(a.midY, b.midY, y) - height / 2, width: blend(a.width, b.width, land), height: height)
         }
         if wide, over > 0 {
             // 去消费：总环底下留的地方不够一行时间，改从圆环上面往左，再沿左栏下来。
-            let under = route(a, b, u, size)
+            let under = route(a, b, u, size, dropUntil: dropUntil)
             let top = CGRect(x: blend(a.minX, b.minX, smooth((u - 0.34) / 0.24)), y: blend(a.midY, b.midY, smooth((u - 0.52) / 0.22)) - h / 2, width: w, height: h)
             return mix(under, top, over)
         }
-        let x = wide ? smooth((u - 0.44) / 0.28) : smooth((u - 0.30) / 0.22), y = wide ? smooth((u - 0.26) / 0.24) : smooth((u - 0.42) / 0.30)
-        return CGRect(x: blend(a.minX, b.minX, x), y: blend(a.midY, b.midY, y) - h / 2, width: w, height: h)
+        let x = wide ? wideClockX(a, b, u) : blend(a.minX, b.minX, smooth((u - 0.30) / 0.22))
+        let y = wide ? smooth((u - 0.26) / (dropUntil - 0.26)) : smooth((u - 0.42) / 0.30)
+        return CGRect(x: x, y: blend(a.midY, b.midY, y) - h / 2, width: w, height: h)
     }
 
     /// 在 `box` 里写一段字；`p` 从旧写法到新写法，`show` 露出多少（翻进来）。

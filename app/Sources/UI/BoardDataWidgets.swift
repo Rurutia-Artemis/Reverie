@@ -336,6 +336,7 @@ struct BoardSpendDetail: View {
 
     private var compactBody: some View {
         let compact = style == .bars || size.height < 225
+        let stacked = style == .columns && size.height >= size.width * 1.6 && size.height >= 960
         let fit = DeskFit(size: size)
         return VStack(alignment: .leading, spacing: T.Board.spacing) {
             if vm.providers.isEmpty {
@@ -348,10 +349,18 @@ struct BoardSpendDetail: View {
             } else {
                 switch style {
                 case .columns:
-                    let layout = size.width >= 625 ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
-                        : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                    layout { ForEach(vm.providers.prefix(3)) { column($0, wide: size.width >= 625) } }
-                    bars(showLabels: size.height >= 320)
+                    if stacked {
+                        ForEach(vm.providers.prefix(3)) { provider in
+                            column(provider, showModels: true, stacked: true)
+                                .frame(maxHeight: .infinity, alignment: .topLeading)
+                        }
+                        bars(showLabels: true, barHeight: 120)
+                    } else {
+                        let layout = size.width >= 625 ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+                            : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                        layout { ForEach(vm.providers.prefix(3)) { column($0, showModels: size.width >= 625 && size.height >= 360) } }
+                        bars(showLabels: size.height >= 320)
+                    }
                 case .ranking:
                     Spacer(minLength: 0)
                     ForEach(vm.providers.sorted { $0.total > $1.total }) { ranking($0) }
@@ -363,7 +372,7 @@ struct BoardSpendDetail: View {
                 }
             }
         }
-        .padding(size.height < 225 ? T.Board.compactInset : size.height < 290 ? fit.pad : T.Board.inset)
+        .padding(stacked ? fit.pad : size.height < 225 ? T.Board.compactInset : size.height < 290 ? fit.pad : T.Board.inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
@@ -389,20 +398,21 @@ struct BoardSpendDetail: View {
         .frame(maxHeight: .infinity)
     }
 
-    private func column(_ provider: CostVM.Provider, wide: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func column(_ provider: CostVM.Provider, showModels: Bool, stacked: Bool = false) -> some View {
+        let name = tx(provider.name, stacked ? T.Size.provider : T.Size.name).foregroundStyle(T.text)
+        let modelSize = stacked ? T.Size.costRow : T.Size.meta
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
-                tx(provider.name, T.Size.name).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.6)
-                    .flowSpot(.name(provider.name), .text(tx(provider.name, T.Size.name).foregroundStyle(T.text)))
+                name.lineLimit(1).minimumScaleFactor(0.6).flowSpot(.name(provider.name), .text(name))
                 Spacer(minLength: 10)
-                RollFigure(figure: Figure(money: provider.total, T.Size.railValue2, ink: costProviderInk(provider)), align: .trailing) { $0.lineLimit(1).fixedSize() }.pageText()
+                RollFigure(figure: Figure(money: provider.total, stacked ? T.Size.bigNumber : T.Size.railValue2, ink: costProviderInk(provider)), align: .trailing) { $0.lineLimit(1).fixedSize() }.pageText()
             }
-            if wide && size.height >= 360 {
+            if showModels {
                 ForEach(provider.models.prefix(4)) { model in
                     HStack(spacing: 6) {
-                        RollLine(line: model.name) { tx($0, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.6) }
+                        RollLine(line: model.name) { tx($0, modelSize, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.6) }
                         Spacer(minLength: 2)
-                        RollFigure(figure: Figure(Money.text(model.usd), T.Size.meta, weight: .semibold, ink: .flat(T.text)), align: .trailing) { $0.lineLimit(1).fixedSize(horizontal: true, vertical: false) }
+                        RollFigure(figure: Figure(Money.text(model.usd), modelSize, weight: .semibold, ink: .flat(T.text)), align: .trailing) { $0.lineLimit(1).fixedSize(horizontal: true, vertical: false) }
                     }
                     .pageText()
                 }
@@ -414,7 +424,7 @@ struct BoardSpendDetail: View {
     private func ranking(_ provider: CostVM.Provider) -> some View {
         let maxValue = max(0.001, vm.providers.map(\.total).max() ?? 0)
         return VStack(alignment: .leading, spacing: 8) {
-            column(provider, wide: false)
+            column(provider, showModels: false)
             GeometryReader { g in
                 Capsule().fill(T.ink(0.10)).overlay(alignment: .leading) {
                     RollingValue(value: provider.total / maxValue) { v in Capsule().fill(costFill(provider.colors)).frame(width: g.size.width * v) }
@@ -426,7 +436,7 @@ struct BoardSpendDetail: View {
     }
 
     /// 每天一根，三家按来源色叠起来（和消费页「本月趋势」同一种画法：第一家在最下面，段间留缝）。
-    private func bars(showLabels: Bool) -> some View {
+    private func bars(showLabels: Bool, barHeight: CGFloat? = nil) -> some View {
         let count = vm.dayLabels.count
         let gap: CGFloat = vm.many ? 3 : 8
         let totals = vm.dayTotals
@@ -445,6 +455,7 @@ struct BoardSpendDetail: View {
                 }
                 .frame(maxHeight: .infinity, alignment: .bottom)
             } }
+            .frame(height: barHeight)
             .pageRise()
             if showLabels, size.width < 240, vm.dayLabels.count > 1, let first = vm.dayLabels.first, let last = vm.dayLabels.last {
                 // 一格宽排不下七个名字，只写头尾。

@@ -51,6 +51,12 @@ struct SongFlow: Equatable {
         let x = edge - d
         return exp(-x * x / ((x < 0 ? 36_000 : 60_000) * k * k)) * smooth(q / 0.1) * smooth((1 - q) / 0.16)
     }
+    /// 向上顶起时，位移和放大都要算进字框上方实际剩下的空间。
+    func textNudge(_ d: Double, amplitude: CGFloat, scale: CGFloat, height: CGFloat, headroom: CGFloat) -> Double {
+        let bump = nudge(d)
+        guard dir > 0 else { return bump }
+        return min(bump, max(0, headroom - 3) / (amplitude + scale * height / 2))
+    }
     /// 前沿亮边的浓度。
     var crest: Double { coverMoves ? 0.62 * sin(.pi * unit(q * 1.02)) : 0 }
 
@@ -370,7 +376,9 @@ struct MusicFlowStage<Content: View>: View {
 extension View {
     /// 一段文字：换歌时逐字上下翻，开始播放时逐字翻出来，前沿经过时顶一下。始终是实心字，不靠变淡。
     /// `lead` 是这段文字里离块左边多远（歌词行、时间行右端的数字）。
-    func flowText(nudge: CGFloat = 32, dx: CGFloat = 0, dy: CGFloat = 0) -> some View { modifier(FlowText(amp: nudge, dx: dx, dy: dy)) }
+    func flowText(nudge: CGFloat = 32, dx: CGFloat = 0, dy: CGFloat = 0, titleHeadroom: CGFloat? = nil) -> some View {
+        modifier(FlowText(amp: nudge, dx: dx, dy: dy, titleHeadroom: titleHeadroom))
+    }
     /// 一个按钮：前沿经过时顶一下；开始播放时从小变大。
     func flowPop() -> some View { modifier(FlowPop()) }
     /// 律动条：来的时候从中线长开，走的时候收回中线。
@@ -380,6 +388,7 @@ extension View {
 
 private struct FlowText: ViewModifier {
     let amp: CGFloat, dx: CGFloat, dy: CGFloat
+    let titleHeadroom: CGFloat?
     @Environment(\.songFlow) private var flow
     @Environment(\.flowOrigin) private var origin
     @Environment(\.flowRole) private var role
@@ -393,8 +402,11 @@ private struct FlowText: ViewModifier {
             content.hidden().overlay(alignment: .topLeading) {
                 GeometryReader { g in
                     if PageAudit.on, flow.page < 1 { PageAudit.see(.fixed, g.frame(in: .named(PageAudit.space)), show: flow.page, name: "song") }
-                    content.fixedSize()
-                        .textRenderer(FlowGlyphs(flow: flow, role: role, origin: CGPoint(x: origin.x + dx, y: origin.y + dy), amp: amp, late: late ? flow.late : 1, room: g.size.width))
+                    content.fixedSize().textRenderer(FlowGlyphs(
+                        flow: flow, role: role, origin: CGPoint(x: origin.x + dx, y: origin.y + dy),
+                        amp: amp, late: late ? flow.late : 1, room: g.size.width,
+                        headroom: g.frame(in: .named(FlowSpace.name)).minY, titleHeadroom: titleHeadroom
+                    ))
                 }
             }
             .transition(.identity)
@@ -424,6 +436,7 @@ extension EnvironmentValues { var flowLate: Bool { get { self[FlowLateKey.self] 
 @available(macOS 15, *)
 private struct FlowGlyphs: TextRenderer {
     let flow: SongFlow, role: FlowRole, origin: CGPoint, amp: CGFloat, late: Double, room: CGFloat
+    let headroom: CGFloat, titleHeadroom: CGFloat?
     var displayPadding: EdgeInsets { EdgeInsets(top: 80, leading: 20, bottom: 80, trailing: 40) }
 
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
@@ -437,10 +450,15 @@ private struct FlowGlyphs: TextRenderer {
                     let d = flow.distance(CGPoint(x: origin.x + r.midX, y: origin.y))
                     let show = FlowText.shown(flow, role, d) * (late < 1 ? smooth(late * 1.6 - 0.6 * unit(r.midX / 960)) : 1)
                     if show <= 0.002 { continue }
-                    let f = flow.nudge(d)
+                    let scale: CGFloat = amp > 40 ? 0.17 : amp > 32 ? 0.12 : 0.07
+                    let f = flow.textNudge(d, amplitude: amp, scale: scale, height: r.height, headroom: headroom)
                     var c = ctx
+                    if let titleHeadroom, flow.textMoves {
+                        // 先确定不动的上边界，再顶起和翻字；不让字越过上面时间日期所在的行。
+                        c.clip(to: Path(CGRect(x: row.minX - 20, y: row.minY - titleHeadroom, width: row.width + 60, height: row.height + titleHeadroom + 80)))
+                    }
                     if abs(f) > 0.002 {
-                        let s = 1 + (amp > 40 ? 0.17 : amp > 32 ? 0.12 : 0.07) * f
+                        let s = 1 + scale * f
                         c.translateBy(x: r.midX, y: r.midY - flow.dir * f * amp)
                         c.scaleBy(x: s, y: s)
                         c.translateBy(x: -r.midX, y: -r.midY)

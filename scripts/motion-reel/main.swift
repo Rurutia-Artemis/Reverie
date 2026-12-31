@@ -479,7 +479,12 @@ func turnWeights(_ names: [String], step: Double, seconds: Double) -> [PageWeigh
             let start = PageAudit.items.first { $0.name == "clock" }.map(\.box) ?? .null
             if i == (names[0] == "music" ? 1 : 99) || home.isNull { home = start }
             homes += PageAudit.items.filter { ($0.name == "clock" || $0.name == "date") && (i == 1 || i == 99) }.map(\.home)
-            let items = PageAudit.items.filter { t in !(t.name == "song" && (t.box.width == home.width && abs(t.box.minX - home.minX) < 2 || loose && homes.contains { abs($0.minX - t.home.minX) < 2 && abs($0.width - t.home.width) < 2 })) }
+            let items = PageAudit.items.filter { t in
+                // 缩放后的同一个框可能差几个浮点尾数；这里只去掉隐藏的原时钟，不改变间距判定。
+                let originalClock = abs(t.box.width - home.width) < 0.001 && abs(t.box.minX - home.minX) < 2
+                let sharedClock = loose && homes.contains { abs($0.minX - t.home.minX) < 2 && abs($0.width - t.home.width) < 2 }
+                return t.name != "song" || !(originalClock || sharedClock)
+            }
             for (x, item) in items.enumerated() where !isShape(item.kind) { for (y, other) in items.enumerated() where x != y && (!loose || isShape(other.kind) || x < y) {
                 if !isShape(other.kind) { if case .moving = item.kind {} else if !loose { continue }; if !loose, case .moving = other.kind, y < x { continue }; if abs(item.box.midX - other.box.midX) < 3, abs(item.box.maxY - other.box.maxY) < 3 { continue } }
                 if loose, abs(item.home.minX - other.home.minX) < 1, abs(item.home.maxY - other.home.maxY) < 1 { continue }     // 同一段字报了两遍
