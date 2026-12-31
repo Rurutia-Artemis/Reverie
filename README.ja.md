@@ -6,9 +6,9 @@
 
 <p align="center"><a href="./README.md">English</a> · <a href="./README.zh-CN.md">中文</a> · <b>日本語</b></p>
 
-<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/latest">Mac 版 DMG</a> · <a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2">Windows x64 先行版</a></strong></p>
+<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0">Mac 版 DMG</a> · <a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1">Windows x64 版</a></strong></p>
 
-<p align="center">macOS 14 以降 · Apple 公証済み<br>Windows 10 バージョン 2004 以降 · x64 · インストーラーは未署名</p>
+<p align="center">macOS 14 以降 · ユニバーサル DMG<br>Windows 10 バージョン 2004 以降 · x64 · インストーラーは未署名</p>
 
 <p align="center">Mac 版はこのリポジトリで開発しています。Windows 版の開発： <a href="https://github.com/DUOROUNAI/Reverie">@DUOROUNAI</a></p>
 
@@ -16,11 +16,11 @@
 
 モニターの下に置いたバー型ディスプレイや、スピーカーの小さな画面、使っていないモバイルモニターに。サブ画面がなくてもレイアウトを試せます。
 
-<p align="center"><img src="docs/screenshots/music.gif" width="100%" alt="再生画面：ジャケット、再生ボタン、同期歌詞"></p>
+<p align="center"><img src="docs/screenshots/music.gif" width="100%" alt="Mac 版：空模様の時計、再生画面、曲の切り替え"></p>
 
 ## 曲が変わると、画面の色も変わる
 
-Mac で NetEase Cloud Music、Apple Music、Spotify、QQ Music のいずれかを再生すると、次の曲のジャケットに合わせて背景の色がゆっくり変わります。歌に合わせて歌詞が一行ずつせり上がり、今の一行が大きく明るくなります。翻訳があれば原文と一緒に表示。プレイヤーを手前に出さずに一時停止や曲送りもできます。
+Mac で NetEase Cloud Music、Apple Music、Spotify、QQ Music に対応しています。再生していないときは、時刻に応じて空模様が変わる全画面時計を表示します。再生の開始・停止で時計と再生画面が切り替わり、曲が変わるとジャケットがめくれ、色の波が曲名を通り過ぎます。歌に合わせて歌詞が一行ずつせり上がり、今の一行が大きく明るくなります。翻訳があれば原文と一緒に表示。プレイヤーを手前に出さずに一時停止や曲送りもできます。
 
 音楽だけなら AI アカウントは不要です。macOS 14.2 以降では NetEase Cloud Music と Apple Music でリアルタイムのスペクトラム表示も選べます。
 
@@ -55,15 +55,15 @@ Mac で NetEase Cloud Music、Apple Music、Spotify、QQ Music のいずれか�
 
 ## Windows では、音楽の合間に壁紙と時計を
 
-<a href="https://github.com/DUOROUNAI/Reverie"><img src="https://raw.githubusercontent.com/DUOROUNAI/Reverie/33a7014955fde10dccbf72e2ddaab07fd6c8e75b/windows/showcase/clock.png" width="100%" alt="Windows プレビュー版：夕焼けの壁紙と時計（DUOROUNAI 作）"></a>
+<a href="https://github.com/DUOROUNAI/Reverie"><img src="https://raw.githubusercontent.com/DUOROUNAI/Reverie/33a7014955fde10dccbf72e2ddaab07fd6c8e75b/windows/showcase/clock.png" width="100%" alt="Windows 版：夕焼けの壁紙と時計（DUOROUNAI 作）"></a>
 
-[DUOROUNAI](https://github.com/DUOROUNAI/Reverie) が別のリポジトリで開発・配布している Windows 版です。再生中は歌詞を、音楽が止まってしばらくすると壁紙と時計を順番に表示できます。Wallpaper Engine との連携、手前のアプリに合わせたページ切り替え、デスクトップマスコットを避ける時計にも対応しています。
+[DUOROUNAI](https://github.com/DUOROUNAI/Reverie) が別のリポジトリで開発・配布している Windows 版です。再生中は歌詞を表示し、停止後は壁紙と時計を切り替えたり、壁紙のままにしたりできます。今回の Mac 版のアニメーションは Windows 版には含まれません。Wallpaper Engine との連携、手前のアプリに合わせたページ切り替え、デスクトップマスコットを避ける時計にも対応しています。
 
-プレビュー版は Mac 版に対応する 13 種類と Windows 独自の 18 種類、計 **31 種類** のウィジェットを収録。Spend はローカルのトークン使用量を集計し、個別の台帳は別に表示します。上の画像は Windows 版の表示例です。[機能の比較](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/docs/comparison.md) · [Windows 版のビルド方法](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/README.md)
+Windows 版は Mac 版に対応する 13 種類と Windows 独自の 18 種類、計 **31 種類** のウィジェットを収録。Spend はローカルのトークン使用量を集計し、個別の台帳は別に表示します。上の画像は Windows 版の表示例です。[機能の比較](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/docs/comparison.md) · [Windows 版のビルド方法](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/README.md)
 
 ## インストール
 
-**[Mac 版 v0.2.0](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.2.0)** · macOS 14 以降。Apple 公証済みのユニバーサル DMG を開き、Reverie を「アプリケーション」にドラッグします。Apple シリコンと Intel の両方に対応していますが、Intel 実機では未検証です。
+**[Mac 版 v0.3.0](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0)** · macOS 14 以降。ユニバーサル DMG を開き、Reverie を「アプリケーション」にドラッグします。Apple シリコンと Intel の両方に対応していますが、Intel 実機では未検証です。
 
 1. 初回起動時に Layout Studio でプリセットを選びます。サブ画面がなければ仮想画面で試せます。Music、Usage、Spend はメニューバーから切り替えます。
 2. macOS でサブ画面を拡張ディスプレイに設定します。専用ドライバが必要な USB 接続の小型パネルは、ディスプレイとして認識されるか先に確認してください。
@@ -71,7 +71,7 @@ Mac で NetEase Cloud Music、Apple Music、Spotify、QQ Music のいずれか�
 
 表示言語は初期設定の中国語と英語から選べます。テーマはダーク、ライト、バター、ピンク、またはシステム設定に合わせられます。AI の利用枠を表示するには [Claude Code](https://claude.com/claude-code)、[Codex CLI](https://github.com/openai/codex)、Antigravity（`agy`）のうち使うものにログインしてください。
 
-**[Windows x64 版 0.2.0-preview.2](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2)** · Windows 10 バージョン 2004 以降（Windows 11 を含む）。[.NET 9 デスクトップ ランタイム x64](https://dotnet.microsoft.com/download/dotnet/9.0) を入れ、リリースページから `.exe` を選びます。インストーラーは**未署名**です。同じページに SHA-256 が掲載されています。サブ画面がなくても Reverie Simulator のオフラインサンプルを試せます。
+**[Windows x64 版 0.2.1](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1)** · Windows 10 バージョン 2004 以降（Windows 11 を含む）。[.NET 9 デスクトップ ランタイム x64](https://dotnet.microsoft.com/download/dotnet/9.0) を入れ、リリースページから `.exe` を選びます。インストーラーは**未署名**です。同じページに SHA-256 が掲載されています。サブ画面がなくても Reverie Simulator のオフラインサンプルを試せます。
 
 以下の権限、プライバシー、ビルド手順は **Mac 版** のものです。[Windows 版の使い方](https://github.com/DUOROUNAI/Reverie#第一次使用) · [変更履歴](CHANGELOG.md)
 

@@ -6,9 +6,9 @@
 
 <p align="center"><b>English</b> · <a href="./README.zh-CN.md">中文</a> · <a href="./README.ja.md">日本語</a></p>
 
-<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/latest">Mac DMG</a> · <a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2">Windows x64&nbsp;preview</a></strong></p>
+<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0">Mac DMG</a> · <a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1">Windows x64</a></strong></p>
 
-<p align="center">macOS 14+ · Notarized by Apple<br>Windows 10 version 2004 or later · x64 · Unsigned installer</p>
+<p align="center">macOS 14+ · Universal DMG<br>Windows 10 version 2004 or later · x64 · Unsigned installer</p>
 
 <p align="center">Mac source in this repo · Windows by <a href="https://github.com/DUOROUNAI/Reverie">@DUOROUNAI</a></p>
 
@@ -16,11 +16,11 @@ You’re halfway through a function. What’s that song? And when does your Clau
 
 **Reverie puts the answers on a second screen.** Use the bar under your monitor, a small speaker display or a spare portable screen. Try the simulator before connecting a screen.
 
-<p align="center"><img src="docs/screenshots/music.gif" width="100%" alt="Music with synced lyrics and playback controls"></p>
+<p align="center"><img src="docs/screenshots/music.gif" width="100%" alt="Mac: the sky clock, music playback, and a track change"></p>
 
 ## When the track changes
 
-On Mac, play a song in NetEase Cloud Music, Apple Music, Spotify or QQ Music. The cover fades into the next one, taking the background colors with it. Each line of lyrics scrolls into focus as it’s sung, with a translation when available. Pause or skip a track without bringing the player to the front.
+On Mac, play a song in NetEase Cloud Music, Apple Music, Spotify or QQ Music. While idle, a full-screen sky clock follows the time of day. Start or stop playback to move between the clock and Music. When a track changes, the cover flips and a wave of color rolls across the song title. Each line of lyrics scrolls into focus as it’s sung, with a translation when available. Pause or skip a track without bringing the player to the front.
 
 Music works without an AI account. For a live spectrum, enable Real Spectrum for NetEase Cloud Music or Apple Music on macOS 14.2 or later.
 
@@ -28,7 +28,7 @@ Music works without an AI account. For a live spectrum, enable Real Spectrum for
 
 <p align="center"><img src="docs/screenshots/widgets.png" width="100%" alt="Focus timer, system status, weather, reset countdowns and calendar"></p>
 
-**Mac v0.2.0 adds five widgets**: next quota resets, system status, weather, a monthly calendar and a focus timer. That brings the total to **13**, including music controls, lyrics, usage and spend.
+**Mac v0.2.0 added five widgets**: next quota resets, system status, weather, a monthly calendar and a focus timer. That brings the total to **13**, including music controls, lyrics, usage and spend.
 
 Try putting a focus timer on the left, with the weather and your next reset beside it. Drag a widget into **Layout Studio** on your main display. Its neighbors make room, then it snaps into place. Pick S, M or L for the new widgets, or drag an edge to resize. Save different arrangements for a bar, a 16:9 or 4:3 display, or a portrait screen.
 
@@ -55,15 +55,15 @@ Two accounts? In **Settings → Usage & Spend → Spend accounts**, combine or f
 
 ## On Windows, let the wallpaper take over
 
-<a href="https://github.com/DUOROUNAI/Reverie"><img src="https://raw.githubusercontent.com/DUOROUNAI/Reverie/33a7014955fde10dccbf72e2ddaab07fd6c8e75b/windows/showcase/clock.png" width="100%" alt="Windows preview: a clock over a sunset wallpaper, by DUOROUNAI"></a>
+<a href="https://github.com/DUOROUNAI/Reverie"><img src="https://raw.githubusercontent.com/DUOROUNAI/Reverie/33a7014955fde10dccbf72e2ddaab07fd6c8e75b/windows/showcase/clock.png" width="100%" alt="Windows: a clock over a sunset wallpaper, by DUOROUNAI"></a>
 
-[DUOROUNAI](https://github.com/DUOROUNAI/Reverie) develops and releases the Windows edition in a separate fork. Show lyrics while music plays, then rotate through wallpapers and a clock when idle. Connect Wallpaper Engine, switch pages based on the foreground app or let the clock move out of a desktop pet’s way.
+[DUOROUNAI](https://github.com/DUOROUNAI/Reverie) develops and releases the Windows edition in a separate fork. Show lyrics while music plays, then rotate through wallpapers and a clock when idle, or stay on the wallpaper after playback stops. The Windows build does not include the new Mac transitions. Connect Wallpaper Engine, switch pages based on the foreground app or let the clock move out of a desktop pet’s way.
 
-The Windows preview has **31 widgets**: 13 counterparts to the Mac originals and 18 Windows additions. Spend reports local token usage, with separate ledgers. The clock above is a Windows example. See the [feature comparison](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/docs/comparison.md), [source](https://github.com/DUOROUNAI/Reverie) and [Windows build instructions](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/README.md).
+The Windows edition has **31 widgets**: 13 counterparts to the Mac originals and 18 Windows additions. Spend reports local token usage, with separate ledgers. The clock above is a Windows example. See the [feature comparison](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/docs/comparison.md), [source](https://github.com/DUOROUNAI/Reverie) and [Windows build instructions](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/README.md).
 
 ## Install
 
-**[Mac · v0.2.0](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.2.0)** · macOS 14 or later. Open the notarized universal DMG and drag Reverie into Applications. The package includes Apple silicon and Intel builds. Intel hardware hasn’t been tested yet.
+**[Mac · v0.3.0](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0)** · macOS 14 or later. Open the universal DMG and drag Reverie into Applications. The package includes Apple silicon and Intel builds. Intel hardware hasn’t been tested yet.
 
 1. Launch Reverie and pick a preset in Layout Studio. No second screen yet? Use the simulated display. Switch between Music, Usage and Spend from the menu bar.
 2. Set your screen to **extended** mode in macOS. For USB-only panels with proprietary drivers, check that macOS recognizes the device as a display.
@@ -71,7 +71,7 @@ The Windows preview has **31 widgets**: 13 counterparts to the Mac originals and
 
 The interface starts in Chinese. Switch to English in Settings and pick dark, light, butter, pink or system appearance. To show AI limits, sign in to the relevant local tool: [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex) or Antigravity (`agy`).
 
-**[Windows x64 · 0.2.0-preview.2](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2)** · Windows 10 version 2004 or later, including Windows 11. Install [.NET 9 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/9.0), then choose the `.exe` on the release page. The installer is **unsigned**. A SHA-256 checksum is provided alongside it. Try the offline samples in Reverie Simulator without a second screen.
+**[Windows x64 · 0.2.1](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1)** · Windows 10 version 2004 or later, including Windows 11. Install [.NET 9 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/9.0), then choose the `.exe` on the release page. The installer is **unsigned**. A SHA-256 checksum is provided alongside it. Try the offline samples in Reverie Simulator without a second screen.
 
 Permissions, privacy and build instructions below apply to **Mac**. [Windows setup guide](https://github.com/DUOROUNAI/Reverie#第一次使用) · [Changelog](CHANGELOG.md)
 
