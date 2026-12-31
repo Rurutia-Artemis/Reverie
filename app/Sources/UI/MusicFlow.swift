@@ -272,6 +272,7 @@ struct MusicFlowStage<Content: View>: View {
     @SwiftUI.State private var position = 0.0
     @SwiftUI.State private var scene: Double
     @SwiftUI.State private var late = 1.0
+    @SwiftUI.State private var gentleTrackShown = false
 
     init(live: MusicVM, size: CGSize, center: CGPoint, clockPage: Bool, coverAbove: CGFloat? = nil, @ViewBuilder content: @escaping (FlowStageState, SongDeck) -> Content) {
         self.coverAbove = coverAbove
@@ -285,14 +286,18 @@ struct MusicFlowStage<Content: View>: View {
         if let probe {
             draw(probed(probe))
         } else if motion != .full {
-            draw(still)
-                .id(live.phase == .track || !clockPage)
+            // 从整屏时钟开始时等封面和底色就绪；已经在播放页就不退回时钟。
+            let ready = !live.coverPending || live.backdrop != nil
+            let showTrack = !clockPage || live.phase == .track && (motion == .still || gentleTrackShown || ready)
+            draw(resting(showTrack: showTrack))
+                .id(showTrack)
                 .transition(motion == .still ? .identity : .opacity)
-                .animation(motion == .still ? nil : .easeOut(duration: 0.35), value: live.phase == .track)
+                .animation(motion == .still ? nil : .easeOut(duration: 0.35), value: showTrack)
+                .onChange(of: showTrack, initial: true) { gentleTrackShown = showTrack }
         } else {
             let _ = deck.absorb(live)
             Frames(position: position, scene: scene, late: late) { p, s, l in
-                draw(clockPage || live.phase == .track ? deck.frame(position: p, scene: s, late: l, size: size, center: center) : still)
+                draw(clockPage || live.phase == .track ? deck.frame(position: p, scene: s, late: l, size: size, center: center) : resting(showTrack: true))
             }
             .onChange(of: Trigger(phase: live.phase, identity: live.identity, pending: live.coverPending), initial: true) { react() }
             // 翻页途中先不换歌、不开始也不停，翻完马上接上。
@@ -318,9 +323,9 @@ struct MusicFlowStage<Content: View>: View {
         return content(s, deck).environment(\.songFlow, s.flow)
     }
 
-    private var still: FlowStageState {
+    private func resting(showTrack: Bool) -> FlowStageState {
         var s = FlowStageState.rest(live, size: size, center: center)
-        if clockPage, live.phase != .track { s.flow.scene = 0 }
+        s.flow.scene = showTrack ? 1 : 0
         return s
     }
 
@@ -397,6 +402,15 @@ private struct FlowText: ViewModifier {
     func body(content: Content) -> some View {
         if !flow.busy {
             content.transition(.identity)
+        } else if flow.page < 1, flow.scene == 1, flow.q == 0, flow.late == 1 {
+            // 单纯翻页按原排版整行翻；重画字形会把该截断的字缩进去，落定时跳一下。
+            content.modifier(Flip(show: flow.page, up: false))
+                .background {
+                    if PageAudit.on {
+                        GeometryReader { PageAudit.see(.fixed, $0.frame(in: .named(PageAudit.space)), show: flow.page, name: "song") }
+                    }
+                }
+                .transition(.identity)
         } else if #available(macOS 15, *) {
             // 逐字画时系统不再按行高缩字，所以排版仍由原来那份（不画）决定，逐字的那份按它的宽度等比缩，字号不跳。
             content.hidden().overlay(alignment: .topLeading) {
