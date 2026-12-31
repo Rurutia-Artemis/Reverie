@@ -95,11 +95,11 @@ final class RemoteStateBridge {
             m.palette = Fixtures.palette; m.lyrics = Fixtures.lyrics
         }
         let key = Self.trackKey(m.identity)
-        let p = T.palette
-        let colors: [String: Color] = ["bg": p.bg, "text": T.text, "text2": p.text2, "text3": p.text3,
+        let p = T.palette.plain(music: settings.activeBoardPage.hasMusic), light = p.isLight
+        let colors: [String: Color] = ["bg": p.bg, "text": light ? p.text : T.customText, "text2": p.text2, "text3": p.text3,
             "panelTop": p.panelTop, "panelBottom": p.panelBottom, "capsuleTop": p.capsuleTop, "capsuleBottom": p.capsuleBottom,
             "ink": p.ink, "warn": p.warn, "playFill": p.playFill, "playIcon": p.playIcon, "bottomShade": p.bottomShade,
-            "like": T.like, "textOnCover": T.textOnCover]
+            "like": T.like, "textOnCover": (light ? p.text : T.customText).opacity(light ? 0.62 : 0.68)]
         let appearance = RemoteAppearance(palette: RemotePalette(name: p.name, isLight: p.isLight, colors: colors.mapValues(Self.hex),
             inkScale: p.inkScale, glowWarm: p.glowWarm, glowCool: p.glowCool, albumGlow: p.albumGlow, shadow: p.shadow, panelShadow: p.panelShadow),
             coverTint: settings.coverTint.rawValue, musicMiddle: settings.musicMiddle.rawValue,

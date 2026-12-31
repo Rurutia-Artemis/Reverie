@@ -53,6 +53,8 @@ struct BoardRenderData {
     let now: Date
     var music = MusicVM()
     var actions = MusicActions()
+    /// 换歌途中的新旧两首；平时只有一首，由 `GridBoardView` 填。
+    var stage: FlowStageState?
     var spectrum: AudioSpectrum?
     var useBeat = false
     var translate = false
@@ -75,22 +77,46 @@ struct GridBoardView: View {
     let engine: MagneticGridEngine
     let data: BoardRenderData
     var layer = Layer.all
+    @Environment(\.pageFlow) private var flow
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            if layer == .all || layer == .background { background }
-            if layer == .background {
-                EmptyView()
-            } else if layer == .all, page.onlyMusic, data.music.phase != .track {
-                IdleMusicClock(now: data.now, hint: idleHint, scale: min(1, engine.canvas.width / 1150))
-                    .padding(24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                widgets
+        if layer == .all, data.stage == nil, page.widgets.contains(where: { $0.kind.isMusic }) {
+            // 有音乐积木的页：换歌、开始停止由这一层带着走。只有音乐积木的页没放歌时是整屏时钟。
+            MusicFlowStage(live: data.music, size: engine.canvas, center: coverCenter, clockPage: page.onlyMusic, coverAbove: coverAbove) { stage, deck in
+                MusicClockScene(stage: stage, now: data.now, hint: idleHint(data.music.phase), size: engine.canvas) {
+                    GridBoardView(page: page, engine: engine, data: staged(stage, deck))
+                }
             }
+            .frame(width: engine.canvas.width, height: engine.canvas.height)
+        } else {
+            ZStack(alignment: .topLeading) {
+                if layer == .all || layer == .background { background }
+                if layer != .background, flow.layer != .ground { widgets }
+            }
+            .frame(width: engine.canvas.width, height: engine.canvas.height)
+            .clipped()
         }
-        .frame(width: engine.canvas.width, height: engine.canvas.height)
-        .clipped()
+    }
+
+    private func staged(_ stage: FlowStageState, _ deck: SongDeck) -> BoardRenderData {
+        var d = data
+        d.music = stage.vm; d.stage = stage; d.actions = deck.wiring(data.actions)
+        return d
+    }
+
+    /// 带小时间的控制积木整个在封面下面（16:9、竖屏官方版式）：给出封面下边缘，封面从屏幕上沿进来。
+    private var coverAbove: CGFloat? {
+        guard let cover = page.widgets.first(where: { $0.kind == .musicCover }),
+              let player = page.widgets.first(where: { $0.kind == .musicControls && $0.config.showClock }) else { return nil }
+        let c = engine.widgetFrame(cover, cover: data.coverStyle), p = engine.widgetFrame(player, cover: data.coverStyle)
+        return p.minY >= c.maxY - 1 ? c.maxY : nil
+    }
+
+    /// 颜色从封面积木中间散开；没放封面积木就从画布中间。
+    private var coverCenter: CGPoint {
+        guard let cover = page.widgets.first(where: { $0.kind == .musicCover }) else { return CGPoint(x: engine.canvas.width / 2, y: engine.canvas.height / 2) }
+        let r = engine.widgetFrame(cover, cover: data.coverStyle)
+        return CGPoint(x: r.midX, y: r.midY)
     }
 
     /// 积木下方能伸进去的空当：到下一块积木（或画布底）为止；只有同宽、透明底的时钟可以共用，且要给时钟文字留出高度。
@@ -115,35 +141,29 @@ struct GridBoardView: View {
         }
     }
 
-    private var idleHint: String? {
-        guard case .otherApp(let name) = data.music.phase else { return nil }
-        return L("\(name) 正在播放 · 副屏只显示允许的播放来源", "\(name) is playing · only allowed sources show here")
-    }
-
     private var widgets: some View {
         ForEach(page.widgets.filter { layer == .all || layer == .widget($0.id) }) { widget in
-            let rect = engine.widgetFrame(widget, cover: data.coverStyle)
+            let rect = engine.widgetFrame(widget, cover: data.coverStyle), index = page.widgets.firstIndex { $0.id == widget.id } ?? 0
             block(widget, in: rect)
                 .frame(width: rect.width, height: rect.height)
                 .background {
-                    if widget.surface == .card { Panel() }
+                    if widget.surface == .card {
+                        BoardCard(index: index, own: page.role == .music)
+                    }
                 }
+                .modifier(HeldBlock(index: index, rect: rect, frame: engine.frame))
+                .flowOrigin(rect.minX + T.Board.inset, rect.midY)
+                .modifier(CardRise(on: widget.surface == .card && widget.kind.isMusic, drop: engine.canvas.height - rect.minY + 40))
                 .position(x: rect.midX, y: rect.midY)
         }
     }
 
     @ViewBuilder private var background: some View {
         if page.widgets.contains(where: { $0.kind.isMusic }), data.music.phase == .track {
-            CoverBackground(backdrop: data.music.backdrop, palette: data.music.palette,
-                            center: UnitPoint(x: 0.12, y: 0.5), size: engine.canvas, additionalShade: T.Board.coverShade)
+            let stage = data.stage ?? .rest(data.music, size: engine.canvas)
+            FlowBackground(faces: stage.coverFaces, flow: stage.flow, size: engine.canvas, additionalShade: T.Board.coverShade).pageGround()
         } else {
-            ZStack {
-                T.bg
-                RadialGradient(colors: [Color(hex: 0xFF6A3D, T.palette.glowWarm), .clear],
-                               center: .bottomLeading, startRadius: 0, endRadius: 760)
-                RadialGradient(colors: [Color(hex: 0x2F7BFF, T.palette.glowCool), .clear],
-                               center: .topTrailing, startRadius: 0, endRadius: 680)
-            }
+            PageBackdrop(kind: .board).pageBack()
         }
     }
 
@@ -165,8 +185,12 @@ struct GridBoardView: View {
             let fill = CoverFit.of(width: rect.width, height: rect.height, bleeds: bleeds)
             // 取整数点：封面带暂停收缩的变换，边长带小数时右边会糊半个像素。
             let side = (fill == .inset ? min(rect.width - engine.grid.margin, rect.height - 2 * engine.grid.margin) : min(rect.width, rect.height)).rounded()
-            CoverView(art: data.music.artwork, side: side, height: fill == .crop ? rect.height : nil, squareLeading: fill == .flush || fill == .crop,
-                      glow: data.music.palette.glow, dimmed: !data.music.playing && data.music.phase == .track)
+            let stage = data.stage ?? .rest(data.music, size: engine.canvas)
+            FlowCover(faces: stage.coverFaces, flow: stage.flow, path: FlowCover<CoverView>.path(cell: rect, canvas: engine.canvas), right: rect.maxX) { vm, lead in
+                CoverView(art: vm.artwork, side: side, height: fill == .crop ? rect.height : nil, squareLeading: fill == .flush || fill == .crop,
+                          leadRadius: lead, glow: vm.palette.glow, dimmed: !vm.playing && vm.phase == .track)
+            }
+                .flowSpot(.cover, .cover(data.music.artwork, radius: 32, square: fill == .flush || fill == .crop, dimmed: !data.music.playing && data.music.phase == .track, glow: data.music.palette.glow))
                 .padding(.leading, fill == .inset ? engine.grid.margin : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: fill == .none ? .center : .leading)
         case .musicControls:
@@ -239,36 +263,36 @@ private struct BoardStatusWidget: View {
         let stale = status.stale.values.max()
         VStack(alignment: .leading, spacing: 0) {
             if config.showTitle {
-                tx(title, T.Size.pageTitle).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.68)
+                tx(title, T.Size.pageTitle).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.68).pageText()
             }
             if config.showUpdated {
                 if let m = stale {
-                    WarnLine(text: L("刷新失败", "Refresh failed")).padding(.top, 8)
+                    WarnLine(text: L("刷新失败", "Refresh failed")).pageText().padding(.top, 8)
                     tx(m < 0 ? L("更新时间未知", "Last update unknown") : L("已过期 " + TimeText.ago(m).replacingOccurrences(of: "前", with: ""), "Stale · " + TimeText.ago(m)), T.Size.meta, bold: false)
-                        .foregroundStyle(T.text2).lineLimit(1).padding(.top, 2)
+                        .foregroundStyle(T.text2).lineLimit(1).pageText().padding(.top, 2)
                 } else if let m = status.updatedMinutes {
                     tx(L("更新于 ", "Updated ") + TimeText.ago(m), T.Size.meta, bold: false)
-                        .foregroundStyle(T.text2).lineLimit(1).padding(.top, 8)
+                        .foregroundStyle(T.text2).lineLimit(1).pageText().padding(.top, 8)
                 }
             }
             if config.showFastWarn, stale == nil {
                 let fast = status.cards.filter { $0.pace(now: data.now)?.fast == true }.count
-                if fast > 0 { WarnLine(text: L("\(fast) 项偏快", "\(fast) running fast")).padding(.top, 10) }
+                WarnRoom(text: fast > 0 ? L("\(fast) 项偏快", "\(fast) running fast") : nil, top: 10)
             }
             if config.showCostPeriodAndDelta {
-                PeriodSwitch(active: cost.period, onSelect: data.setPeriod).padding(.top, 10)
+                PeriodSwitch(active: cost.period, onSelect: data.setPeriod).pagePop().padding(.top, 10)
             }
             RailDivider()
             if config.showTodayCost, let today {
                 if spend {
-                    tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2)
-                    costMoney(today, T.Size.railValue).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.7)
+                    SpendToday(value: today)
                 } else {
                     Button(action: data.showCost) {
                         HStack(alignment: .lastTextBaseline, spacing: 10) {
-                            tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2)
-                            num(Money.text(today), T.Size.railValue2, weight: .bold).foregroundStyle(T.text)
-                            Image(systemName: "chevron.right").font(.system(size: 20, weight: .bold)).foregroundStyle(T.text3)
+                            let label = tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2), figure = Figure(Money.text(today), T.Size.railValue2, ink: .flat(T.text))
+                            label.flowSpot(.todayLabel, .text(label))
+                            RollFigure(figure: figure) { $0 }.flowSpot(.today, .figure(figure, .leading))
+                            Image(systemName: "chevron.right").font(.system(size: 20, weight: .bold)).foregroundStyle(T.text3).pagePop()
                         }
                         .frame(height: 48, alignment: .leading)
                         .contentShape(Rectangle().inset(by: -12))
@@ -277,10 +301,10 @@ private struct BoardStatusWidget: View {
                 }
             }
             if config.showCostPeriodAndDelta, let change = cost.weekChange {
-                tx(L("本周比上周", "vs last week"), T.Size.railLabel, bold: false).foregroundStyle(T.text2).padding(.top, 18)
+                tx(L("本周比上周", "vs last week"), T.Size.railLabel, bold: false).foregroundStyle(T.text2).pageText().padding(.top, 18)
                 let pct = Int((change * 100).rounded())
                 num((pct > 0 ? "+" : "") + "\(pct)%", T.Size.railValue2, weight: .heavy)
-                    .foregroundStyle(pct > 0 ? T.warn : T.good)
+                    .foregroundStyle(pct > 0 ? T.warn : T.good).pageText()
             }
         }
         // 原版左栏上半比一格高（消费页约 300），按原版字号往下排，不压缩。
@@ -301,23 +325,23 @@ private struct BoardStatusWidget: View {
         container {
             if config.showTitle {
                 tx(title, horizontal ? T.Size.pageTitle : min(T.Size.pageTitle, 36))
-                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.68)
+                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.68).pageText()
             }
             if horizontal { Spacer(minLength: 0) }
             if config.showUpdated {
                 if !status.stale.isEmpty {
                     Label(L("刷新失败", "Refresh failed"), systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(T.warn).font(.system(size: T.Size.meta)).lineLimit(1)
+                        .foregroundStyle(T.warn).font(.system(size: T.Size.meta)).lineLimit(1).pageText()
                 } else if let m = status.updatedMinutes, horizontal || size.width > 210 {
                     tx(L("更新于 ", "Updated ") + TimeText.ago(m), T.Size.meta, bold: false)
-                        .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.85)
+                        .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.85).pageText()
                 }
             }
             if config.showFastWarn, status.stale.isEmpty {
                 let fast = status.cards.filter { $0.pace(now: data.now)?.fast == true }.count
                 if fast > 0 {
                     tx(L("\(fast) 项偏快", "\(fast) running fast"), T.Size.meta)
-                        .foregroundStyle(T.warn).lineLimit(1).minimumScaleFactor(0.85)
+                        .foregroundStyle(T.warn).lineLimit(1).minimumScaleFactor(0.85).pageText()
                 }
             }
             if config.showCostPeriodAndDelta {
@@ -325,11 +349,12 @@ private struct BoardStatusWidget: View {
                     PeriodSwitch(active: cost.period, onSelect: data.setPeriod)
                     compactPeriodSwitch(cost.period)
                 }
+                .pagePop()
                 .frame(maxWidth: horizontal ? nil : max(1, size.width - 2 * T.Board.compactInset), alignment: .leading)
                 if let delta = cost.weekChange {
                     let percent = Int((delta * 100).rounded())
                     num((percent > 0 ? "+" : "") + "\(percent)%", T.Size.railLabel, weight: .bold)
-                        .foregroundStyle(percent > 0 ? T.warn : T.text2)
+                        .foregroundStyle(percent > 0 ? T.warn : T.text2).pagePop()
                         .accessibilityLabel(L("与前 7 天相比", "Compared with previous seven days"))
                 }
             }
@@ -337,9 +362,9 @@ private struct BoardStatusWidget: View {
                 let scale = horizontal ? 1 : min(1, max(0.62, size.width / 235))
                 Button(action: data.showCost) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        tx(L("今天", "Today"), T.Size.meta * scale, bold: false)
-                            .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.75)
-                        costMoney(today, T.Size.railValue * scale).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.65)
+                        let label = tx(L("今天", "Today"), T.Size.meta * scale, bold: false).foregroundStyle(T.text2), figure = Figure(money: today, T.Size.railValue * scale, ink: .flat(T.text))
+                        label.lineLimit(1).minimumScaleFactor(0.75).flowSpot(.todayLabel, .text(label))
+                        RollFigure(figure: figure) { $0.lineLimit(1).minimumScaleFactor(0.65) }.flowSpot(.today, .figure(figure, .leading))
                     }
                     .lineLimit(1)
                 }
@@ -353,7 +378,7 @@ private struct BoardStatusWidget: View {
     private func compactPeriodSwitch(_ active: CostPeriod) -> some View {
         HStack(spacing: 2) {
             ForEach(CostPeriod.allCases) { period in
-                Button { data.setPeriod(period) } label: {
+                Button { MotionGate.periodTapped(); data.setPeriod(period) } label: {
                     tx(period.title, T.Size.meta, bold: active == period)
                         .foregroundStyle(active == period ? T.text : T.text2)
                         .lineLimit(1).minimumScaleFactor(0.65)
@@ -384,10 +409,10 @@ private struct BoardClockWidget: View {
         if underStatus, size.width >= 220, size.width < 320, size.height >= 200, size.height < 300 {
             // 左栏型：和原版左栏底部一样，大时间 + 日期，贴底（原版下留 28、x=36）；左右按对齐设置。
             VStack(alignment: alignment, spacing: 0) {
-                num(TimeText.clock(now), T.Size.railClock, weight: .heavy).foregroundStyle(T.text).lineLimit(1)
+                clockText(T.Size.railClock).lineLimit(1).flowSpot(.clock, .text(clockText(T.Size.railClock)))
                 if !date.isEmpty {
-                    tx(date.count == 2 ? TimeText.date(now) : date[0], T.Size.meta, bold: false).foregroundStyle(T.text2)
-                        .lineLimit(1).padding(.top, 2)
+                    let day = tx(date.count == 2 ? TimeText.date(now) : date[0], T.Size.meta, bold: false).foregroundStyle(T.text2)
+                    day.lineLimit(1).flowSpot(.date, .text(day)).padding(.top, 2)
                 }
             }
             .padding(.leading, config.align == .leading ? Stage.railX - T.Board.inset : 0).padding(.bottom, 4)
@@ -397,13 +422,14 @@ private struct BoardClockWidget: View {
         }
     }
 
+    private func clockText(_ size: CGFloat) -> Text { num(TimeText.clock(now), size, weight: .heavy).foregroundStyle(T.text) }
+
     private func stack(date: [String], alignment: HorizontalAlignment, frame: Alignment, font: CGFloat) -> some View {
         VStack(alignment: alignment, spacing: 6) {
-            num(TimeText.clock(now), font, weight: .heavy).foregroundStyle(T.text)
-                .lineLimit(1).minimumScaleFactor(0.52)
+            clockText(font).lineLimit(1).minimumScaleFactor(0.52).flowSpot(.clock, .text(clockText(font)))
             if !date.isEmpty {
-                tx(date.joined(separator: "  "), T.Size.meta, bold: false).foregroundStyle(T.text2)
-                    .lineLimit(1).minimumScaleFactor(0.85)
+                let day = tx(date.joined(separator: "  "), T.Size.meta, bold: false).foregroundStyle(T.text2)
+                day.lineLimit(1).minimumScaleFactor(0.85).flowSpot(.date, .text(day))
             }
         }
         .padding(.horizontal, T.Board.compactInset)
@@ -424,7 +450,8 @@ private struct BoardPlayerWidget: View {
         if classic {
             MusicInfoColumn(vm: data.music, actions: data.actions, showTranslation: data.translate,
                             showClock: config.showClock, showAlbum: config.showAlbum,
-                            showTranslationToggle: config.showTranslationToggle)
+                            showTranslationToggle: config.showTranslationToggle,
+                            faces: data.stage?.textFaces ?? [], from: data.stage?.from)
                 .padding(.top, 20).padding(.bottom, 16).padding(.leading, 26)
                 .frame(maxWidth: 666, maxHeight: .infinity, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -441,35 +468,37 @@ private struct BoardPlayerWidget: View {
             if config.showClock {
                 if compact && size.height < 185 {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        num(TimeText.clock(data.now), T.Size.meta, weight: .heavy).foregroundStyle(T.text)
-                        tx(TimeText.date(data.now), T.Size.meta, bold: false).foregroundStyle(T.textOnCover)
+                        let clock = num(TimeText.clock(data.now), T.Size.meta, weight: .heavy).foregroundStyle(T.text), date = tx(TimeText.date(data.now), T.Size.meta, bold: false).foregroundStyle(T.textOnCover)
+                        clock.flowText().smallClock(\.clock).flowSpot(.clock, .text(clock))
+                        date.flowText(dx: 80).smallClock(\.date).flowSpot(.date, .text(date))
                     }
+                    .modifier(HiddenWhileShrinking())
                     .lineLimit(1).minimumScaleFactor(0.75)
                 } else {
                     ClockLabel(now: data.now)
                 }
             }
             if active {
-                Swap(key: vm.title + "\n" + vm.artist, rise: 10) { VStack(alignment: .leading, spacing: compact ? 5 : T.Board.spacing) {
+                FlowTitles(vm: vm, faces: data.stage?.textFaces ?? [], rise: 10) { vm in VStack(alignment: .leading, spacing: compact ? 5 : T.Board.spacing) {
                 tx(vm.title, compact ? (size.height < 185 && config.showClock ? 34 : 40) : min(T.Size.trackTitle, size.width * 0.15), cjkTracking: -1)
-                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.6).flowText(nudge: 34)
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
                     tx(vm.artist, compact ? T.Size.meta : T.Size.trackArtist, bold: false)
-                        .foregroundStyle(T.textOnCover).lineLimit(1).minimumScaleFactor(0.8)
+                        .foregroundStyle(T.textOnCover).lineLimit(1).minimumScaleFactor(0.8).flowText()
                     if compact && config.showAlbum && !vm.album.isEmpty {
-                        tx("·  " + vm.album, T.Size.meta, bold: false).foregroundStyle(T.textOnCover).lineLimit(1)
+                        tx("·  " + vm.album, T.Size.meta, bold: false).foregroundStyle(T.textOnCover).lineLimit(1).flowText(dx: 120)
                     }
                 }
                 if !compact && config.showAlbum && !vm.album.isEmpty {
-                    tx(vm.album, T.Size.album, bold: false).foregroundStyle(T.textOnCover).lineLimit(1)
+                    tx(vm.album, T.Size.album, bold: false).foregroundStyle(T.textOnCover).lineLimit(1).flowText()
                 }
                 } }
             } else {
-                tx(L("未在播放", "Nothing playing"), T.Size.name).foregroundStyle(T.text2)
+                tx(L("未在播放", "Nothing playing"), T.Size.name).foregroundStyle(T.text2).pageText()
             }
             if !compact { Spacer(minLength: 4) }
-            if active && (!compact || size.height >= 185) { ProgressBar(vm: vm, height: compact ? 5 : 8) }
+            if active && (!compact || size.height >= 185) { ProgressBar(vm: vm, height: compact ? 5 : 8, from: data.stage?.from) }
             transport(active)
         }
         .padding(.horizontal, inset)
@@ -484,15 +513,15 @@ private struct BoardPlayerWidget: View {
         return HStack(spacing: 4) {
             if config.showTranslationToggle && hasTranslation {
                 IconButton(symbol: "text.quote", size: side, icon: side * 0.38, enabled: active,
-                           tint: data.translate ? T.onBackground(vm.palette.progressStart) : nil, action: data.actions.toggleLyrics)
+                           tint: data.translate ? T.onBackground(vm.palette.progressStart) : nil, action: data.actions.toggleLyrics).flowPop()
                     .accessibilityLabel(L("切换歌词翻译", "Toggle lyric translation"))
             }
             Spacer(minLength: 0)
-            IconButton(symbol: "backward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.prev)
+            IconButton(symbol: "backward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.prev).flowPop()
                 .accessibilityLabel(L("上一首", "Previous track"))
-            PlayButton(size: side, playing: vm.playing, accent: vm.palette.glow, enabled: active, action: data.actions.playPause)
+            PlayButton(size: side, playing: vm.playing, accent: vm.palette.glow, enabled: active, action: data.actions.playPause).flowPop()
                 .accessibilityLabel(vm.playing ? L("暂停", "Pause") : L("播放", "Play"))
-            IconButton(symbol: "forward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.next)
+            IconButton(symbol: "forward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.next).flowPop()
                 .accessibilityLabel(L("下一首", "Next track"))
             Spacer(minLength: 0)
         }
@@ -501,6 +530,9 @@ private struct BoardPlayerWidget: View {
 
 private struct BoardLyricsWidget: View {
     @Environment(\.motion) private var motion
+    @Environment(\.pageFlow) private var page
+    /// 翻页途中碰上换句就直接换：整页每帧都在重算，行的位置滚不起来，旧句会跳到上面去。
+    private var rolls: Bool { motion == .full && !page.staged }
     let config: WidgetConfig
     let data: BoardRenderData
     let size: CGSize
@@ -512,25 +544,33 @@ private struct BoardLyricsWidget: View {
         Group {
             if vm.phase != .track {
                 tx(L("播放音乐后显示歌词", "Lyrics appear when music plays"), T.Size.meta, bold: false)
-                    .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.7)
-            } else if config.displayMode == .spectrum
-                        || (config.displayMode == .followGlobal && (data.useBeat || (vm.lyrics.isEmpty && !vm.lyricsPending))) {
-                let bars = min(44, max(9, Int(size.width / 18)))
-                let height = min(220, size.height * 0.65)
-                if let spectrum = data.spectrum { LiveBeat(vm: vm, spectrum: spectrum, height: height, bars: bars) }
-                else { MiddleBeat(vm: vm, height: height, bars: bars) }
-            } else if vm.lyrics.isEmpty && vm.lyricsPending {
-                Color.clear
-            } else if vm.lyrics.isEmpty {
-                tx(L("没有歌词", "No lyrics"), T.Size.meta, bold: false).foregroundStyle(T.text2)
-            } else if classic {
-                // 2 行高、够大时照原版五行大字歌词：最宽 960，右边留 16（带鱼屏正好落在原版 x1304）。
-                MusicLyricColumn(vm: vm, showTranslation: config.showTranslation ?? data.translate)
-                    .frame(width: min(960, size.width - T.Board.inset - 16), alignment: .leading)
-                    .padding(.trailing, 16 - T.Board.inset)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.7).pageText()
             } else {
-                lyrics(vm)
+                FlowRight(faces: data.stage?.textFaces ?? [SongFace(id: 0, vm: vm)],
+                          beat: config.displayMode == .spectrum || (config.displayMode == .followGlobal && data.useBeat)) { vm, content in
+                    switch content {
+                    case .waiting:
+                        Color.clear
+                    case .beat where config.displayMode == .lyrics:
+                        tx(L("没有歌词", "No lyrics"), T.Size.meta, bold: false).foregroundStyle(T.text2).flowText()
+                    case .beat:
+                        let bars = min(44, max(9, Int(size.width / 18)))
+                        let height = min(220, size.height * 0.65)
+                        Group {
+                            if let spectrum = data.spectrum { LiveBeat(vm: vm, spectrum: spectrum, height: height, bars: bars) }
+                            else { MiddleBeat(vm: vm, height: height, bars: bars) }
+                        }
+                        .flowGrow()
+                    case .lyrics where classic:
+                        // 2 行高、够大时照原版五行大字歌词：最宽 960，右边留 16（带鱼屏正好落在原版 x1304）。
+                        MusicLyricColumn(vm: vm, showTranslation: config.showTranslation ?? data.translate)
+                            .frame(width: min(960, size.width - T.Board.inset - 16), alignment: .leading)
+                            .padding(.trailing, 16 - T.Board.inset)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    case .lyrics:
+                        lyrics(vm)
+                    }
+                }
             }
         }
         .padding(.horizontal, T.Board.inset)
@@ -544,26 +584,44 @@ private struct BoardLyricsWidget: View {
         let showsTranslation = config.showTranslation ?? data.translate
         let lead = min(T.Size.lyricCurrent, size.height * (compact ? 0.26 : 0.16))
         let other = min(T.Size.lyricOther, max(T.Size.meta, size.height * 0.105))
-        return VStack(alignment: .leading, spacing: min(14, size.height * 0.03)) {
-            // 用歌词序号当身份：换句时每行往上挪一格，唱过的一边上移一边很快淡掉，不和升上来的那句叠在一起。
+        let gap = min(14, size.height * 0.03)
+        return VStack(alignment: .leading, spacing: gap) {
+            // 用歌词序号当身份：换句时每行往上挪一格，唱过的一边上移一边很快淡掉；新的一句从下面一格跟着升上来，不在原处等，免得和还没挪走的那句叠在一起。
             ForEach(offsets.map { current + $0 }, id: \.self) { index in
                 let offset = index - current
                 let line = vm.lyrics.indices.contains(index) ? vm.lyrics[index] : nil
-                Group {
+                // 要用真容器：字自己带着「不过渡」，直接套 Group 会把下面的进出场盖掉，新旧两句就瞬间叠在一起。
+                VStack(alignment: .leading, spacing: gap) {
                     tx(line?.text ?? " ", offset == 0 ? lead : other, bold: offset == 0, cjkTracking: -1)
                         .foregroundStyle(T.text.opacity(offset == 0 ? 1 : abs(offset) == 1 ? 0.60 : 0.38))
-                        .lineLimit(1).minimumScaleFactor(0.58)
+                        .lineLimit(1).minimumScaleFactor(0.58).flowText(nudge: offset == 0 ? 48 : 32, dy: CGFloat(offset) * lead)
                     if offset == 0, showsTranslation, let translation = line?.translation {
                         tx(translation, T.Size.meta, bold: false).foregroundStyle(T.textOnCover)
-                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .lineLimit(1).minimumScaleFactor(0.8).flowText()
                     }
                 }
-                .transition(motion == .full ? .asymmetric(
-                    insertion: .opacity.animation(Motion.title.lag(0.12)),
+                .transition(rolls ? .asymmetric(
+                    insertion: .offset(y: lead).combined(with: .opacity.animation(Motion.title.lag(compact ? 0.24 : 0.12))),
                     removal: .offset(y: -lead).combined(with: .opacity.animation(Motion.leave.speed(1.6)))) : .identity)
             }
         }
         // 只有两行时，下一句要穿过唱完那句的位置：等它淡掉再升，不叠字。
-        .animation(motion == .full ? Motion.lyric.lag(compact ? 0.1 : 0) : nil, value: current)
+        .animation(rolls ? Motion.lyric.lag(compact ? 0.1 : 0) : nil, value: current)
     }
+}
+
+/// 积木的底板。只有音乐积木的页翻去额度、消费时，底板跟着整页的圆一起收；和混搭页互翻时也由外层合成一张画。
+private struct BoardCard: View {
+    let index: Int, own: Bool
+    @Environment(\.pageFlow) private var flow
+    var body: some View {
+        if own, !flow.split { Panel().transition(.identity) } else { Panel().flowSpot(.panel(index), .panel(32)).transition(.identity) }
+    }
+}
+
+/// 带底板的音乐积木没有封面颜色可跟：开始播放时整块从屏幕下沿升上来，停止时原路下去。
+private struct CardRise: ViewModifier {
+    let on: Bool, drop: CGFloat
+    @Environment(\.songFlow) private var flow
+    func body(content: Content) -> some View { content.offset(y: on && flow.scene < 1 ? drop * (1 - flow.coverPush) : 0) }
 }

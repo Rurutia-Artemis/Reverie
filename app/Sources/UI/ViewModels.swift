@@ -69,6 +69,7 @@ struct MusicVM {
     var duration: Double = 0
     var playing = false
     var artwork: NSImage? = nil
+    var coverPending = false        // 刚换歌，画面上还是上一首的封面（或还没有封面），新的在路上
     var palette = AlbumPalette.neutral
     var backdrop: CoverBackdrop? = nil
     var lyrics: [LyricLine] = []

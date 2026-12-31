@@ -43,7 +43,7 @@ struct BoardQuotaWidget: View {
     private var compactBody: some View {
         Group {
             if fit.tier == .small, !fit.thin, rings.count >= 2 {
-                pair
+                pair.pageText()
             } else if size.height < 200, size.width >= 620, let main = rings.first {
                 thinUsage(main)
             } else {
@@ -79,13 +79,13 @@ struct BoardQuotaWidget: View {
                 if vertical { verticalUsage(first) }
                 else { horizontalUsage(first) }
             } else if let balance = cards.first(where: { if case .balance = $0.value { true } else { false } }) {
-                balanceBody(balance)
+                balanceBody(balance).pageText()
             } else {
                 let off = !QuotaProvider.cliProviders.contains(config.provider)
                 let message = vm.problems[provider] ?? (cards.isEmpty && config.selectedItems == [] ? L("没有勾选条目", "No items selected") :
                     off ? L("在设置的账号页连接来源", "Connect this provider in Accounts") : L("暂无额度数据", "No usage data"))
                 tx(message, T.Size.meta, bold: false).foregroundStyle(T.text2)
-                    .lineLimit(3).minimumScaleFactor(0.82)
+                    .lineLimit(3).minimumScaleFactor(0.82).pageText()
             }
             Spacer(minLength: 0)
             if let cycle = CycleBar.longest(rings, now: vm.now) { cycleFooter(cycle) }
@@ -95,7 +95,7 @@ struct BoardQuotaWidget: View {
     private func thinUsage(_ main: QuotaCard) -> some View {
         HStack(alignment: .center, spacing: T.Board.inset) {
             VStack(alignment: .leading, spacing: 9) {
-                tx(provider, T.Size.provider).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.7)
+                tx(provider, T.Size.provider).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.7).flowSpot(.name(provider), .text(tx(provider, T.Size.provider).foregroundStyle(T.text)))
                 if config.showPlanBadge, let plan = vm.badge(provider, legacy: config.legacyPlanBadge) {
                     PlanBadge(text: plan, provider: provider).lineLimit(1).minimumScaleFactor(0.72)
                 }
@@ -113,7 +113,7 @@ struct BoardQuotaWidget: View {
         let plan = config.showPlanBadge ? vm.badge(provider, legacy: config.legacyPlanBadge) : nil
         return HStack(spacing: 8) {
             tx(provider, size.width < 240 ? T.Size.name : T.Size.provider).foregroundStyle(T.text).lineLimit(1)
-                .minimumScaleFactor(0.68).layoutPriority(1)
+                .minimumScaleFactor(0.68).flowSpot(.name(provider), .text(tx(provider, size.width < 240 ? T.Size.name : T.Size.provider).foregroundStyle(T.text))).layoutPriority(1)
             if let plan, !plan.isEmpty {
                 PlanBadge(text: plan, provider: provider)
                     .lineLimit(1).minimumScaleFactor(0.72)
@@ -159,13 +159,11 @@ struct BoardQuotaWidget: View {
         return ZStack {
             ForEach(Array(rings.enumerated()), id: \.element.id) { i, card in
                 QuotaRing(card: card, diameter: CGFloat(m.outer - Double(i) * m.step) * scale,
-                          line: CGFloat(m.line) * scale, now: vm.now, showUsed: vm.showUsed, delay: Double(i) * 0.06)
+                          line: CGFloat(m.line) * scale, now: vm.now, showUsed: vm.showUsed, index: i)
             }
             if let mainValue {
-                RollingValue(value: mainValue) { v in
-                    num("\(QuotaNumbers.percent(v))", readoutSize, weight: .heavy)
-                        .foregroundStyle(LinearGradient(colors: T.numberColors(a, b), startPoint: .top, endPoint: .bottom))
-                }
+                let figure = Figure("\(QuotaNumbers.percent(mainValue))", readoutSize, weight: .heavy, ink: .fade(T.numberColors(a, b)))
+                RollFigure(figure: figure, align: .center) { $0 }.flowSpot(.number(provider), .figure(figure, .center))
             }
         }
         .frame(width: diameter, height: diameter)
@@ -185,9 +183,9 @@ struct BoardQuotaWidget: View {
                         Image(systemName: "bolt.fill").foregroundStyle(T.warn)
                             .accessibilityLabel(L("使用偏快", "Running fast"))
                     }
-                    num(cardValue(card), T.Size.meta, weight: .bold).foregroundStyle(T.accent(a))
-                        .lineLimit(1).minimumScaleFactor(0.74)
+                    RollFigure(figure: Figure(cardValue(card), T.Size.meta, ink: .flat(T.accent(a))), align: .trailing) { $0.lineLimit(1).minimumScaleFactor(0.74) }
                 }
+                .pageText()
                 .accessibilityElement(children: .combine)
             }
         }
@@ -255,17 +253,17 @@ struct BoardQuotaWidget: View {
                 HStack {
                     if size.width >= 280 {
                         tx(L("周期", "Cycle"), T.Size.meta, bold: false).foregroundStyle(T.text2)
-                        num("\(QuotaNumbers.percent(elapsed * 100))%", T.Size.meta, weight: .bold).foregroundStyle(T.text)
+                        RollFigure(figure: Figure("\(QuotaNumbers.percent(elapsed * 100))%", T.Size.meta, ink: .flat(T.text))) { $0 }
                         Spacer(minLength: 4)
                     }
-                    tx(reset, T.Size.meta, bold: false).foregroundStyle(T.text2)
-                        .lineLimit(1).minimumScaleFactor(0.75)
+                    ResetLine(line: reset, at: resets, align: .trailing) { tx($0, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.75) }
                 }
+                .pageText()
                 GeometryReader { g in
                     Capsule().fill(T.ink(0.10)).overlay(alignment: .leading) {
-                        Capsule().fill(costFill(colors)).frame(width: max(4, g.size.width * elapsed))
+                        RollingValue(value: elapsed, slack: 0.02) { v in Capsule().fill(costFill(colors)).frame(width: max(4, g.size.width * v)) }
                     }
-                }.frame(height: 7)
+                }.frame(height: 7).pageBar()
             }
         }
     }
@@ -299,13 +297,10 @@ struct BoardSpendTotal: View {
                 CostTotalRing(providers: vm.providers, radius: diameter / 2, line: min(36, diameter * 0.13))
             }
             VStack(spacing: 5) {
-                RollingValue(value: vm.total) { v in
-                    costMoney(v, min(T.Size.costTotal, max(T.Size.railValue, diameter * 0.30)), goal: vm.total)
-                        .foregroundStyle(costLeadStyle(vm))
-                        .lineLimit(1).minimumScaleFactor(0.55)
-                }
-                tx(vm.periodName, T.Size.meta, bold: false).foregroundStyle(T.text2)
-                    .lineLimit(1).minimumScaleFactor(0.75)
+                let figure = Figure(money: vm.total, min(T.Size.costTotal, max(T.Size.railValue, diameter * 0.30)), ink: costLeadInk(vm))
+                RollFigure(figure: figure, align: .center) { $0.lineLimit(1).minimumScaleFactor(0.55) }
+                    .flowSpot(.total, .figure(figure, .center))
+                RollLine(line: vm.periodName) { tx($0, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.75) }.pagePop()
             }
             .padding(.horizontal, T.Board.compactInset)
             .frame(width: showRing && diameter >= 116 ? diameter * 0.89 : size.width)
@@ -345,7 +340,7 @@ struct BoardSpendDetail: View {
         return VStack(alignment: .leading, spacing: T.Board.spacing) {
             if vm.providers.isEmpty {
                 tx(vm.scanning ? L("正在统计", "Calculating") : L("暂无消费明细", "No spend data"), T.Size.meta, bold: false)
-                    .foregroundStyle(T.text2).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .foregroundStyle(T.text2).pageText().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if !compact, size.height < 290, style != .trend {
                 lanes
             } else if compact {
@@ -383,10 +378,10 @@ struct BoardSpendDetail: View {
                     HStack(alignment: .firstTextBaseline) {
                         tx(p.name, T.Size.meta).foregroundStyle(p.isZero ? T.text2 : T.text).lineLimit(1).minimumScaleFactor(0.7)
                         Spacer(minLength: 8)
-                        RollingValue(value: p.total) { v in costMoney(v, T.Size.name, goal: p.total).foregroundStyle(costProviderStyle(p)).fixedSize() }
+                        RollFigure(figure: Figure(money: p.total, T.Size.name, ink: costProviderInk(p)), align: .trailing) { $0.fixedSize() }
                     }
-                    .frame(height: 32)
-                    GlowBar(fraction: p.total / top, colors: p.colors, height: 7)
+                    .frame(height: 32).pageText()
+                    RollingValue(value: p.total / top) { GlowBar(fraction: $0, colors: p.colors, height: 7) }
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -398,20 +393,18 @@ struct BoardSpendDetail: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 tx(provider.name, T.Size.name).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.6)
+                    .flowSpot(.name(provider.name), .text(tx(provider.name, T.Size.name).foregroundStyle(T.text)))
                 Spacer(minLength: 10)
-                RollingValue(value: provider.total) { v in
-                    costMoney(v, T.Size.railValue2, goal: provider.total).foregroundStyle(costProviderStyle(provider)).lineLimit(1).fixedSize()
-                }
+                RollFigure(figure: Figure(money: provider.total, T.Size.railValue2, ink: costProviderInk(provider)), align: .trailing) { $0.lineLimit(1).fixedSize() }.pageText()
             }
             if wide && size.height >= 360 {
                 ForEach(provider.models.prefix(4)) { model in
                     HStack(spacing: 6) {
-                        tx(model.name, T.Size.meta, bold: false).foregroundStyle(T.text2)
-                            .lineLimit(1).minimumScaleFactor(0.6)
+                        RollLine(line: model.name) { tx($0, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.6) }
                         Spacer(minLength: 2)
-                        num(Money.text(model.usd), T.Size.meta, weight: .semibold)
-                            .foregroundStyle(T.text).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        RollFigure(figure: Figure(Money.text(model.usd), T.Size.meta, weight: .semibold, ink: .flat(T.text)), align: .trailing) { $0.lineLimit(1).fixedSize(horizontal: true, vertical: false) }
                     }
+                    .pageText()
                 }
             }
         }
@@ -424,39 +417,35 @@ struct BoardSpendDetail: View {
             column(provider, wide: false)
             GeometryReader { g in
                 Capsule().fill(T.ink(0.10)).overlay(alignment: .leading) {
-                    Capsule().fill(costFill(provider.colors)).frame(width: g.size.width * provider.total / maxValue)
+                    RollingValue(value: provider.total / maxValue) { v in Capsule().fill(costFill(provider.colors)).frame(width: g.size.width * v) }
                 }
             }
+            .pageBar()
             .frame(height: min(24, size.height * 0.05))
         }
     }
 
     /// 每天一根，三家按来源色叠起来（和消费页「本月趋势」同一种画法：第一家在最下面，段间留缝）。
     private func bars(showLabels: Bool) -> some View {
-        Swap(key: vm.period, alignment: .center) { barChart(showLabels: showLabels) }
-    }
-
-    private func barChart(showLabels: Bool) -> some View {
         let count = vm.dayLabels.count
         let gap: CGFloat = vm.many ? 3 : 8
         let totals = vm.dayTotals
         let maximum = max(totals.max() ?? 0, 0.001)
         return VStack(spacing: 5) {
-            GeometryReader { g in
+            BarRow(pieces: { pieces($0, gap: gap, maximum: maximum) }, count: count) { GeometryReader { g in
                 let style = BoardBarAppearance(period: vm.period)
                 let slot = max(0, (g.size.width - CGFloat(max(0, count - 1)) * gap) / CGFloat(max(count, 1)))
                 HStack(alignment: .bottom, spacing: gap) {
                     ForEach(0..<count, id: \.self) { i in
-                        RollingValue(value: totals[i] / maximum, delay: barDelay(i, of: count)) { k in
-                            stack(day: i, height: max(3, g.size.height * k), radius: style.cornerRadius)
-                        }
+                        stack(day: i, height: max(3, g.size.height * totals[i] / maximum), radius: style.cornerRadius)
                         .frame(width: min(slot, style.maximumWidth))
                         .opacity(style.opacity(isToday: i == count - 1))
                         .frame(width: slot)
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .bottom)
-            }
+            } }
+            .pageRise()
             if showLabels, size.width < 240, vm.dayLabels.count > 1, let first = vm.dayLabels.first, let last = vm.dayLabels.last {
                 // 一格宽排不下七个名字，只写头尾。
                 HStack {
@@ -464,15 +453,37 @@ struct BoardSpendDetail: View {
                     Spacer(minLength: 0)
                     tx(last, T.Size.meta, bold: true).foregroundStyle(T.text2)
                 }
-                .lineLimit(1)
+                .lineLimit(1).pageText()
             } else if showLabels {
-                HStack(spacing: gap) {
+                DayRow(labels: vm.dayLabels, size: T.Size.meta, plain: T.text2, today: T.text2) { HStack(spacing: gap) {
                     ForEach(Array(vm.dayLabels.enumerated()), id: \.offset) { i, label in
                         tx(label, T.Size.meta, bold: i == count - 1).foregroundStyle(T.text2)
                             .lineLimit(1).minimumScaleFactor(0.65)
                             .frame(maxWidth: .infinity)
                     }
-                }
+                } }
+                .pageText()
+            }
+        }
+    }
+
+    /// 和 `stack` 同一套尺寸，给 `BarMorph` 用。
+    private func pieces(_ size: CGSize, gap: CGFloat, maximum: Double) -> [BarPiece] {
+        let count = vm.dayLabels.count, totals = vm.dayTotals, style = BoardBarAppearance(period: vm.period)
+        let slot = max(0, (size.width - CGFloat(max(0, count - 1)) * gap) / CGFloat(max(count, 1))), wide = min(slot, style.maximumWidth)
+        return (0..<count).flatMap { i -> [BarPiece] in
+            let x = (slot + gap) * CGFloat(i) + (slot - wide) / 2, h = max(3, size.height * totals[i] / maximum), column = CGRect(x: x, y: size.height - h, width: wide, height: h)
+            let parts = vm.providers.compactMap { p in p.daily.indices.contains(i) && p.daily[i] > 0 ? (p, p.daily[i]) : nil }, alpha = style.opacity(isToday: i == count - 1)
+            if parts.isEmpty {
+                let r = CGRect(x: x, y: size.height - 3, width: wide, height: 3)
+                return [BarPiece(day: i, source: vm.providers.first?.name ?? "", rect: r, column: r, radius: 1.5, colors: .init((T.ink(0.10), T.ink(0.10))), opacity: alpha)]
+            }
+            let seam: CGFloat = h >= 40 ? 2 : 0, room = h - seam * CGFloat(parts.count - 1), sum = max(parts.reduce(0) { $0 + $1.1 }, 0.0001)
+            var y = size.height
+            return parts.map { p, v in
+                let one = room * CGFloat(v / sum), r = CGRect(x: x, y: y - one, width: wide, height: one)
+                y -= one + seam
+                return BarPiece(day: i, source: p.name, rect: r, column: column, radius: min(style.cornerRadius, h / 2), colors: .init(p.colors), opacity: alpha)
             }
         }
     }

@@ -291,15 +291,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                                 object: nil, queue: .main) { [weak self] _ in self?.scheduleReposition() })
         let ws = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
-            observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.scheduleReposition() })
+            observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MotionGate.woke(); self?.scheduleReposition() })
         }
+        MotionGate.woke()       // 刚打开也一样：缓存先画，第一轮刷新到了直接换
         // 副屏上两指横滑翻页。
         if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in
             guard let self, e.window === self.panel, e.hasPreciseScrollingDeltas else { return e }
             if e.phase == .began { self.swipeX = 0 }
             self.swipeX += e.scrollingDeltaX
             if abs(self.swipeX) > 80 {
-                self.turnPage(self.swipeX < 0 ? 1 : -1, animated: true)
+                self.turnPage(self.swipeX < 0 ? 1 : -1)
                 self.swipeX = 0
             }
             if e.phase == .ended || e.phase == .cancelled { self.swipeX = 0 }
@@ -499,19 +500,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(makeMenuItem(L("退出 Reverie", "Quit Reverie"), symbol: "power", action: #selector(quit), keyEquivalent: "q"))
     }
 
-    private func turnPage(_ step: Int, animated: Bool = false) {
+    /// 键盘和两指左右滑：和点菜单同一套翻页动效。连按时每一下都立刻改主意去下一页，不排队。
+    private func turnPage(_ step: Int) {
         if settingsWindow.isKey, app.settingsPane == .studio, let turn = app.turnStudioPage {
             turn(step)
             return
         }
         let layout = settings.activeBoard
         let next = layout.turned(from: settings.boardIndex(in: layout), by: step)
-        if animated {
-            withAnimation(.easeOut(duration: 0.25)) { settings.selectBoardPage(next, in: layout) }
-        } else {
-            MotionGate.hush()       // 键盘翻页求快：不淡入，也不放进页动画
-            settings.selectBoardPage(next, in: layout)
-        }
+        withAnimation(.easeOut(duration: 0.25)) { settings.selectBoardPage(next, in: layout) }
     }
 
     private func themeSymbol(for backdrop: Backdrop) -> String {

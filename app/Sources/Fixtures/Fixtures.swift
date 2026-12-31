@@ -30,6 +30,10 @@ enum FixtureScene: String, CaseIterable {
     case musicTranslation = "music-translation"
     case musicTranslationLyrics = "music-translation-lyrics"
     case musicOther = "music-other"
+    // 整屏时钟「天色」的三个时刻；配 REVERIE_SNAPSHOT_SIZE 出四种比例，REVERIE_CLOCK=HH:mm 可看任意时刻。
+    case clockDay = "clock-1008"
+    case clockDusk = "clock-1742"
+    case clockNight = "clock-2215"
     case musicNoLyrics = "music-nolyrics"
     case quotaCN = "quota-cn"
     case quotaDesign = "quota-design"
@@ -58,6 +62,18 @@ enum Fixtures {
     static var coverStyle: CoverStyle { ProcessInfo.processInfo.environment["REVERIE_COVER"].flatMap(CoverStyle.init(rawValue:)) ?? .fullBleed }
     /// 2026-09-25 周五 10:00 JST
     static let now = Date(timeIntervalSince1970: 1_790_298_000)
+
+    /// 整屏时钟的固定图各自的时刻；其他场景一律是 `now`。
+    static func clock(_ scene: FixtureScene) -> Date {
+        let at: String? = switch scene {
+        case .clockDay: "10:08"
+        case .clockDusk: "17:42"
+        case .clockNight: "22:15"
+        default: ProcessInfo.processInfo.environment["REVERIE_CLOCK"]
+        }
+        let p = (at ?? "").split(separator: ":").compactMap { Double($0) }
+        return p.count == 2 ? now.addingTimeInterval((p[0] - 10) * 3600 + p[1] * 60) : now
+    }
 
     static let palette = AlbumPalette(glow: Color(hex: 0xFF8A5B), glow2: Color(hex: 0x2E6E7A),
                                       progressStart: Color(hex: 0xFF8A5B), progressEnd: Color(hex: 0xF7C99B), accent2: Color(hex: 0x3FA9B8))
@@ -88,8 +104,9 @@ enum Fixtures {
     @MainActor static func music(_ scene: FixtureScene) -> MusicVM {
         var vm = MusicVM()
         vm.now = now
+        vm.now = clock(scene)
         switch scene {
-        case .musicIdle: vm.phase = .idle; return vm
+        case .musicIdle, .clockDay, .clockDusk, .clockNight: vm.phase = .idle; return vm
         case .musicOther: vm.phase = .otherApp(name: "Safari"); return vm
         default: break
         }
@@ -286,7 +303,7 @@ enum FixtureRenderer {
         let canvas = BoardCanvas(screen: size)
         let layout = BoardLayout.official(preset, profile: canvas.profile)
         let role: BoardPageRole
-        if scene.rawValue.hasPrefix("music-") { role = .music }
+        if scene.rawValue.hasPrefix("music-") || scene.rawValue.hasPrefix("clock-") { role = .music }
         else if scene.rawValue.hasPrefix("cost-") { role = .cost }
         else { role = .quota }
         let index = layout.index(id: nil, fallback: role)
@@ -419,7 +436,7 @@ enum FixtureRenderer {
     @MainActor private static func classicView(_ scene: FixtureScene) -> AnyView {
         let view: AnyView
         switch scene {
-        case .musicPlaying, .musicPaused, .musicIdle, .musicOther, .musicLyrics, .musicNoLyrics:
+        case .musicPlaying, .musicPaused, .musicIdle, .musicOther, .musicLyrics, .musicNoLyrics, .clockDay, .clockDusk, .clockNight:
             T.palette = T.palette.forMusic
             view = AnyView(MusicPage(vm: Fixtures.music(scene), actions: MusicActions(), onSelectPage: { _ in }, coverStyle: Fixtures.coverStyle))
         case .musicTranslation, .musicTranslationLyrics:
@@ -443,7 +460,7 @@ enum FixtureRenderer {
         let playing = Fixtures.music(scene)
         let quota = Fixtures.quota(scene)
         let translation = scene == .musicTranslation || scene == .musicTranslationLyrics
-        let data = BoardRenderData(now: Fixtures.now, music: playing, translate: translation, quota: { config in
+        let data = BoardRenderData(now: playing.now, music: playing, translate: translation, quota: { config in
             guard let config else { return quota }
             var filtered = quota
             let ids = config.quotaIDs(global: quota.cards.map(\.id))

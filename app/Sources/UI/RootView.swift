@@ -13,6 +13,7 @@ struct RootView: View {
     var quit: () -> Void = {}
     @ObservedObject var chrome = ChromeState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     static let canvas = Stage.canvas
 
@@ -25,7 +26,7 @@ struct RootView: View {
             let _ = MotionGate.note(look: settings.renderKey, page: page.id)
             let scale = min(g.size.width / canvas.size.width, g.size.height / canvas.size.height)
             ZStack {
-                T.bg
+                ground(music: page.hasMusic)
                 surface(page, layout: layout, index: index, canvas: canvas)
                     .frame(width: canvas.size.width, height: canvas.size.height)
                     .scaleEffect(scale)
@@ -36,12 +37,25 @@ struct RootView: View {
         .environment(\.motion, fixedNow != nil ? .still : reduceMotion ? .gentle : .full)
     }
 
+    /// 画布比例和屏幕对不上时露在四周的底色；奶黄、淡粉翻进翻出音乐页时跟着走过去。
+    @ViewBuilder private func ground(music: Bool) -> some View {
+        if T.palette.woven {
+            let motion: MotionLevel = fixedNow != nil ? .still : reduceMotion ? .gentle : .full
+            ZStack {
+                T.bg.environment(\.colorScheme, .light)
+                T.bg.environment(\.colorScheme, .dark).opacity(music ? 1 : 0)
+            }
+            .animation(motion == .still ? nil : motion == .full ? Motion.big : .easeOut(duration: 0.25), value: music)
+        } else { T.bg }
+    }
+
     private func surface(_ page: BoardPage, layout: BoardLayout, index: Int, canvas: BoardCanvas) -> some View {
         let select = { (i: Int) in
             withAnimation(.easeOut(duration: 0.25)) { settings.selectBoardPage(i, in: layout) }
         }
         return ZStack {
-            Group {
+            PageFlowStage(pages: layout.pages.map(\.face), current: page.id, size: canvas.size) { id in
+                let page = layout.pages.first { $0.id == id } ?? page
                 if page.rendersClassic(on: canvas) {
                     classic(page.role)
                         .environment(\.chromeVisible, false)
@@ -50,11 +64,13 @@ struct RootView: View {
                                   engine: MagneticGridEngine(grid: layout.grid, canvas: canvas.size),
                                   spectrum: spectrum ?? AudioSpectrum.idle, fixedNow: fixedNow)
                 }
+            } back: { id in
+                let page = layout.pages.first { $0.id == id } ?? page
+                PageBackdrop(kind: !page.rendersClassic(on: canvas) ? .board : page.role == .cost ? .cost : .quota)
             }
-            .id(page.id)
-            .transition(.opacity)
             HoverNav(active: index, onSelect: select, names: layout.pages.enumerated().map { $0.element.title(at: $0.offset) },
                      canvasWidth: canvas.size.width, onSettings: openSettings, onQuit: quit)
+                .environment(\.colorScheme, T.palette.pageScheme(music: page.hasMusic, else: scheme))
         }
         .environment(\.chromeVisible, chrome.visible)
     }

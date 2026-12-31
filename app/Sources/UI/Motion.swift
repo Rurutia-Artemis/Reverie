@@ -36,6 +36,12 @@ enum Motion {
     /// 工作台：积木吸附到位、让位。
     static var snap: Animation { paced(.spring(duration: 0.3, bounce: 0.12)) }
 
+    /// 大变化（换歌、开始和停止播放）：临界阻尼，不过头、不回弹，约 1.2 秒停住；中途改目标会带着速度接着走。
+    static let bigSeconds = 1.05
+    static var big: Animation { paced(.spring(duration: bigSeconds, bounce: 0)) }
+    /// 小变化（换分钟、晚到的歌词）：同一条曲线，0.9 秒内停住。
+    static var small: Animation { paced(.spring(duration: 0.75, bounce: 0)) }
+
     /// 整体放慢几倍。应用里永远是 1，只有录像工具（scripts/motion-reel.sh）会调大，好逐帧看。
     nonisolated(unsafe) static var pace = 1.0
     private static func paced(_ a: Animation) -> Animation { pace == 1 ? a : a.speed(1 / pace) }
@@ -46,12 +52,21 @@ extension Animation {
     func lag(_ seconds: Double) -> Animation { delay(seconds * Motion.pace) }
 }
 
-/// 进页动画放不放：键盘翻页、换主题换字体引起的重建都不放，只有点击、滑动、菜单翻页和数据第一次到才放。
+/// 动画放不放：换主题换字体引起的重建不放；翻页不管怎么翻（点、滑、菜单、键盘）都放。
 enum MotionGate {
     nonisolated(unsafe) private static var quietUntil = Date.distantPast
     nonisolated(unsafe) private static var last: (look: String, page: String)?
 
     static var quiet: Bool { Date() < quietUntil }
+
+    nonisolated(unsafe) private static var dataQuietUntil = Date.distantPast
+    nonisolated(unsafe) private static var periodUntil = Date.distantPast
+    /// 刚唤醒：睡着时攒下的变化直接显示结果，不补播。给一轮刷新留够时间。
+    static var dataQuiet: Bool { Date() < dataQuietUntil }
+    static func woke() { dataQuietUntil = Date().addingTimeInterval(90) }
+    /// 人刚按了换周期：多出来的行也跟着翻进来。
+    static var changingPeriod: Bool { Date() < periodUntil }
+    static func periodTapped() { dataQuietUntil = .distantPast; periodUntil = Date().addingTimeInterval(0.3) }
     static func hush() { quietUntil = Date().addingTimeInterval(0.4) }
 
     /// 根视图每次重算时报一次：页没变、外观变了，就是换主题换字体的重建。
@@ -61,31 +76,18 @@ enum MotionGate {
     }
 }
 
-/// 会走的数值：进页从 0 走到当前值，之后旧值走到新值；`content` 按中间值逐帧重画。
+/// 会走的数值：旧值走到新值，`content` 按中间值逐帧重画。
+/// 翻页时的进场由 `PageFlow` 管，第一次打开直接是终态。
 struct RollingValue<Content: View>: View {
     let value: Double
-    var delay: Double = 0
+    var big = false
+    var small: Animation = Motion.small
+    /// 变化不到这么多就直接换，不动（一直在慢慢走的进度条用）。
+    var slack = 0.0
     @ViewBuilder let content: (Double) -> Content
-    @Environment(\.motion) private var motion
-    @SwiftUI.State private var arrived = MotionGate.quiet
 
     var body: some View {
-        Frame(value: motion == .full && !arrived ? 0 : value, content: content)
-            .animation(motion == .full && arrived ? Motion.value : nil, value: value)
-            .onAppear {
-                guard !arrived else { return }
-                if motion == .full { withAnimation(Motion.enter.lag(delay)) { arrived = true } } else { arrived = true }
-            }
-    }
-
-    private struct Frame: View, Animatable {
-        var value: Double
-        let content: (Double) -> Content
-        var animatableData: Double {
-            get { value }
-            set { value = newValue }
-        }
-        var body: some View { content(value) }
+        Rolled(value: value, big: { _, _ in big }, small: small, same: { abs($0 - $1) < slack }) { a, b, p in content(blend(a, b, p)) }
     }
 }
 
