@@ -24,7 +24,8 @@ enum Motion {
     static var backdrop: Animation { paced(.timingCurve(0.45, 0, 0.2, 1, duration: 1.1)) }
     /// 歌名、歌手进场；旧的那份退场更快。
     static var title: Animation { paced(.timingCurve(0.23, 1, 0.32, 1, duration: 0.45)) }
-    static var leave: Animation { paced(.easeOut(duration: 0.16)) }
+    static let leaveSeconds = 0.16
+    static var leave: Animation { paced(.easeOut(duration: leaveSeconds)) }
     /// 歌词上滚一行：没有回弹。
     static var lyric: Animation { paced(.spring(duration: 0.55, bounce: 0)) }
     /// 进页时圆环画出、柱子长起。
@@ -60,13 +61,16 @@ enum MotionGate {
     static var quiet: Bool { Date() < quietUntil }
 
     nonisolated(unsafe) private static var dataQuietUntil = Date.distantPast
-    nonisolated(unsafe) private static var periodUntil = Date.distantPast
+    nonisolated(unsafe) private static var periodTap: (target: CostPeriod, until: Date)?
     /// 刚唤醒：睡着时攒下的变化直接显示结果，不补播。给一轮刷新留够时间。
     static var dataQuiet: Bool { Date() < dataQuietUntil }
     static func woke() { dataQuietUntil = Date().addingTimeInterval(90) }
     /// 人刚按了换周期：多出来的行也跟着翻进来。
-    static var changingPeriod: Bool { Date() < periodUntil }
-    static func periodTapped() { dataQuietUntil = .distantPast; periodUntil = Date().addingTimeInterval(0.3) }
+    static func changingPeriod(from: CostPeriod?, to: CostPeriod?) -> Bool {
+        guard let tap = periodTap, from != to, tap.target == to else { return false }
+        return Date() < tap.until
+    }
+    static func periodTapped(_ target: CostPeriod) { periodTap = (target, Date().addingTimeInterval(0.3)) }
     static func hush() { quietUntil = Date().addingTimeInterval(0.4) }
 
     /// 根视图每次重算时报一次：页没变、外观变了，就是换主题换字体的重建。
@@ -74,6 +78,12 @@ enum MotionGate {
         if let last, last.page == page, last.look != look { hush() }
         last = (look, page)
     }
+}
+
+private struct SpendPeriodKey: EnvironmentKey { static let defaultValue: CostPeriod? = nil }
+extension EnvironmentValues {
+    /// 只在依赖当前消费周期的图表里设；额度、今日金额等刷新不借用换周期的豁免。
+    var spendPeriod: CostPeriod? { get { self[SpendPeriodKey.self] } set { self[SpendPeriodKey.self] = newValue } }
 }
 
 /// 会走的数值：旧值走到新值，`content` 按中间值逐帧重画。

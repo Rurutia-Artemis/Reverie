@@ -139,6 +139,11 @@ func runPageFlowTests() {
 
     // 刚唤醒不补播；人自己按的照样动
     MotionGate.woke(); expectTrue(MotionGate.dataQuiet, "changes missed while asleep are not replayed")
-    MotionGate.periodTapped(); expectFalse(MotionGate.dataQuiet, "a tap is always answered")
+    MotionGate.periodTapped(.month)
+    expectTrue(MotionGate.changingPeriod(from: .week, to: .month), "a tap is still answered")
+    expectTrue(MotionGate.dataQuiet, "a Spend tap does not replay unrelated changes missed while asleep")
+    expectFalse(MotionGate.changingPeriod(from: nil, to: nil), "non-Spend data is still quiet")
+    expectFalse(MotionGate.changingPeriod(from: .month, to: .month), "same-period data is still quiet")
+    expectFalse(MotionGate.changingPeriod(from: .month, to: .week), "other periods are still quiet")
     print("PageFlowTests passed")
 }

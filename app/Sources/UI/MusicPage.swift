@@ -21,7 +21,7 @@ struct MusicPage: View {
         MusicFlowStage(live: vm, size: Stage.canvas, center: CGPoint(x: inset + coverSide / 2, y: Stage.canvas.height / 2), clockPage: true) { stage, deck in
             ZStack(alignment: .topLeading) {
                 MusicClockScene(stage: stage, now: vm.now, hint: idleHint(vm.phase), size: Stage.canvas) {
-                    track(stage, deck.wiring(actions), inset: inset)
+                    track(stage, deck, inset: inset)
                 }
                 HoverNav(active: 0, onSelect: onSelectPage)
             }
@@ -29,7 +29,7 @@ struct MusicPage: View {
         .frame(width: Stage.canvas.width, height: Stage.canvas.height)
     }
 
-    private func track(_ stage: FlowStageState, _ actions: MusicActions, inset: CGFloat) -> some View {
+    private func track(_ stage: FlowStageState, _ deck: SongDeck, inset: CGFloat) -> some View {
         let vm = stage.vm
         return ZStack(alignment: .topLeading) {
             FlowBackground(faces: stage.coverFaces, flow: stage.flow, size: Stage.canvas).pageGround()
@@ -42,7 +42,7 @@ struct MusicPage: View {
             }
             .flowSpot(.cover, .cover(vm.artwork, radius: 32, square: coverStyle == .fullBleed, dimmed: !vm.playing, glow: vm.palette.glow))
             .padding(.leading, inset).padding(.top, inset)
-            MusicInfoColumn(vm: vm, actions: actions, showTranslation: showTranslation, faces: stage.textFaces, from: stage.from)
+            MusicInfoColumn(vm: vm, actions: actions, showTranslation: showTranslation, stage: stage, deck: deck)
                 .frame(width: 640, height: 528 - 44 - 40, alignment: .topLeading)
                 .flowOrigin(584, 200)
                 .padding(.leading, 584).padding(.top, 44)
@@ -124,13 +124,78 @@ struct MusicClockScene<Page: View>: View {
     private func small(_ a: SmallClockAnchor, _ g: GeometryProxy) -> SmallClock? { a.clock.map { SmallClock(clock: g[$0], date: a.date.map { g[$0] }) } }
 }
 
-extension SongDeck {
-    /// 按了上一首、下一首就记一笔，封面好知道往哪边翻。
-    func wiring(_ actions: MusicActions) -> MusicActions {
-        var a = actions
-        a.prev = { [weak self] in self?.note(direction: -1); actions.prev() }
-        a.next = { [weak self] in self?.note(direction: 1); actions.next() }
-        return a
+private struct SongTitleDistances: PreferenceKey {
+    static let defaultValue: [TrackIdentity: Double] = [:]
+    static func reduce(value: inout [TrackIdentity: Double], nextValue: () -> [TrackIdentity: Double]) {
+        value.merge(nextValue(), uniquingKeysWith: max)
+    }
+}
+
+private struct SongTitleWave: ViewModifier {
+    let identity: TrackIdentity?
+    let dy: CGFloat
+    @Environment(\.songFlow) private var flow
+    @Environment(\.flowOrigin) private var origin
+
+    func body(content: Content) -> some View {
+        content.background {
+            if flow.textMoves, let identity {
+                GeometryReader { geometry in
+                    let start = CGPoint(x: origin.x, y: origin.y + dy)
+                    // 逐字翻用排版好的歌名宽度；macOS 14 整行翻，沿用整行翻用的采样点。
+                    let distance = if #available(macOS 15, *) {
+                        max(flow.distance(start), flow.distance(CGPoint(x: start.x + geometry.size.width, y: start.y)))
+                    } else {
+                        flow.distance(CGPoint(x: start.x + 200, y: start.y))
+                    }
+                    Color.clear.preference(key: SongTitleDistances.self, value: [identity: distance])
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    func songTitle(_ identity: TrackIdentity?, dy: CGFloat = 0, headroom: CGFloat?) -> some View {
+        flowText(nudge: 34, dy: dy, titleHeadroom: headroom)
+            .modifier(SongTitleWave(identity: identity, dy: dy))
+    }
+}
+
+/// 原版与网格使用同一个交接规则；最终是否仍是这家播放器，由 Store 在点击时核对。
+struct MusicTransport<Content: View>: View {
+    let vm: MusicVM
+    let stage: FlowStageState?
+    let deck: SongDeck?
+    let actions: MusicActions
+    @ViewBuilder let content: (@escaping (Controls.Command) -> Void) -> Content
+    @Environment(\.motion) private var motion
+    @SwiftUI.State private var titleDistances: [TrackIdentity: Double] = [:]
+    @SwiftUI.State private var fade: (outgoing: TrackIdentity, until: TimeInterval)?
+
+    var body: some View {
+        content(send)
+            .onPreferenceChange(SongTitleDistances.self) { titleDistances = $0 }
+            .onChange(of: vm.identity) { old, new in
+                guard motion == .gentle, let old, old.source != new?.source else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                fade = (fadingTitle(at: now) ?? old, now + Motion.leaveSeconds * Motion.pace)
+            }
+    }
+
+    private func fadingTitle(at now: TimeInterval) -> TrackIdentity? {
+        guard let fade, now < fade.until else { return nil }
+        return fade.outgoing
+    }
+
+    private func send(_ command: Controls.Command) {
+        let shown = stage?.transportIdentity(titleDistances: titleDistances) ?? vm.identity
+        let identity = motion == .gentle ? fadingTitle(at: ProcessInfo.processInfo.systemUptime) ?? shown : shown
+        if let deck {
+            deck.send(command, to: identity, using: actions)
+        } else if let identity {
+            _ = actions.send(command, identity)
+        }
     }
 }
 
@@ -251,7 +316,7 @@ struct FlowTitles<Block: View>: View {
 
     var body: some View {
         if motion == .gentle {
-            Swap(key: vm.title + "\n" + vm.artist, rise: rise) { block(vm) }
+            Swap(key: [vm.identity?.source ?? "", vm.title, vm.artist], rise: rise) { block(vm) }
         } else {
             Overlap(vertical: 0) {
                 ForEach(faces.isEmpty ? [SongFace(id: 0, vm: vm)] : faces) { face in
@@ -270,20 +335,26 @@ struct MusicInfoColumn: View {
     var showClock = true
     var showAlbum = true
     var showTranslationToggle = true
-    /// 换歌途中旧、新两份歌名；平时空着，只画 `vm`。
-    var faces: [SongFace] = []
-    var from: MusicVM? = nil
+    var stage: FlowStageState? = nil
+    var deck: SongDeck? = nil
+    var titleHeadroom: CGFloat? = nil
     @Environment(\.motion) private var motion
 
     private var hasTranslation: Bool { vm.lyrics.contains { $0.translation != nil } }
 
     var body: some View {
+        MusicTransport(vm: vm, stage: stage, deck: deck, actions: actions) { send in
+            column(send: send)
+        }
+    }
+
+    private func column(send: @escaping (Controls.Command) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if showClock { ClockLabel(now: vm.now) }
-            FlowTitles(vm: vm, faces: faces, rise: 14) { vm in VStack(alignment: .leading, spacing: 4) {
+            FlowTitles(vm: vm, faces: stage?.textFaces ?? [], rise: 14) { vm in VStack(alignment: .leading, spacing: 4) {
                 // 方圆体的英文偏宽，英文字距收一点；放不下就缩字，不折行。
                 tx(vm.title, T.Size.trackTitle, cjkTracking: -2, latinTracking: -1.2)
-                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.5).flowText(nudge: 34, dy: -50)
+                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.5).songTitle(vm.identity, dy: -50, headroom: titleHeadroom)
                 tx(vm.artist, T.Size.trackArtist, bold: false).foregroundStyle(T.textOnCover).lineLimit(1).minimumScaleFactor(0.7).flowText()
                 if showAlbum && !vm.album.isEmpty {
                     tx(vm.album, T.Size.album, bold: false).foregroundStyle(T.textOnCover.opacity(0.8)).lineLimit(1).flowText()
@@ -291,14 +362,14 @@ struct MusicInfoColumn: View {
             } }
             .padding(.top, 16)
             Spacer(minLength: 12)
-            ProgressBar(vm: vm, height: 10, from: from)
+            ProgressBar(vm: vm, height: 10, from: stage?.from)
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
-                IconButton(symbol: "backward.fill", size: 88, icon: 38, action: actions.prev).flowPop()
+                IconButton(symbol: "backward.fill", size: 88, icon: 38, action: { send(.previous) }).flowPop()
                 Spacer(minLength: 0)
-                PlayButton(size: 88, playing: vm.playing, accent: vm.palette.glow, action: actions.playPause).flowPop()
+                PlayButton(size: 88, playing: vm.playing, accent: vm.palette.glow, action: { send(.playPause) }).flowPop()
                 Spacer(minLength: 0)
-                IconButton(symbol: "forward.fill", size: 88, icon: 38, action: actions.next).flowPop()
+                IconButton(symbol: "forward.fill", size: 88, icon: 38, action: { send(.next) }).flowPop()
                 Spacer(minLength: 0)
             }
             .overlay(alignment: .leading) {

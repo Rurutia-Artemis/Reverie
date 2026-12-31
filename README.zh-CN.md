@@ -6,9 +6,9 @@
 
 <p align="center"><a href="./README.md">English</a> · <b>中文</b> · <a href="./README.ja.md">日本語</a></p>
 
-<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/latest">下载 Mac 版</a>　·　<a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2">Windows x64 预览版</a></strong></p>
+<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0">下载 Mac 版</a>　·　<a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1">Windows x64 版</a></strong></p>
 
-<p align="center">macOS 14 及以上 · 已获 Apple 公证<br>Windows 10 版本 2004 及以上 · x64 · 安装器未签名</p>
+<p align="center">macOS 14 及以上 · 通用 DMG<br>Windows 10 版本 2004 及以上 · x64 · 安装器未签名</p>
 
 <p align="center">本仓库维护 Mac 版。Windows 版由 <a href="https://github.com/DUOROUNAI/Reverie">@DUOROUNAI</a> 独立维护。</p>
 
@@ -16,11 +16,11 @@
 
 **Reverie 把这些小事放到副屏上。** 显示器下面那条窄屏、音响上的小屏，或是闲置的便携屏，都可以试试。没接副屏？先在主屏上试排。
 
-<p align="center"><img src="docs/screenshots/music.gif" width="100%" alt="音乐页：封面、播放控制和同步歌词"></p>
+<p align="center"><img src="docs/screenshots/music.gif" width="100%" alt="Mac 版：整屏天色时钟、播放页与换歌"></p>
 
 ## 一首歌的时间
 
-Mac 上打开网易云音乐、Apple Music、Spotify 或 QQ 音乐。换歌时，旧封面慢慢淡出，整块屏跟着新封面换色。歌词唱到哪一行，哪一行就放大亮起，有翻译时可以一起看。暂停、切歌都不用把播放器拉回主屏。
+Mac 上打开网易云音乐、Apple Music、Spotify 或 QQ 音乐。空闲时，整屏时钟随时间变换天色；开始或停止播放时，时钟和音乐页自然切换。换歌时封面翻动，颜色从封面扫过歌名。歌词唱到哪一行，哪一行就放大亮起，有翻译时可以一起看。暂停、切歌都不用把播放器拉回主屏。
 
 只想听歌，不用登录任何 AI 服务。喜欢看频谱，可以为网易云音乐或 Apple Music 开启「真实频谱」（macOS 14.2+）。
 
@@ -55,15 +55,15 @@ Mac 上打开网易云音乐、Apple Music、Spotify 或 QQ 音乐。换歌时�
 
 ## Windows 上，停歌后换一幅风景
 
-<a href="https://github.com/DUOROUNAI/Reverie"><img src="https://raw.githubusercontent.com/DUOROUNAI/Reverie/33a7014955fde10dccbf72e2ddaab07fd6c8e75b/windows/showcase/clock.png" width="100%" alt="多肉奈的 Windows 预览版：日落壁纸上的时钟"></a>
+<a href="https://github.com/DUOROUNAI/Reverie"><img src="https://raw.githubusercontent.com/DUOROUNAI/Reverie/33a7014955fde10dccbf72e2ddaab07fd6c8e75b/windows/showcase/clock.png" width="100%" alt="多肉奈的 Windows 版：日落壁纸上的时钟"></a>
 
-[多肉奈（@DUOROUNAI）](https://github.com/DUOROUNAI/Reverie) 独立开发和发布 Windows 适配版。听歌时显示歌词，空闲后轮播壁纸和时钟。可以接入 Wallpaper Engine，按前台应用切页，还能让时钟给桌宠让个位置。
+[多肉奈（@DUOROUNAI）](https://github.com/DUOROUNAI/Reverie) 独立开发和发布 Windows 适配版。听歌时显示歌词，空闲后可以轮播壁纸和时钟，也可以停在壁纸上。Windows 版不包含本次新增的 Mac 动效。可以接入 Wallpaper Engine，按前台应用切页，还能让时钟给桌宠让个位置。
 
-Windows 预览版有 **31 种积木**，其中 13 种对应 Mac 原版，18 种是 Windows 扩展。Windows 的 Spend 按本机 Token 汇总，独立账本另列。上图是 Windows 版示例，代码、[功能对照](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/docs/comparison.md)和[构建说明](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/README.md)在独立仓库。
+Windows 版有 **31 种积木**，其中 13 种对应 Mac 原版，18 种是 Windows 扩展。Windows 的 Spend 按本机 Token 汇总，独立账本另列。上图是 Windows 版示例，代码、[功能对照](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/docs/comparison.md)和[构建说明](https://github.com/DUOROUNAI/Reverie/blob/windows-preview/windows/README.md)在独立仓库。
 
 ## 安装
 
-**[Mac 正式版 · v0.2.0](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.2.0)**　macOS 14 及以上。下载经 Apple 公证的通用 DMG，打开后把 Reverie 拖进「应用程序」。支持 Apple 芯片和 Intel 架构，尚未在 Intel 真机验收。
+**[Mac 正式版 · v0.3.0](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0)**　macOS 14 及以上。下载通用 DMG，打开后把 Reverie 拖进「应用程序」。支持 Apple 芯片和 Intel 架构，尚未在 Intel 真机验收。
 
 1. 首次打开会进入「版式工作台」。选一套预设，没接副屏就用模拟屏预览。菜单栏可以切换 Music、Usage 和 Spend。
 2. 接上小屏，在 macOS 里设为扩展显示器。只靠专用 USB 驱动传图的小屏，请先确认系统能把它识别为显示器。
@@ -71,7 +71,7 @@ Windows 预览版有 **31 种积木**，其中 13 种对应 Mac 原版，18 种�
 
 界面默认中文，可切换英文。主题有深色、浅色、奶油黄和粉色，也能跟随系统。要看本机 AI 额度，先在对应的 [Claude Code](https://claude.com/claude-code)、[Codex CLI](https://github.com/openai/codex) 或 Antigravity（`agy`）中登录。
 
-**[Windows x64 预览版 · 0.2.0-preview.2](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.0-preview.2)**　Windows 10 版本 2004 及以上（含 Windows 11）。先安装 [.NET 9 桌面运行时 x64](https://dotnet.microsoft.com/download/dotnet/9.0)，再从发行页选择 `.exe`。安装器**尚未签名**，同页提供 SHA-256。没接屏可以先用 Reverie Simulator 的「离线示例」。
+**[Windows x64 版 · 0.2.1](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1)**　Windows 10 版本 2004 及以上（含 Windows 11）。先安装 [.NET 9 桌面运行时 x64](https://dotnet.microsoft.com/download/dotnet/9.0)，再从发行页选择 `.exe`。安装器**尚未签名**，同页提供 SHA-256。没接屏可以先用 Reverie Simulator 的「离线示例」。
 
 以下权限、隐私和源码步骤适用于 **Mac 版**。[Windows 安装及使用说明](https://github.com/DUOROUNAI/Reverie#第一次使用) · [更新日志](CHANGELOG.md)
 

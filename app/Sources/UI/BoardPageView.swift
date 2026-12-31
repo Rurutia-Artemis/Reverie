@@ -55,6 +55,7 @@ struct BoardRenderData {
     var actions = MusicActions()
     /// 换歌途中的新旧两首；平时只有一首，由 `GridBoardView` 填。
     var stage: FlowStageState?
+    var deck: SongDeck?
     var spectrum: AudioSpectrum?
     var useBeat = false
     var translate = false
@@ -100,7 +101,7 @@ struct GridBoardView: View {
 
     private func staged(_ stage: FlowStageState, _ deck: SongDeck) -> BoardRenderData {
         var d = data
-        d.music = stage.vm; d.stage = stage; d.actions = deck.wiring(data.actions)
+        d.music = stage.vm; d.stage = stage; d.deck = deck
         return d
     }
 
@@ -194,14 +195,19 @@ struct GridBoardView: View {
                 .padding(.leading, fill == .inset ? engine.grid.margin : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: fill == .none ? .center : .leading)
         case .musicControls:
-            BoardPlayerWidget(config: config, data: data, size: size, compact: widget.slot.rowSpan == 1)
+            BoardPlayerWidget(config: config, data: data, size: size, compact: widget.slot.rowSpan == 1,
+                              protectTitle: engine.canvas.width / engine.canvas.height < 2.6)
         case .musicLyrics:
             BoardLyricsWidget(config: config, data: data, size: size, compact: widget.slot.rowSpan == 1)
         case .costOverview:
-            BoardSpendTotal(vm: data.cost(config.periodOverride), showRing: config.showRing, size: size, style: data.costStyle)
+            let vm = data.cost(config.periodOverride)
+            BoardSpendTotal(vm: vm, showRing: config.showRing, size: size, style: data.costStyle)
+                .environment(\.spendPeriod, vm.period)
         case .costDetail:
             let style = config.style ?? (data.costStyle == .ring ? .columns : data.costStyle == .rank ? .ranking : .trend)
-            BoardSpendDetail(vm: data.cost(config.periodOverride).only(config.spendSources), style: style, size: size)
+            let vm = data.cost(config.periodOverride).only(config.spendSources)
+            BoardSpendDetail(vm: vm, style: style, size: size)
+                .environment(\.spendPeriod, vm.period)
         case .resetCountdown:
             BoardResetWidget(vm: data.quota(nil), size: size)
         case .systemStatus:
@@ -378,7 +384,11 @@ private struct BoardStatusWidget: View {
     private func compactPeriodSwitch(_ active: CostPeriod) -> some View {
         HStack(spacing: 2) {
             ForEach(CostPeriod.allCases) { period in
-                Button { MotionGate.periodTapped(); data.setPeriod(period) } label: {
+                Button {
+                    guard period != active else { return }
+                    MotionGate.periodTapped(period)
+                    data.setPeriod(period)
+                } label: {
                     tx(period.title, T.Size.meta, bold: active == period)
                         .foregroundStyle(active == period ? T.text : T.text2)
                         .lineLimit(1).minimumScaleFactor(0.65)
@@ -442,6 +452,7 @@ private struct BoardPlayerWidget: View {
     let data: BoardRenderData
     let size: CGSize
     let compact: Bool
+    let protectTitle: Bool
 
     /// 2 行高、够大时照原版音乐页中间一列画（原版 640×444，上 44、下 40）。
     private var classic: Bool { !compact && data.music.phase == .track && size.width >= 560 && size.height >= 444 }
@@ -451,7 +462,8 @@ private struct BoardPlayerWidget: View {
             MusicInfoColumn(vm: data.music, actions: data.actions, showTranslation: data.translate,
                             showClock: config.showClock, showAlbum: config.showAlbum,
                             showTranslationToggle: config.showTranslationToggle,
-                            faces: data.stage?.textFaces ?? [], from: data.stage?.from)
+                            stage: data.stage, deck: data.deck,
+                            titleHeadroom: titleHeadroom(spacing: 16))
                 .padding(.top, 20).padding(.bottom, 16).padding(.leading, 26)
                 .frame(maxWidth: 666, maxHeight: .infinity, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -460,11 +472,18 @@ private struct BoardPlayerWidget: View {
         }
     }
 
-    @ViewBuilder private var compactBody: some View {
+    private var compactBody: some View {
+        MusicTransport(vm: data.music, stage: data.stage, deck: data.deck, actions: data.actions) { send in
+            playerColumn(send: send)
+        }
+    }
+
+    private func playerColumn(send: @escaping (Controls.Command) -> Void) -> some View {
         let vm = data.music
         let active = vm.phase == .track
         let inset = T.Board.compactInset
-        VStack(alignment: .leading, spacing: compact ? 5 : T.Board.spacing) {
+        let spacing = compact ? 5 : T.Board.spacing
+        return VStack(alignment: .leading, spacing: spacing) {
             if config.showClock {
                 if compact && size.height < 185 {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -481,7 +500,8 @@ private struct BoardPlayerWidget: View {
             if active {
                 FlowTitles(vm: vm, faces: data.stage?.textFaces ?? [], rise: 10) { vm in VStack(alignment: .leading, spacing: compact ? 5 : T.Board.spacing) {
                 tx(vm.title, compact ? (size.height < 185 && config.showClock ? 34 : 40) : min(T.Size.trackTitle, size.width * 0.15), cjkTracking: -1)
-                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.6).flowText(nudge: 34)
+                    .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.6)
+                    .songTitle(vm.identity, headroom: titleHeadroom(spacing: spacing))
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
                     tx(vm.artist, compact ? T.Size.meta : T.Size.trackArtist, bold: false)
@@ -499,14 +519,18 @@ private struct BoardPlayerWidget: View {
             }
             if !compact { Spacer(minLength: 4) }
             if active && (!compact || size.height >= 185) { ProgressBar(vm: vm, height: compact ? 5 : 8, from: data.stage?.from) }
-            transport(active)
+            transport(active, send: send)
         }
         .padding(.horizontal, inset)
         .padding(.vertical, compact ? 3 : inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private func transport(_ active: Bool) -> some View {
+    private func titleHeadroom(spacing: CGFloat) -> CGFloat? {
+        protectTitle && config.showClock ? max(0, spacing - 4) : nil
+    }
+
+    private func transport(_ active: Bool, send: @escaping (Controls.Command) -> Void) -> some View {
         let vm = data.music
         let side: CGFloat = compact ? min(size.height < 185 ? 46 : 60, size.height * 0.42) : min(88, (size.width - 56) / 4)
         let hasTranslation = vm.lyrics.contains { $0.translation != nil }
@@ -517,11 +541,11 @@ private struct BoardPlayerWidget: View {
                     .accessibilityLabel(L("切换歌词翻译", "Toggle lyric translation"))
             }
             Spacer(minLength: 0)
-            IconButton(symbol: "backward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.prev).flowPop()
+            IconButton(symbol: "backward.fill", size: side, icon: side * 0.38, enabled: active, action: { send(.previous) }).flowPop()
                 .accessibilityLabel(L("上一首", "Previous track"))
-            PlayButton(size: side, playing: vm.playing, accent: vm.palette.glow, enabled: active, action: data.actions.playPause).flowPop()
+            PlayButton(size: side, playing: vm.playing, accent: vm.palette.glow, enabled: active, action: { send(.playPause) }).flowPop()
                 .accessibilityLabel(vm.playing ? L("暂停", "Pause") : L("播放", "Play"))
-            IconButton(symbol: "forward.fill", size: side, icon: side * 0.38, enabled: active, action: data.actions.next).flowPop()
+            IconButton(symbol: "forward.fill", size: side, icon: side * 0.38, enabled: active, action: { send(.next) }).flowPop()
                 .accessibilityLabel(L("下一首", "Next track"))
             Spacer(minLength: 0)
         }

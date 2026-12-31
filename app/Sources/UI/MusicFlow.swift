@@ -51,6 +51,12 @@ struct SongFlow: Equatable {
         let x = edge - d
         return exp(-x * x / ((x < 0 ? 36_000 : 60_000) * k * k)) * smooth(q / 0.1) * smooth((1 - q) / 0.16)
     }
+    /// 向上顶起时，位移和放大都要算进字框上方实际剩下的空间。
+    func textNudge(_ d: Double, amplitude: CGFloat, scale: CGFloat, height: CGFloat, headroom: CGFloat) -> Double {
+        let bump = nudge(d)
+        guard dir > 0 else { return bump }
+        return min(bump, max(0, headroom - 3) / (amplitude + scale * height / 2))
+    }
     /// 前沿亮边的浓度。
     var crest: Double { coverMoves ? 0.62 * sin(.pi * unit(q * 1.02)) : 0 }
 
@@ -118,6 +124,15 @@ struct FlowStageState {
     var from: MusicVM? { faces.count > 1 ? faces[0].vm : nil }
     /// 歌名没变（封面晚到）时，文字只画一份。
     var textFaces: [SongFace] { flow.textMoves ? faces : [steady] }
+    /// 只在扫过新旧歌名的最后一个位置、旧字全翻走后，把控制权交给新播放器。
+    func transportIdentity(titleDistances: [TrackIdentity: Double]) -> TrackIdentity? {
+        guard flow.textMoves, let old = from?.identity, let new = vm.identity, old.source != new.source else {
+            return vm.identity
+        }
+        guard let outgoing = titleDistances[old], let incoming = titleDistances[new],
+              flow.passed(max(outgoing, incoming)) >= 1 else { return old }
+        return new
+    }
     var coverFaces: [SongFace] { flow.coverMoves ? faces : [steady] }
     private var steady: SongFace { var f = faces[faces.count - 1]; f.role = .steady; return f }
 
@@ -150,6 +165,15 @@ final class SongDeck {
     var current: MusicVM? { faces[target] }
 
     func note(direction: Int) { hint = (direction, Date()) }
+
+    func send(_ command: Controls.Command, to identity: TrackIdentity?, using actions: MusicActions) {
+        guard let identity, actions.send(command, identity) else { return }
+        switch command {
+        case .previous: note(direction: -1)
+        case .next: note(direction: 1)
+        case .playPause: break
+        }
+    }
 
     /// 每次刷新都报一次现在的真实状态：还是同一首就更新画面上这份，不是就先不动，等 `next`。
     func absorb(_ live: MusicVM) {
@@ -266,6 +290,7 @@ struct MusicFlowStage<Content: View>: View {
     @SwiftUI.State private var position = 0.0
     @SwiftUI.State private var scene: Double
     @SwiftUI.State private var late = 1.0
+    @SwiftUI.State private var gentleTrackShown = false
 
     init(live: MusicVM, size: CGSize, center: CGPoint, clockPage: Bool, coverAbove: CGFloat? = nil, @ViewBuilder content: @escaping (FlowStageState, SongDeck) -> Content) {
         self.coverAbove = coverAbove
@@ -279,14 +304,18 @@ struct MusicFlowStage<Content: View>: View {
         if let probe {
             draw(probed(probe))
         } else if motion != .full {
-            draw(still)
-                .id(live.phase == .track || !clockPage)
+            // 从整屏时钟开始时等封面和底色就绪；已经在播放页就不退回时钟。
+            let ready = !live.coverPending || live.backdrop != nil
+            let showTrack = !clockPage || live.phase == .track && (motion == .still || gentleTrackShown || ready)
+            draw(resting(showTrack: showTrack))
+                .id(showTrack)
                 .transition(motion == .still ? .identity : .opacity)
-                .animation(motion == .still ? nil : .easeOut(duration: 0.35), value: live.phase == .track)
+                .animation(motion == .still ? nil : .easeOut(duration: 0.35), value: showTrack)
+                .onChange(of: showTrack, initial: true) { gentleTrackShown = showTrack }
         } else {
             let _ = deck.absorb(live)
             Frames(position: position, scene: scene, late: late) { p, s, l in
-                draw(clockPage || live.phase == .track ? deck.frame(position: p, scene: s, late: l, size: size, center: center) : still)
+                draw(clockPage || live.phase == .track ? deck.frame(position: p, scene: s, late: l, size: size, center: center) : resting(showTrack: true))
             }
             .onChange(of: Trigger(phase: live.phase, identity: live.identity, pending: live.coverPending), initial: true) { react() }
             // 翻页途中先不换歌、不开始也不停，翻完马上接上。
@@ -312,9 +341,9 @@ struct MusicFlowStage<Content: View>: View {
         return content(s, deck).environment(\.songFlow, s.flow)
     }
 
-    private var still: FlowStageState {
+    private func resting(showTrack: Bool) -> FlowStageState {
         var s = FlowStageState.rest(live, size: size, center: center)
-        if clockPage, live.phase != .track { s.flow.scene = 0 }
+        s.flow.scene = showTrack ? 1 : 0
         return s
     }
 
@@ -370,7 +399,9 @@ struct MusicFlowStage<Content: View>: View {
 extension View {
     /// 一段文字：换歌时逐字上下翻，开始播放时逐字翻出来，前沿经过时顶一下。始终是实心字，不靠变淡。
     /// `lead` 是这段文字里离块左边多远（歌词行、时间行右端的数字）。
-    func flowText(nudge: CGFloat = 32, dx: CGFloat = 0, dy: CGFloat = 0) -> some View { modifier(FlowText(amp: nudge, dx: dx, dy: dy)) }
+    func flowText(nudge: CGFloat = 32, dx: CGFloat = 0, dy: CGFloat = 0, titleHeadroom: CGFloat? = nil) -> some View {
+        modifier(FlowText(amp: nudge, dx: dx, dy: dy, titleHeadroom: titleHeadroom))
+    }
     /// 一个按钮：前沿经过时顶一下；开始播放时从小变大。
     func flowPop() -> some View { modifier(FlowPop()) }
     /// 律动条：来的时候从中线长开，走的时候收回中线。
@@ -380,6 +411,7 @@ extension View {
 
 private struct FlowText: ViewModifier {
     let amp: CGFloat, dx: CGFloat, dy: CGFloat
+    let titleHeadroom: CGFloat?
     @Environment(\.songFlow) private var flow
     @Environment(\.flowOrigin) private var origin
     @Environment(\.flowRole) private var role
@@ -388,13 +420,25 @@ private struct FlowText: ViewModifier {
     func body(content: Content) -> some View {
         if !flow.busy {
             content.transition(.identity)
+        } else if flow.page < 1, flow.scene == 1, flow.q == 0, flow.late == 1 {
+            // 单纯翻页按原排版整行翻；重画字形会把该截断的字缩进去，落定时跳一下。
+            content.modifier(Flip(show: flow.page, up: false))
+                .background {
+                    if PageAudit.on {
+                        GeometryReader { PageAudit.see(.fixed, $0.frame(in: .named(PageAudit.space)), show: flow.page, name: "song") }
+                    }
+                }
+                .transition(.identity)
         } else if #available(macOS 15, *) {
             // 逐字画时系统不再按行高缩字，所以排版仍由原来那份（不画）决定，逐字的那份按它的宽度等比缩，字号不跳。
             content.hidden().overlay(alignment: .topLeading) {
                 GeometryReader { g in
                     if PageAudit.on, flow.page < 1 { PageAudit.see(.fixed, g.frame(in: .named(PageAudit.space)), show: flow.page, name: "song") }
-                    content.fixedSize()
-                        .textRenderer(FlowGlyphs(flow: flow, role: role, origin: CGPoint(x: origin.x + dx, y: origin.y + dy), amp: amp, late: late ? flow.late : 1, room: g.size.width))
+                    content.fixedSize().textRenderer(FlowGlyphs(
+                        flow: flow, role: role, origin: CGPoint(x: origin.x + dx, y: origin.y + dy),
+                        amp: amp, late: late ? flow.late : 1, room: g.size.width,
+                        headroom: g.frame(in: .named(FlowSpace.name)).minY, titleHeadroom: titleHeadroom
+                    ))
                 }
             }
             .transition(.identity)
@@ -424,6 +468,7 @@ extension EnvironmentValues { var flowLate: Bool { get { self[FlowLateKey.self] 
 @available(macOS 15, *)
 private struct FlowGlyphs: TextRenderer {
     let flow: SongFlow, role: FlowRole, origin: CGPoint, amp: CGFloat, late: Double, room: CGFloat
+    let headroom: CGFloat, titleHeadroom: CGFloat?
     var displayPadding: EdgeInsets { EdgeInsets(top: 80, leading: 20, bottom: 80, trailing: 40) }
 
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
@@ -437,10 +482,15 @@ private struct FlowGlyphs: TextRenderer {
                     let d = flow.distance(CGPoint(x: origin.x + r.midX, y: origin.y))
                     let show = FlowText.shown(flow, role, d) * (late < 1 ? smooth(late * 1.6 - 0.6 * unit(r.midX / 960)) : 1)
                     if show <= 0.002 { continue }
-                    let f = flow.nudge(d)
+                    let scale: CGFloat = amp > 40 ? 0.17 : amp > 32 ? 0.12 : 0.07
+                    let f = flow.textNudge(d, amplitude: amp, scale: scale, height: r.height, headroom: headroom)
                     var c = ctx
+                    if let titleHeadroom, flow.textMoves {
+                        // 先确定不动的上边界，再顶起和翻字；不让字越过上面时间日期所在的行。
+                        c.clip(to: Path(CGRect(x: row.minX - 20, y: row.minY - titleHeadroom, width: row.width + 60, height: row.height + titleHeadroom + 80)))
+                    }
                     if abs(f) > 0.002 {
-                        let s = 1 + (amp > 40 ? 0.17 : amp > 32 ? 0.12 : 0.07) * f
+                        let s = 1 + scale * f
                         c.translateBy(x: r.midX, y: r.midY - flow.dir * f * amp)
                         c.scaleBy(x: s, y: s)
                         c.translateBy(x: -r.midX, y: -r.midY)

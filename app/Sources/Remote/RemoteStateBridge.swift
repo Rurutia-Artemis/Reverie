@@ -76,9 +76,9 @@ final class RemoteStateBridge {
         guard Self.trackKey(identity) == c.trackKey else { return }
         // Store 会再经 reducer.canControl 校验来源和歌曲。
         switch c.action {
-        case .playPause: music.playPause(expected: identity)
-        case .next: music.next(expected: identity)
-        case .prev: music.prev(expected: identity)
+        case .playPause: music.control(.playPause, expected: identity)
+        case .next: music.control(.next, expected: identity)
+        case .prev: music.control(.previous, expected: identity)
         case .like: break // 兼容旧客户端，Mac 不再处理收藏
         case .setCostPeriod: break // handled before track identity checks
         }
