@@ -77,6 +77,7 @@ struct GridBoardView: View {
     let engine: MagneticGridEngine
     let data: BoardRenderData
     var layer = Layer.all
+    @Environment(\.pageFlow) private var flow
 
     var body: some View {
         if layer == .all, data.stage == nil, page.widgets.contains(where: { $0.kind.isMusic }) {
@@ -90,7 +91,7 @@ struct GridBoardView: View {
         } else {
             ZStack(alignment: .topLeading) {
                 if layer == .all || layer == .background { background }
-                if layer != .background { widgets }
+                if layer != .background, flow.layer != .ground { widgets }
             }
             .frame(width: engine.canvas.width, height: engine.canvas.height)
             .clipped()
@@ -142,14 +143,15 @@ struct GridBoardView: View {
 
     private var widgets: some View {
         ForEach(page.widgets.filter { layer == .all || layer == .widget($0.id) }) { widget in
-            let rect = engine.widgetFrame(widget, cover: data.coverStyle)
+            let rect = engine.widgetFrame(widget, cover: data.coverStyle), index = page.widgets.firstIndex { $0.id == widget.id } ?? 0
             block(widget, in: rect)
                 .frame(width: rect.width, height: rect.height)
                 .background {
                     if widget.surface == .card {
-                        if page.role == .music { Panel() } else { Panel().flowSpot(.panel(page.widgets.firstIndex { $0.id == widget.id } ?? 0), .panel(32)) }
+                        BoardCard(index: index, own: page.role == .music)
                     }
                 }
+                .modifier(HeldBlock(index: index, rect: rect, frame: engine.frame))
                 .flowOrigin(rect.minX + T.Board.inset, rect.midY)
                 .modifier(CardRise(on: widget.surface == .card && widget.kind.isMusic, drop: engine.canvas.height - rect.minY + 40))
                 .position(x: rect.midX, y: rect.midY)
@@ -159,7 +161,7 @@ struct GridBoardView: View {
     @ViewBuilder private var background: some View {
         if page.widgets.contains(where: { $0.kind.isMusic }), data.music.phase == .track {
             let stage = data.stage ?? .rest(data.music, size: engine.canvas)
-            FlowBackground(faces: stage.coverFaces, flow: stage.flow, size: engine.canvas, additionalShade: T.Board.coverShade)
+            FlowBackground(faces: stage.coverFaces, flow: stage.flow, size: engine.canvas, additionalShade: T.Board.coverShade).pageGround()
         } else {
             PageBackdrop(kind: .board).pageBack()
         }
@@ -493,7 +495,7 @@ private struct BoardPlayerWidget: View {
                 }
                 } }
             } else {
-                tx(L("未在播放", "Nothing playing"), T.Size.name).foregroundStyle(T.text2)
+                tx(L("未在播放", "Nothing playing"), T.Size.name).foregroundStyle(T.text2).pageText()
             }
             if !compact { Spacer(minLength: 4) }
             if active && (!compact || size.height >= 185) { ProgressBar(vm: vm, height: compact ? 5 : 8, from: data.stage?.from) }
@@ -528,6 +530,9 @@ private struct BoardPlayerWidget: View {
 
 private struct BoardLyricsWidget: View {
     @Environment(\.motion) private var motion
+    @Environment(\.pageFlow) private var page
+    /// 翻页途中碰上换句就直接换：整页每帧都在重算，行的位置滚不起来，旧句会跳到上面去。
+    private var rolls: Bool { motion == .full && !page.staged }
     let config: WidgetConfig
     let data: BoardRenderData
     let size: CGSize
@@ -539,7 +544,7 @@ private struct BoardLyricsWidget: View {
         Group {
             if vm.phase != .track {
                 tx(L("播放音乐后显示歌词", "Lyrics appear when music plays"), T.Size.meta, bold: false)
-                    .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.7).pageText()
             } else {
                 FlowRight(faces: data.stage?.textFaces ?? [SongFace(id: 0, vm: vm)],
                           beat: config.displayMode == .spectrum || (config.displayMode == .followGlobal && data.useBeat)) { vm, content in
@@ -579,12 +584,14 @@ private struct BoardLyricsWidget: View {
         let showsTranslation = config.showTranslation ?? data.translate
         let lead = min(T.Size.lyricCurrent, size.height * (compact ? 0.26 : 0.16))
         let other = min(T.Size.lyricOther, max(T.Size.meta, size.height * 0.105))
-        return VStack(alignment: .leading, spacing: min(14, size.height * 0.03)) {
-            // 用歌词序号当身份：换句时每行往上挪一格，唱过的一边上移一边很快淡掉，不和升上来的那句叠在一起。
+        let gap = min(14, size.height * 0.03)
+        return VStack(alignment: .leading, spacing: gap) {
+            // 用歌词序号当身份：换句时每行往上挪一格，唱过的一边上移一边很快淡掉；新的一句从下面一格跟着升上来，不在原处等，免得和还没挪走的那句叠在一起。
             ForEach(offsets.map { current + $0 }, id: \.self) { index in
                 let offset = index - current
                 let line = vm.lyrics.indices.contains(index) ? vm.lyrics[index] : nil
-                Group {
+                // 要用真容器：字自己带着「不过渡」，直接套 Group 会把下面的进出场盖掉，新旧两句就瞬间叠在一起。
+                VStack(alignment: .leading, spacing: gap) {
                     tx(line?.text ?? " ", offset == 0 ? lead : other, bold: offset == 0, cjkTracking: -1)
                         .foregroundStyle(T.text.opacity(offset == 0 ? 1 : abs(offset) == 1 ? 0.60 : 0.38))
                         .lineLimit(1).minimumScaleFactor(0.58).flowText(nudge: offset == 0 ? 48 : 32, dy: CGFloat(offset) * lead)
@@ -593,13 +600,22 @@ private struct BoardLyricsWidget: View {
                             .lineLimit(1).minimumScaleFactor(0.8).flowText()
                     }
                 }
-                .transition(motion == .full ? .asymmetric(
-                    insertion: .opacity.animation(Motion.title.lag(0.12)),
+                .transition(rolls ? .asymmetric(
+                    insertion: .offset(y: lead).combined(with: .opacity.animation(Motion.title.lag(compact ? 0.24 : 0.12))),
                     removal: .offset(y: -lead).combined(with: .opacity.animation(Motion.leave.speed(1.6)))) : .identity)
             }
         }
         // 只有两行时，下一句要穿过唱完那句的位置：等它淡掉再升，不叠字。
-        .animation(motion == .full ? Motion.lyric.lag(compact ? 0.1 : 0) : nil, value: current)
+        .animation(rolls ? Motion.lyric.lag(compact ? 0.1 : 0) : nil, value: current)
+    }
+}
+
+/// 积木的底板。只有音乐积木的页翻去额度、消费时，底板跟着整页的圆一起收；和混搭页互翻时也由外层合成一张画。
+private struct BoardCard: View {
+    let index: Int, own: Bool
+    @Environment(\.pageFlow) private var flow
+    var body: some View {
+        if own, !flow.split { Panel().transition(.identity) } else { Panel().flowSpot(.panel(index), .panel(32)).transition(.identity) }
     }
 }
 

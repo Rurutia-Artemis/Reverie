@@ -216,6 +216,8 @@ struct SkyNumerals: View, Animatable {
     var date = ""
     /// 倒影收掉多少：翻到别的页时数字一走倒影就从下往上收干净。
     var drain = 0.0
+    /// 指定数字和日期的颜色：翻页时底下一半天色一半浅底，外面按底色分两份画。
+    var tone: Color?
     let size: CGSize
 
     var animatableData: AnimatablePair<Double, Double> {
@@ -302,7 +304,7 @@ struct SkyNumerals: View, Animatable {
         let z = s.digit, base = s.horizon - 2
         let a = Array(old.filter(\.isNumber)), b = Array(now.filter(\.isNumber))
         guard a.count == 4, b.count == 4 else { return nil }
-        let ink = small == nil ? Color.white : Self.ink(shrink)
+        let ink = tone ?? (small == nil ? Color.white : Self.ink(shrink))
         var glyphs: [Character: (GraphicsContext.ResolvedText, CGSize, CGFloat)] = [:]
         for ch in Set(a + b) {
             var t = ctx.resolve(Self.face(String(ch), z)); t.shading = .color(ink)
@@ -361,7 +363,7 @@ struct SkyNumerals: View, Animatable {
     private func digits(_ ctx: GraphicsContext, _ s: SkyLayout) {
         guard let at = placed(ctx, s) else { return }
         let z = s.digit, glyphs = at.glyphs, a = Array(old.filter(\.isNumber)), b = Array(now.filter(\.isNumber))
-        let ink = small == nil ? Color.white : Self.ink(shrink)
+        let ink = tone ?? (small == nil ? Color.white : Self.ink(shrink))
         for i in 0..<4 {
             let (p, k) = at.spots[i]
             var c = ctx
@@ -407,12 +409,12 @@ struct SkyNumerals: View, Animatable {
                 k = blend(1, end, late)
                 at = CGPoint(x: blend(from.x, to.minX, late), y: blend(from.y, to.minY, late))
             }
-            t.shading = .color(Self.ink(shrink, from: 0.95, end: T.textOnCover))
+            t.shading = .color(tone ?? Self.ink(shrink, from: 0.95, end: T.textOnCover))
             c.translateBy(x: at.x, y: at.y)
             c.scaleBy(x: k, y: k)
         } else {
             // 没有去处：从自己那条边出去，不变淡。
-            t.shading = .color(.white.opacity(0.95))
+            t.shading = .color((tone ?? .white).opacity(0.95))
             c.translateBy(x: from.x, y: from.y + (s.stacked ? 1 : -1) * shrink * (s.stacked ? size.height - from.y : from.y + m.height))
         }
         c.draw(t, at: .zero, anchor: .topLeading)
@@ -444,11 +446,12 @@ struct SkyClock: View, Equatable {
     var part = Layer.all
     enum Layer { case all, scenery, numerals }
     var drain = 0.0
+    var tone: Color?
 
     /// 每秒刷新时，只要还是同一分钟就当没变，整块跳过。
     static func == (a: Self, b: Self) -> Bool {
         skyMinute(a.now) == skyMinute(b.now) && TimeText.date(a.now) == TimeText.date(b.now)
-            && a.hint == b.hint && a.size == b.size && a.shrink == b.shrink && a.small == b.small && a.under == b.under && a.part == b.part && a.drain == b.drain
+            && a.hint == b.hint && a.size == b.size && a.shrink == b.shrink && a.small == b.small && a.under == b.under && a.part == b.part && a.drain == b.drain && a.tone == b.tone
     }
 
     var body: some View {
@@ -462,7 +465,7 @@ struct SkyClock: View, Equatable {
                 }
                 if let hint, part != .numerals { hintText(hint) }
                 if part == .numerals || part == .all && roll < 1 {
-                    SkyNumerals(part: .digits, old: old, now: new, roll: roll, shrink: shrink, small: small, under: under, date: TimeText.date(now), size: size)
+                    SkyNumerals(part: .digits, old: old, now: new, roll: roll, shrink: shrink, small: small, under: under, date: TimeText.date(now), tone: tone, size: size)
                 }
             }
         }

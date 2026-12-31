@@ -409,8 +409,7 @@ final class SettingsStore: ObservableObject {
     }
 
     private func syncPalette() {
-        let base = backdrop.resolved(systemIsDark: systemIsDark)
-        T.palette = activeBoardPage.hasMusic ? base.forMusic : base
+        T.palette = backdrop.resolved(systemIsDark: systemIsDark).onScreen
     }
 
     /// 字体、配色、文字颜色一变，副屏整棵视图重建（这些值是全局的，SwiftUI 看不出变化）。

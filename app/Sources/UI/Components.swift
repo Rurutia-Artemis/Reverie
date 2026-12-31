@@ -10,7 +10,7 @@ struct Panel: View {
             .fill(LinearGradient(colors: [T.panelTop, T.panelBottom], startPoint: .top, endPoint: .bottom))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .strokeBorder(LinearGradient(colors: [T.ink(0.13), T.ink(0.03)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-            .shadow(color: .black.opacity(T.palette.panelShadow), radius: 18, y: 6)
+            .shadow(color: T.palette.panelShade, radius: 18, y: 6)
     }
 }
 
@@ -450,7 +450,6 @@ struct QuotaRing: View {
     let now: Date
     let showUsed: Bool
     /// 一张卡里几圈依次画出来的先后。
-    var delay: Double = 0
     /// 是这家的第几圈，翻页时好对上。
     var index = 0
     /// 数值变了时圆环鼓一下（一个鼓包，过去就停）。
@@ -466,12 +465,10 @@ struct QuotaRing: View {
         let frac = ((showUsed ? card.used : card.remaining) ?? 0) / 100, (c1, c2) = QuotaColors.colors(for: card.id)
         let reset = { (a: Face, b: Face) in QuotaReset.happened(used: (a.used, b.used), at: (a.resetsAt, b.resetsAt)) }
         Rolled(value: Face(fraction: frac, used: card.used, resetsAt: card.resetsAt), big: reset) { a, b, p in
-            Arriving(delay: delay) { k in
-                // 重置：一边补满一边转一圈。
-                if p < 1 {
-                    ring(blend(a.fraction, b.fraction, p)).rotationEffect(.degrees(reset(a, b) ? 360 * p : 0)).scaleEffect(1 + bump * sin(.pi * p)).transition(.identity)
-                } else { ring(b.fraction * k).transition(.identity) }
-            }
+            // 重置：一边补满一边转一圈。
+            if p < 1 {
+                ring(blend(a.fraction, b.fraction, p)).rotationEffect(.degrees(reset(a, b) ? 360 * p : 0)).scaleEffect(1 + bump * sin(.pi * p)).transition(.identity)
+            } else { ring(b.fraction).transition(.identity) }
         }
         .flowSpot(.ring(card.provider, index), .ring(RingLook(line: line, fraction: frac, a: c1, b: c2, card: card.id, used: card.used, resetsAt: card.resetsAt, missing: card.remaining == nil)))
     }

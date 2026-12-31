@@ -85,6 +85,37 @@ struct Palette: Equatable, Sendable {
 
     /// 音乐页用的配色：奶黄、淡粉在音乐页按白处理（背景跟封面走，不铺底色）。
     var forMusic: Palette { name == "butter" || name == "pink" ? .light : self }
+
+    /// 上屏时用：奶黄、淡粉把音乐页那套白也织进同一套颜色里，每一页按自己环境里的明暗取哪一套（`pageScheme`）。
+    /// 翻进、翻出音乐页就不用换全局配色，整棵视图不重建，翻页途中两页各用各的颜色。
+    var onScreen: Palette { name == "butter" ? .wovenButter : name == "pink" ? .wovenPink : self }
+    /// 拆回一页实际用的那套固定颜色。
+    func plain(music: Bool) -> Palette {
+        guard woven else { return self }
+        return music ? .light : name == "butter" ? .butter : .pink
+    }
+    /// 一页该用的明暗；不是织过的配色就照旧。
+    func pageScheme(music: Bool, else now: ColorScheme) -> ColorScheme { woven ? music ? .dark : .light : now }
+
+    var woven = false
+    private var wovenShade = Color.clear
+    private static let wovenButter = weave(.butter), wovenPink = weave(.pink)
+    private static func weave(_ p: Palette) -> Palette {
+        func two(_ k: KeyPath<Palette, Color>) -> Color { pair(p[keyPath: k], music: Palette.light[keyPath: k]) }
+        var out = p
+        out.woven = true
+        out.bg = two(\.bg); out.text = two(\.text); out.text2 = two(\.text2); out.text3 = two(\.text3)
+        out.panelTop = two(\.panelTop); out.panelBottom = two(\.panelBottom); out.capsuleTop = two(\.capsuleTop); out.capsuleBottom = two(\.capsuleBottom)
+        out.ink = two(\.ink); out.warn = two(\.warn); out.playFill = two(\.playFill); out.playIcon = two(\.playIcon); out.bottomShade = two(\.bottomShade)
+        out.wovenShade = pair(.black.opacity(p.panelShadow), music: .black.opacity(Palette.light.panelShadow))
+        return out
+    }
+    private static func pair(_ base: Color, music: Color) -> Color {
+        let a = NSColor(base), b = NSColor(music)
+        return Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? b : a })
+    }
+    /// 卡片投影的颜色。
+    var panelShade: Color { woven ? wovenShade : .black.opacity(panelShadow) }
 }
 
 /// 视觉常量：v2 定稿（design/directions/DIRECTIONS.md）。字号只从这里取；颜色随配色走。

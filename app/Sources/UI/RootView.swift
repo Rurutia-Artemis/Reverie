@@ -13,6 +13,7 @@ struct RootView: View {
     var quit: () -> Void = {}
     @ObservedObject var chrome = ChromeState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     static let canvas = Stage.canvas
 
@@ -25,7 +26,7 @@ struct RootView: View {
             let _ = MotionGate.note(look: settings.renderKey, page: page.id)
             let scale = min(g.size.width / canvas.size.width, g.size.height / canvas.size.height)
             ZStack {
-                T.bg
+                ground(music: page.hasMusic)
                 surface(page, layout: layout, index: index, canvas: canvas)
                     .frame(width: canvas.size.width, height: canvas.size.height)
                     .scaleEffect(scale)
@@ -34,6 +35,18 @@ struct RootView: View {
         }
         .id(settings.renderKey)
         .environment(\.motion, fixedNow != nil ? .still : reduceMotion ? .gentle : .full)
+    }
+
+    /// 画布比例和屏幕对不上时露在四周的底色；奶黄、淡粉翻进翻出音乐页时跟着走过去。
+    @ViewBuilder private func ground(music: Bool) -> some View {
+        if T.palette.woven {
+            let motion: MotionLevel = fixedNow != nil ? .still : reduceMotion ? .gentle : .full
+            ZStack {
+                T.bg.environment(\.colorScheme, .light)
+                T.bg.environment(\.colorScheme, .dark).opacity(music ? 1 : 0)
+            }
+            .animation(motion == .still ? nil : motion == .full ? Motion.big : .easeOut(duration: 0.25), value: music)
+        } else { T.bg }
     }
 
     private func surface(_ page: BoardPage, layout: BoardLayout, index: Int, canvas: BoardCanvas) -> some View {
@@ -57,6 +70,7 @@ struct RootView: View {
             }
             HoverNav(active: index, onSelect: select, names: layout.pages.enumerated().map { $0.element.title(at: $0.offset) },
                      canvasWidth: canvas.size.width, onSettings: openSettings, onQuit: quit)
+                .environment(\.colorScheme, T.palette.pageScheme(music: page.hasMusic, else: scheme))
         }
         .environment(\.chromeVisible, chrome.visible)
     }

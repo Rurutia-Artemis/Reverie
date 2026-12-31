@@ -169,7 +169,7 @@ private struct CostRankLane: View {
     }
 
     private var track: some View {
-        RollingValue(value: ofLead, delay: Double(rank - 1) * 0.06) { track($0) }
+        RollingValue(value: ofLead) { track($0) }
     }
 
     private func track(_ share: Double) -> some View {
@@ -365,12 +365,10 @@ struct CostTrendChart: View {
                 if v <= 0 {
                     Capsule().fill(T.ink(0.10)).frame(width: 52, height: 52)
                 } else {
-                    Arriving(delay: barDelay(i, of: vm.dayTotals.count)) { go in let k = go * v / peak
-                        Capsule().fill(LinearGradient(colors: [p.colors.1, p.colors.0], startPoint: .top, endPoint: .bottom))
-                            .frame(width: 52, height: max(52, 318 * CGFloat(k)))
-                            .opacity(today ? 1 : pastOpacity)
-                            .shadow(color: today ? p.colors.0.opacity(0.55 * costGlow) : .clear, radius: 8)
-                    }
+                    Capsule().fill(LinearGradient(colors: [p.colors.1, p.colors.0], startPoint: .top, endPoint: .bottom))
+                        .frame(width: 52, height: max(52, 318 * CGFloat(v / peak)))
+                        .opacity(today ? 1 : pastOpacity)
+                        .shadow(color: today ? p.colors.0.opacity(0.55 * costGlow) : .clear, radius: 8)
                 }
             }
         }
@@ -383,13 +381,11 @@ struct CostTrendChart: View {
             return v > 0 ? (v, p.colors) : nil
         }
         let sum = parts.reduce(0) { $0 + $1.0 }
-        return Arriving(delay: barDelay(i, of: vm.dayTotals.count)) { go in
-            let k = go * sum / peak, h = max(34, 366 * CGFloat(k)) - 3 * CGFloat(max(parts.count - 1, 0))
-            VStack(spacing: 3) {
-                ForEach(Array(parts.enumerated().reversed()), id: \.offset) { _, part in
-                    Rectangle().fill(LinearGradient(colors: [part.1.1, part.1.0], startPoint: .top, endPoint: .bottom))
-                        .frame(width: 34, height: max(6, h * CGFloat(part.0 / sum)))
-                }
+        let h = max(34, 366 * CGFloat(sum / peak)) - 3 * CGFloat(max(parts.count - 1, 0))
+        return VStack(spacing: 3) {
+            ForEach(Array(parts.enumerated().reversed()), id: \.offset) { _, part in
+                Rectangle().fill(LinearGradient(colors: [part.1.1, part.1.0], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 34, height: max(6, h * CGFloat(part.0 / sum)))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))

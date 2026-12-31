@@ -83,7 +83,7 @@ private struct DeskHead<Trailing: View>: View {
 
     private func line(_ font: CGFloat, badge show: Bool, fixed: Bool = true) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            tx(title, font, weight: .heavy).foregroundStyle(T.text).lineLimit(1).fixedSize(horizontal: fixed, vertical: false).minimumScaleFactor(0.6)
+            tx(title, font, weight: .heavy).foregroundStyle(T.text).pageText().lineLimit(1).fixedSize(horizontal: fixed, vertical: false).minimumScaleFactor(0.6)
             if show, let badge, !badge.isEmpty { ColorBadge(text: badge, colors: hue).lineLimit(1).fixedSize() }
             Spacer(minLength: 0)
             trailing
@@ -121,10 +121,10 @@ struct DeskFoot: View {
     }
     private func line(_ name: String, _ trailing: String, fixed: Bool = true) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            tx(name, T.Size.meta).foregroundStyle(T.text).lineLimit(1).fixedSize(horizontal: fixed, vertical: false).minimumScaleFactor(0.7)
-            if !value.isEmpty { num(value, T.Size.meta, weight: .bold).foregroundStyle(Desk.ink(hue)).lineLimit(1).fixedSize() }
+            tx(name, T.Size.meta).foregroundStyle(T.text).pageText().lineLimit(1).fixedSize(horizontal: fixed, vertical: false).minimumScaleFactor(0.7)
+            if !value.isEmpty { num(value, T.Size.meta, weight: .bold).foregroundStyle(Desk.ink(hue)).pageText().lineLimit(1).fixedSize() }
             Spacer(minLength: trailing.isEmpty ? 0 : 8)
-            if !trailing.isEmpty { tx(trailing, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).fixedSize() }
+            if !trailing.isEmpty { tx(trailing, T.Size.meta, bold: false).foregroundStyle(T.text2).pageText().lineLimit(1).fixedSize() }
         }
     }
 }
@@ -136,10 +136,10 @@ private struct DeskLegend: View {
     let hue: Hue
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
-            Capsule().fill(LinearGradient(colors: [hue.0, hue.1], startPoint: .top, endPoint: .bottom)).frame(width: 6, height: 64)
+            Capsule().fill(LinearGradient(colors: [hue.0, hue.1], startPoint: .top, endPoint: .bottom)).frame(width: 6, height: 64).pagePop()
             VStack(alignment: .leading, spacing: 4) {
-                tx(title, T.Size.name).foregroundStyle(T.text).lineLimit(1)
-                tx(sub, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1)
+                tx(title, T.Size.name).foregroundStyle(T.text).pageText().lineLimit(1)
+                tx(sub, T.Size.meta, bold: false).foregroundStyle(T.text2).pageText().lineLimit(1)
             }
             .fixedSize()
         }
@@ -154,10 +154,10 @@ struct DeskRow: View {
     let hue: Hue
     var body: some View {
         HStack(spacing: 8) {
-            Capsule().fill(costFill(hue)).frame(width: 4, height: 22)
-            tx(title, T.Size.meta, bold: false).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.74)
+            Capsule().fill(costFill(hue)).frame(width: 4, height: 22).pagePop()
+            tx(title, T.Size.meta, bold: false).foregroundStyle(T.text).pageText().lineLimit(1).minimumScaleFactor(0.74)
             Spacer(minLength: 0)
-            num(value, T.Size.meta, weight: .bold).foregroundStyle(T.accent(hue.0)).lineLimit(1).minimumScaleFactor(0.74)
+            num(value, T.Size.meta, weight: .bold).foregroundStyle(T.accent(hue.0)).pageText().lineLimit(1).minimumScaleFactor(0.74)
         }
         .accessibilityElement(children: .combine)
     }
@@ -169,12 +169,11 @@ struct DeskRing: View {
     let hue: Hue
     let diameter: CGFloat
     let line: CGFloat
-    var delay = 0.0
     var body: some View {
         if let value {
-            RollingValue(value: value, delay: delay, small: Motion.value) { ArcRing(fraction: $0, colors: hue, diameter: diameter, line: line) }
+            RollingValue(value: value, small: Motion.value) { ArcRing(fraction: $0, colors: hue, diameter: diameter, line: line) }.pagePop()
         } else {
-            Circle().stroke(hue.0.opacity(T.palette.isLight ? 0.26 : 0.16), lineWidth: line).frame(width: diameter, height: diameter)
+            Circle().stroke(hue.0.opacity(T.palette.isLight ? 0.26 : 0.16), lineWidth: line).frame(width: diameter, height: diameter).pagePop()
         }
     }
 }
@@ -191,13 +190,13 @@ struct DeskDial: View {
             ZStack {
                 DeskRing(value: value, hue: hue, diameter: diameter - line, line: line)
                 if let value {
-                    num("\(Int((value * 100).rounded()))", diameter > 90 ? 34 : T.Size.name, weight: .heavy).foregroundStyle(Desk.ink(hue))
+                    num("\(Int((value * 100).rounded()))", diameter > 90 ? 34 : T.Size.name, weight: .heavy).foregroundStyle(Desk.ink(hue)).pagePop()
                 } else {
-                    num("—", T.Size.name, weight: .heavy).foregroundStyle(T.text2)
+                    num("—", T.Size.name, weight: .heavy).foregroundStyle(T.text2).pagePop()
                 }
             }
             .frame(width: diameter, height: diameter)
-            tx(title, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.7)
+            tx(title, T.Size.meta, bold: false).foregroundStyle(T.text2).pageText().lineLimit(1).minimumScaleFactor(0.7)
         }
         .accessibilityElement(children: .combine)
     }
@@ -243,7 +242,7 @@ private struct SystemBody: View {
 
     var body: some View {
         if items.isEmpty {
-            tx(L("没有电池", "No battery"), T.Size.meta, bold: false).foregroundStyle(T.text2)
+            tx(L("没有电池", "No battery"), T.Size.meta, bold: false).foregroundStyle(T.text2).pageText()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if fit.tier == .narrow {
             narrow.padding(fit.pad)
@@ -299,8 +298,8 @@ private struct SystemBody: View {
     @ViewBuilder private func dial(_ item: SystemItem, _ d: CGFloat) -> some View {
         if item == .network {
             VStack(spacing: 6) {
-                num(value(item), T.Size.name, weight: .heavy).foregroundStyle(Desk.ink(item.hue)).lineLimit(1).minimumScaleFactor(0.5)
-                tx(item.short, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.7)
+                num(value(item), T.Size.name, weight: .heavy).foregroundStyle(Desk.ink(item.hue)).pageText().lineLimit(1).minimumScaleFactor(0.5)
+                tx(item.short, T.Size.meta, bold: false).foregroundStyle(T.text2).pageText().lineLimit(1).minimumScaleFactor(0.7)
             }
         } else {
             DeskDial(title: item.short, value: fraction(item), hue: item.hue, diameter: d)
@@ -324,16 +323,16 @@ private struct SystemBody: View {
         let main = rings[0]
         return ZStack {
             ForEach(Array(rings.enumerated()), id: \.element) { i, item in
-                DeskRing(value: fraction(item), hue: item.hue, diameter: CGFloat(m.outer - Double(i) * m.step) * k, line: CGFloat(m.line) * k, delay: Double(i) * 0.06)
+                DeskRing(value: fraction(item), hue: item.hue, diameter: CGFloat(m.outer - Double(i) * m.step) * k, line: CGFloat(m.line) * k)
             }
             if let level = fraction(main) {
                 RollingValue(value: level * 100) { v in
                     num("\(Int(v.rounded()))", max(T.Size.min, T.Size.quotaHero * k * (rings.count > 2 ? 0.8 : 1)), weight: .heavy)
-                        .foregroundStyle(Desk.ink(main.hue)).lineLimit(1).fixedSize()
+                        .foregroundStyle(Desk.ink(main.hue)).pagePop().lineLimit(1).fixedSize()
                 }
                 .scaleEffect(x: 1.08, y: 1)
             } else {
-                num("—", T.Size.name, weight: .heavy).foregroundStyle(T.text2)
+                num("—", T.Size.name, weight: .heavy).foregroundStyle(T.text2).pagePop()
             }
         }
         .frame(width: diameter, height: diameter)
@@ -450,7 +449,7 @@ struct BoardResetWidget: View {
         let rows = ResetRow.rows(vm.cards, now: vm.now)
         if rows.isEmpty {
             DeskCard(fit: fit) { if fit.tier != .narrow, !fit.thin { head } } main: {
-                tx(L("没有等着重置的额度", "No resets coming up"), T.Size.meta, bold: false).foregroundStyle(T.text2)
+                tx(L("没有等着重置的额度", "No resets coming up"), T.Size.meta, bold: false).foregroundStyle(T.text2).pageText()
                     .lineLimit(3).minimumScaleFactor(0.85).frame(maxWidth: .infinity, alignment: .leading)
             } foot: {}
         } else if fit.tier == .small {
@@ -478,8 +477,8 @@ struct BoardResetWidget: View {
         return DeskCard(fit: fit) { if !fit.thin { head } } main: {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 ForEach(Array(parts(row.at).enumerated()), id: \.offset) { i, part in
-                    num(part.0, fit.hero, weight: .heavy).padding(.leading, i > 0 ? 6 : 0)
-                    tx(part.1, T.Size.name)
+                    num(part.0, fit.hero, weight: .heavy).pageText().padding(.leading, i > 0 ? 6 : 0)
+                    tx(part.1, T.Size.name).pageText()
                 }
                 Spacer(minLength: 0)
             }
@@ -501,7 +500,7 @@ struct BoardResetWidget: View {
         let hue = QuotaColors.provider(row.provider)
         VStack(alignment: .leading, spacing: fit.full ? 10 : 5) {
             if fit.tier == .narrow {
-                tx(row.provider, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.6)
+                tx(row.provider, T.Size.meta, bold: false).foregroundStyle(T.text2).pageText().lineLimit(1).minimumScaleFactor(0.6)
                 time(row, T.Size.name, brief: true, hue)
             } else {
                 ViewThatFits(in: .horizontal) {
@@ -518,8 +517,8 @@ struct BoardResetWidget: View {
     private func text(_ row: ResetRow, title: Bool, brief: Bool, _ hue: Hue) -> some View {
         let name = fit.full ? T.Size.name : T.Size.meta
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
-            tx(row.provider, name).foregroundStyle(T.text).lineLimit(1).fixedSize()
-            if title { tx(row.title, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).fixedSize() }
+            tx(row.provider, name).foregroundStyle(T.text).pageText().lineLimit(1).fixedSize()
+            if title { tx(row.title, T.Size.meta, bold: false).foregroundStyle(T.text2).pageText().lineLimit(1).fixedSize() }
             Spacer(minLength: 8)
             time(row, fit.tier == .large ? T.Size.railValue2 : name, brief: brief, hue).fixedSize()
         }
@@ -528,7 +527,7 @@ struct BoardResetWidget: View {
 
     private func time(_ row: ResetRow, _ font: CGFloat, brief: Bool, _ hue: Hue) -> some View {
         tx(brief ? TimeText.leftBrief(until: row.at, now: vm.now) : TimeText.left(until: row.at, now: vm.now), font, weight: .heavy)
-            .foregroundStyle(Desk.ink(hue)).lineLimit(1).minimumScaleFactor(0.7)
+            .foregroundStyle(Desk.ink(hue)).pageText().lineLimit(1).minimumScaleFactor(0.7)
     }
 }
 
@@ -586,7 +585,7 @@ private struct WeatherBody: View {
         } else {
             DeskCard(fit: fit) { if fit.tier != .narrow { DeskHead(title: L("天气", "Weather"), hue: hue) } } main: {
                 tx(placed ? L("正在取天气", "Getting weather") : L("在版式工作台里选城市", "Pick a city in Layout Studio"), T.Size.meta, bold: false)
-                    .foregroundStyle(T.text2).lineLimit(fit.tier == .narrow ? 5 : 2).minimumScaleFactor(0.8).frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(T.text2).pageText().lineLimit(fit.tier == .narrow ? 5 : 2).minimumScaleFactor(0.8).frame(maxWidth: .infinity, alignment: .leading)
             } foot: {}
         }
     }
@@ -599,7 +598,7 @@ private struct WeatherBody: View {
             HStack(spacing: size.width < 640 ? 24 : 36) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 8) {
-                        num(WeatherText.degrees(r.temperature), 108, weight: .heavy).foregroundStyle(Desk.ink(hue)).lineLimit(1).minimumScaleFactor(0.6)
+                        num(WeatherText.degrees(r.temperature), 108, weight: .heavy).foregroundStyle(Desk.ink(hue)).pageText().lineLimit(1).minimumScaleFactor(0.6)
                         Spacer(minLength: 0)
                         sky(r.sky, day: r.isDay, size: 84)
                     }
@@ -615,7 +614,7 @@ private struct WeatherBody: View {
 
     private func title(_ r: WeatherReport) -> some View {
         DeskHead(title: r.place.name, badge: late ? nil : r.sky.title, hue: hue) {
-            if late { tx(L("没更新", "Stale"), T.Size.meta).foregroundStyle(T.warn).lineLimit(1).fixedSize() }
+            if late { tx(L("没更新", "Stale"), T.Size.meta).foregroundStyle(T.warn).pageText().lineLimit(1).fixedSize() }
         }
     }
 
@@ -634,13 +633,13 @@ private struct WeatherBody: View {
     private func headLine(_ r: WeatherReport, badge: Bool, icon: Bool, shrink: Bool = false) -> some View {
         let number: CGFloat = fit.full ? T.Size.bigNumber : T.Size.railClock
         return HStack(spacing: 12) {
-            tx(r.place.name, T.Size.provider, weight: .heavy).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.6)
+            tx(r.place.name, T.Size.provider, weight: .heavy).foregroundStyle(T.text).pageText().lineLimit(1).minimumScaleFactor(0.6)
                 .fixedSize(horizontal: !shrink, vertical: false)
-            if late { tx(L("没更新", "Stale"), T.Size.meta).foregroundStyle(T.warn).lineLimit(1).fixedSize() }
+            if late { tx(L("没更新", "Stale"), T.Size.meta).foregroundStyle(T.warn).pageText().lineLimit(1).fixedSize() }
             else if badge { ColorBadge(text: r.sky.title, colors: hue).lineLimit(1).fixedSize() }
             Spacer(minLength: 8)
             if icon { sky(r.sky, day: r.isDay, size: number * 0.92) }
-            num(WeatherText.degrees(r.temperature), number, weight: .heavy).foregroundStyle(Desk.ink(hue)).lineLimit(1).fixedSize()
+            num(WeatherText.degrees(r.temperature), number, weight: .heavy).foregroundStyle(Desk.ink(hue)).pageText().lineLimit(1).fixedSize()
         }
     }
 
@@ -656,10 +655,10 @@ private struct WeatherBody: View {
         return VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
                 HStack(spacing: 0) {
-                    Capsule().fill(costFill(hue)).frame(width: 8, height: 26).opacity(costShades[min(i, 3)]).padding(.trailing, 14)
-                    tx(row.0, T.Size.costRow, bold: false).foregroundStyle(T.text2).lineLimit(1)
+                    Capsule().fill(costFill(hue)).frame(width: 8, height: 26).opacity(costShades[min(i, 3)]).pagePop().padding(.trailing, 14)
+                    tx(row.0, T.Size.costRow, bold: false).foregroundStyle(T.text2).pageText().lineLimit(1)
                     Spacer(minLength: 12)
-                    num(row.1, T.Size.costRow, weight: .semibold).foregroundStyle(T.text).fixedSize()
+                    num(row.1, T.Size.costRow, weight: .semibold).foregroundStyle(T.text).pageText().fixedSize()
                 }
                 .frame(height: 40)
                 .accessibilityElement(children: .combine)
@@ -672,28 +671,27 @@ private struct WeatherBody: View {
         let top = days.map(\.high).max() ?? 1, bottom = days.map(\.low).min() ?? 0
         let span = max(1, top - bottom), lows = size.height >= 290
         return HStack(spacing: 0) {
-            ForEach(Array(days.enumerated()), id: \.element.date) { i, day in
+            ForEach(days, id: \.date) { day in
                 let now = day.date == today
                 VStack(spacing: 8) {
                     GeometryReader { g in
                         let room = max(10, g.size.height - (lows ? 64 : 32))
                         let height = max(18, room * (day.high - day.low) / span)
                         VStack(spacing: 2) {
-                            num(WeatherText.degrees(day.high), T.Size.meta, weight: now ? .heavy : .semibold).foregroundStyle(now ? T.text : T.text2).frame(height: 30)
-                            RollingValue(value: 1, delay: barDelay(i, of: days.count)) { k in
-                                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(costFill(hue))
-                                    .frame(width: 30, height: max(10, height * k))
-                                    .opacity(now ? 1 : 0.5)
-                                    .shadow(color: now ? hue.0.opacity(0.5) : .clear, radius: 9)
-                                    .frame(height: height, alignment: .bottom)
-                            }
-                            if lows { num(WeatherText.degrees(day.low), T.Size.meta, weight: .medium).foregroundStyle(T.text3).frame(height: 30) }
+                            num(WeatherText.degrees(day.high), T.Size.meta, weight: now ? .heavy : .semibold).foregroundStyle(now ? T.text : T.text2).pageText().frame(height: 30)
+                            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(costFill(hue))
+                                .frame(width: 30, height: max(10, height))
+                                .opacity(now ? 1 : 0.5)
+                                .shadow(color: now ? hue.0.opacity(0.5) : .clear, radius: 9)
+                                .frame(height: height, alignment: .bottom)
+                                .pageRise()
+                            if lows { num(WeatherText.degrees(day.low), T.Size.meta, weight: .medium).foregroundStyle(T.text3).pageText().frame(height: 30) }
                         }
                         .fixedSize()
                         .offset(y: min(room - height, room * (top - day.high) / span))
                         .frame(width: g.size.width, height: g.size.height, alignment: .top)
                     }
-                    tx(day.label(today: today), T.Size.meta, bold: now).foregroundStyle(now ? T.text : T.text3).lineLimit(1).fixedSize().frame(height: 30)
+                    tx(day.label(today: today), T.Size.meta, bold: now).foregroundStyle(now ? T.text : T.text3).pageText().lineLimit(1).fixedSize().frame(height: 30)
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .combine)
@@ -706,7 +704,7 @@ private struct WeatherBody: View {
     private func small(_ r: WeatherReport, today: WeatherReport.Day?) -> some View {
         DeskCard(fit: fit) { if !fit.thin { title(r) } } main: {
             HStack(spacing: 14) {
-                num(WeatherText.degrees(r.temperature), fit.hero, weight: .heavy).foregroundStyle(Desk.ink(hue)).lineLimit(1).minimumScaleFactor(0.6).layoutPriority(1)
+                num(WeatherText.degrees(r.temperature), fit.hero, weight: .heavy).foregroundStyle(Desk.ink(hue)).pageText().lineLimit(1).minimumScaleFactor(0.6).layoutPriority(1)
                 Spacer(minLength: 0)
                 if late, fit.thin { stale } else { sky(r.sky, day: r.isDay, size: fit.hero * 0.88) }
             }
@@ -718,17 +716,17 @@ private struct WeatherBody: View {
     private func range(_ day: WeatherReport.Day, now: Double) -> some View {
         let part = min(1, max(0, (now - day.low) / max(1, day.high - day.low)))
         return HStack(spacing: 10) {
-            num(WeatherText.degrees(day.low), T.Size.meta, weight: .medium).foregroundStyle(T.text2).fixedSize()
+            num(WeatherText.degrees(day.low), T.Size.meta, weight: .medium).foregroundStyle(T.text2).pageText().fixedSize()
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     GlowBar(fraction: part, colors: hue, height: 7)
-                    Circle().fill(hue.1).frame(width: 15, height: 15).shadow(color: T.shadow(0.5), radius: 4, y: 1)
+                    Circle().fill(hue.1).frame(width: 15, height: 15).shadow(color: T.shadow(0.5), radius: 4, y: 1).pagePop()
                         .offset(x: (g.size.width - 15) * part)
                 }
                 .frame(height: g.size.height)
             }
             .frame(height: 15)
-            num(WeatherText.degrees(day.high), T.Size.meta, weight: .bold).foregroundStyle(T.text).fixedSize()
+            num(WeatherText.degrees(day.high), T.Size.meta, weight: .bold).foregroundStyle(T.text).pageText().fixedSize()
         }
         .frame(height: 30)
         .accessibilityElement(children: .ignore)
@@ -738,16 +736,16 @@ private struct WeatherBody: View {
 
     /// 矮卡没有标题那行，过期的提醒占图标的位置。
     private var stale: some View {
-        tx(L("没更新", "Stale"), T.Size.meta).foregroundStyle(T.warn).lineLimit(1).fixedSize()
+        tx(L("没更新", "Stale"), T.Size.meta).foregroundStyle(T.warn).pageText().lineLimit(1).fixedSize()
     }
 
     private func narrow(_ r: WeatherReport, today: WeatherReport.Day?) -> some View {
         VStack(spacing: fit.full ? 14 : 8) {
             if late, fit.thin { stale.frame(height: 40) } else { sky(r.sky, day: r.isDay, size: fit.thin ? 40 : 64) }
-            num(WeatherText.degrees(r.temperature), T.Size.railClock, weight: .heavy).foregroundStyle(Desk.ink(hue)).lineLimit(1).minimumScaleFactor(0.6)
+            num(WeatherText.degrees(r.temperature), T.Size.railClock, weight: .heavy).foregroundStyle(Desk.ink(hue)).pageText().lineLimit(1).minimumScaleFactor(0.6)
             if !fit.thin {
                 tx(late ? L("没更新", "Stale") : r.place.name, T.Size.meta, bold: false)
-                    .foregroundStyle(late ? T.warn : T.text2).lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(late ? T.warn : T.text2).pageText().lineLimit(1).minimumScaleFactor(0.7)
             }
             if fit.full, let today { chart([today], today: today.date).frame(height: 190).padding(.top, 12) }
         }
@@ -768,7 +766,7 @@ private struct WeatherBody: View {
         return Image(systemName: sky.symbol(day: day)).symbolRenderingMode(.palette)
             .resizable().scaledToFit()
             .foregroundStyle(colors.0, colors.1)
-            .frame(width: size, height: size)
+            .frame(width: size, height: size).pagePop()
             .accessibilityLabel(sky.title)
     }
 }
@@ -817,8 +815,8 @@ struct BoardCalendarWidget: View {
                 case .large:
                     HStack(spacing: 44) {
                         VStack(spacing: 0) {
-                            num("\(grid.today)", 150, weight: .heavy).foregroundStyle(Desk.ink(hue)).lineLimit(1).fixedSize().frame(height: 150)
-                            tx(week, T.Size.railLabel, bold: false).foregroundStyle(T.text2).lineLimit(1)
+                            num("\(grid.today)", 150, weight: .heavy).foregroundStyle(Desk.ink(hue)).lineLimit(1).fixedSize().frame(height: 150).pageText()
+                            tx(week, T.Size.railLabel, bold: false).foregroundStyle(T.text2).pageText().lineLimit(1)
                         }
                         .frame(width: 200)
                         month(grid)
@@ -828,8 +826,8 @@ struct BoardCalendarWidget: View {
                 case .medium: strip(grid)
                 default:
                     VStack(alignment: .leading, spacing: 0) {
-                        if fit.thin { tx(TimeText.month(now) + " " + TimeText.weekday(now), T.Size.meta).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.7) }
-                        num("\(grid.today)", fit.hero, weight: .heavy).foregroundStyle(Desk.ink(hue)).lineLimit(1).frame(height: fit.hero)
+                        if fit.thin { tx(TimeText.month(now) + " " + TimeText.weekday(now), T.Size.meta).foregroundStyle(T.text).pageText().lineLimit(1).minimumScaleFactor(0.7) }
+                        num("\(grid.today)", fit.hero, weight: .heavy).foregroundStyle(Desk.ink(hue)).lineLimit(1).frame(height: fit.hero).pageText()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -861,11 +859,11 @@ struct BoardCalendarWidget: View {
         ZStack {
             if day == today {
                 Circle().fill(LinearGradient(colors: [hue.1, hue.0], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: box, height: box).shadow(color: hue.0.opacity(0.45), radius: 9)
+                    .frame(width: box, height: box).shadow(color: hue.0.opacity(0.45), radius: 9).pagePop()
             }
             if let day {
                 num("\(day)", font, weight: day == today ? .heavy : .semibold)
-                    .foregroundStyle(day == today ? T.readable(on: hue.1) : day < today ? T.text3 : T.text)
+                    .foregroundStyle(day == today ? T.readable(on: hue.1) : day < today ? T.text3 : T.text).pageText()
             }
         }
         .frame(maxWidth: .infinity).frame(height: box)
@@ -876,7 +874,7 @@ struct BoardCalendarWidget: View {
         HStack(spacing: 0) {
             ForEach(grid.weekdays, id: \.self) { d in
                 let on = grid.weekdays.firstIndex(of: d) == grid.weeks.first { $0.contains(grid.today) }?.firstIndex(of: grid.today)
-                tx(mark(d), T.Size.meta, bold: on).foregroundStyle(on ? T.text : T.text3).frame(maxWidth: .infinity)
+                tx(mark(d), T.Size.meta, bold: on).foregroundStyle(on ? T.text : T.text3).pageText().frame(maxWidth: .infinity)
             }
         }
         .frame(height: 30)
@@ -914,9 +912,9 @@ struct BoardCalendarWidget: View {
 
     private func day(_ grid: MonthGrid) -> some View {
         VStack(spacing: fit.full ? 12 : 4) {
-            tx(TimeText.weekday(now), T.Size.name).foregroundStyle(T.text).lineLimit(1)
-            num("\(grid.today)", 68, weight: .heavy).foregroundStyle(Desk.ink(hue)).lineLimit(1).minimumScaleFactor(0.6).frame(height: 66)
-            tx(TimeText.month(now), T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.6)
+            tx(TimeText.weekday(now), T.Size.name).foregroundStyle(T.text).pageText().lineLimit(1)
+            num("\(grid.today)", 68, weight: .heavy).foregroundStyle(Desk.ink(hue)).pageText().lineLimit(1).minimumScaleFactor(0.6).frame(height: 66)
+            tx(TimeText.month(now), T.Size.meta, bold: false).foregroundStyle(T.text2).pageText().lineLimit(1).minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
@@ -1027,7 +1025,7 @@ private struct TimerBody: View {
     private var head: some View {
         DeskHead(title: L("专注", "Focus"), badge: minutes, hue: hue) {
             if fit.tier == .tall, size.width >= 330, phase != .ready {
-                tx(phase == .running ? ends : caption, T.Size.meta, bold: phase == .done).foregroundStyle(phase == .done ? T.accent(hue.0) : T.text2)
+                tx(phase == .running ? ends : caption, T.Size.meta, bold: phase == .done).foregroundStyle(phase == .done ? T.accent(hue.0) : T.text2).pageText()
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
         }
@@ -1040,7 +1038,7 @@ private struct TimerBody: View {
             ForEach([15, 25, 45, 60], id: \.self) { m in
                 let on = Int(state.total / 60) == m
                 Button { pick(m) } label: {
-                    tx(L("\(m) 分钟", "\(m) min"), T.Size.meta, bold: on).foregroundStyle(on ? T.text : T.text2).lineLimit(1)
+                    tx(L("\(m) 分钟", "\(m) min"), T.Size.meta, bold: on).foregroundStyle(on ? T.text : T.text2).pageText().lineLimit(1)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Capsule().fill(on ? T.ink(0.14) : .clear))
                         .contentShape(Rectangle().inset(by: -12))
@@ -1053,6 +1051,7 @@ private struct TimerBody: View {
         .background(CapsulePanel())
         .opacity(open ? 1 : 0.45)
         .disabled(!open)
+        .pagePop()
     }
 
     /// 走着写几点结束；没开始写现在开始的话几点结束。
@@ -1067,13 +1066,15 @@ private struct TimerBody: View {
 
     private func ring(_ side: CGFloat, line: CGFloat, font: CGFloat) -> some View {
         ZStack {
-            ArcRing(fraction: state.fraction(now), colors: hue, diameter: side - line, line: line)
-            clock(font).frame(width: side - line * 2 - 14)
+            ArcRing(fraction: state.fraction(now), colors: hue, diameter: side - line, line: line).pagePop()
+            // 圆环里的数跟着圆环一起变大，不比圆环先到。
+            time(font).pagePop().frame(width: side - line * 2 - 14)
         }
         .frame(width: side, height: side)
     }
 
-    private func clock(_ font: CGFloat) -> some View {
+    private func clock(_ font: CGFloat) -> some View { time(font).pageText() }
+    private func time(_ font: CGFloat) -> some View {
         num(FocusClock.text(state.remaining(now)), font, weight: .heavy)
             .foregroundStyle(Desk.ink(hue)).lineLimit(1).minimumScaleFactor(0.5)
     }
@@ -1088,12 +1089,12 @@ private struct TimerBody: View {
     }
 
     private func play(_ side: CGFloat) -> some View {
-        PlayButton(size: side, playing: phase == .running, accent: hue.0, enabled: true, action: press)
+        PlayButton(size: side, playing: phase == .running, accent: hue.0, enabled: true, action: press).pagePop()
             .accessibilityLabel(phase == .running ? L("暂停计时", "Pause timer") : L("开始计时", "Start timer"))
     }
 
     private func again(_ side: CGFloat) -> some View {
-        IconButton(symbol: "arrow.counterclockwise", size: side, icon: side * 0.38, enabled: phase != .ready, action: reset)
+        IconButton(symbol: "arrow.counterclockwise", size: side, icon: side * 0.38, enabled: phase != .ready, action: reset).pagePop()
             .accessibilityLabel(L("重新计时", "Reset timer"))
     }
 }

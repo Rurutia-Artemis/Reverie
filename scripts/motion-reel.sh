@@ -4,7 +4,7 @@
 # board（一屏混搭）可用 REEL_SIZE=1280x720 换副屏比例。
 # flow 是音乐页的开始、停止、换歌、打断走一遍（可用 REEL_SIZE）。
 # frames:start|stop|start-flip|stop-flip|song|song-back|song-flip|song-skip|title-first 不录像，离屏逐帧出一张联系表（REEL_STEP 每帧几秒，默认 0.08）。frames:measure 量开始、停止各多久完全停住，封面离时钟最近多远。
-# turn 是翻页走一遍；use|reset|reset-flip|period|period-back|period-flip|spend|board-turn 各录一个动作（-flip 是半路打断）。frames:turn:<从>:<到>[:<半路改去>] 出翻页联系表（music clock quota cost board），frames:turn-measure 量各方向多久停稳、字离别的东西最近多少。
+# gaps 是黄油粉色、自由版式、键盘连按走一遍；go:<页>:<页>… 按顺序翻，隔 REEL_GAP 秒。turn 是翻页走一遍；use|reset|reset-flip|period|period-back|period-flip|spend|board-turn 各录一个动作（-flip 是半路打断）。frames:turn:<从>:<到>[:<半路改去>] 出翻页联系表（music clock quota cost board board2 desk desk2，可接着写更多页，隔 REEL_GAP 秒按一下），frames:turn-measure[:<从>:<到>] 量各方向多久停稳、字离别的东西最近多少。
 # 需要 ffmpeg。窗口藏在桌面底下，不打扰正在用的屏幕；只用示例数据。
 set -euo pipefail
 [ $# -ge 1 ] || { sed -n '2,7p' "$0" >&2; exit 2; }

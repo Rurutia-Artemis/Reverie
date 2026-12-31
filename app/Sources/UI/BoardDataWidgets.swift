@@ -159,7 +159,7 @@ struct BoardQuotaWidget: View {
         return ZStack {
             ForEach(Array(rings.enumerated()), id: \.element.id) { i, card in
                 QuotaRing(card: card, diameter: CGFloat(m.outer - Double(i) * m.step) * scale,
-                          line: CGFloat(m.line) * scale, now: vm.now, showUsed: vm.showUsed, delay: Double(i) * 0.06, index: i)
+                          line: CGFloat(m.line) * scale, now: vm.now, showUsed: vm.showUsed, index: i)
             }
             if let mainValue {
                 let figure = Figure("\(QuotaNumbers.percent(mainValue))", readoutSize, weight: .heavy, ink: .fade(T.numberColors(a, b)))
@@ -239,7 +239,7 @@ struct BoardQuotaWidget: View {
             let elapsed = min(1, max(0, 1 - resets.timeIntervalSince(vm.now) / (minutes * 60)))
             DeskFoot(label: (9000...12000).contains(minutes) ? L("本周已过", "Week elapsed") : L("周期已过", "Cycle elapsed"), short: L("已过", "Past"),
                      value: "\(QuotaNumbers.percent(elapsed * 100))%", trailing: TimeText.reset(resets, now: vm.now, short: true),
-                     fraction: elapsed, hue: QuotaColors.colors(for: card.id), fit: fit).pageText()
+                     fraction: elapsed, hue: QuotaColors.colors(for: card.id), fit: fit)
         } else if fit.thin, !words, case .percent(_, let minutes?, let resets?) = card.value {
             GlowBar(fraction: min(1, max(0, 1 - resets.timeIntervalSince(vm.now) / (minutes * 60))),
                     colors: QuotaColors.colors(for: card.id), height: fit.bar)
@@ -437,9 +437,7 @@ struct BoardSpendDetail: View {
                 let slot = max(0, (g.size.width - CGFloat(max(0, count - 1)) * gap) / CGFloat(max(count, 1)))
                 HStack(alignment: .bottom, spacing: gap) {
                     ForEach(0..<count, id: \.self) { i in
-                        Arriving(delay: barDelay(i, of: count)) { go in
-                            stack(day: i, height: max(3, g.size.height * go * totals[i] / maximum), radius: style.cornerRadius)
-                        }
+                        stack(day: i, height: max(3, g.size.height * totals[i] / maximum), radius: style.cornerRadius)
                         .frame(width: min(slot, style.maximumWidth))
                         .opacity(style.opacity(isToday: i == count - 1))
                         .frame(width: slot)

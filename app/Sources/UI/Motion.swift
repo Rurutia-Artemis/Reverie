@@ -52,7 +52,7 @@ extension Animation {
     func lag(_ seconds: Double) -> Animation { delay(seconds * Motion.pace) }
 }
 
-/// 进页动画放不放：键盘翻页、换主题换字体引起的重建都不放，只有点击、滑动、菜单翻页和数据第一次到才放。
+/// 动画放不放：换主题换字体引起的重建不放；翻页不管怎么翻（点、滑、菜单、键盘）都放。
 enum MotionGate {
     nonisolated(unsafe) private static var quietUntil = Date.distantPast
     nonisolated(unsafe) private static var last: (look: String, page: String)?
@@ -77,10 +77,9 @@ enum MotionGate {
 }
 
 /// 会走的数值：旧值走到新值，`content` 按中间值逐帧重画。
-/// 混搭页翻进来时从 0 走到当前值；三个主页面的进场由 `PageFlow` 管，第一次打开直接是终态。
+/// 翻页时的进场由 `PageFlow` 管，第一次打开直接是终态。
 struct RollingValue<Content: View>: View {
     let value: Double
-    var delay: Double = 0
     var big = false
     var small: Animation = Motion.small
     /// 变化不到这么多就直接换，不动（一直在慢慢走的进度条用）。
@@ -88,31 +87,7 @@ struct RollingValue<Content: View>: View {
     @ViewBuilder let content: (Double) -> Content
 
     var body: some View {
-        Rolled(value: value, big: { _, _ in big }, small: small, same: { abs($0 - $1) < slack }) { a, b, p in Arriving(delay: delay) { content(blend(a, b, p) * $0) } }
-    }
-}
-
-/// 混搭页翻进来时从 0 到 1 走一次；别的时候一直是 1。
-struct Arriving<Content: View>: View {
-    var delay: Double = 0
-    @ViewBuilder let content: (Double) -> Content
-    @Environment(\.motion) private var motion
-    @Environment(\.pageFlow) private var page
-    @SwiftUI.State private var arrived = false
-
-    var body: some View {
-        Enter(k: motion == .full && page.simple && page.weight < 0.5 && !arrived ? 0 : 1, content: content)
-            .onAppear {
-                guard !arrived else { return }
-                if motion == .full, page.simple { withAnimation(Motion.enter.lag(delay)) { arrived = true } } else { arrived = true }
-            }
-    }
-
-    private struct Enter: View, Animatable {
-        var k: Double
-        let content: (Double) -> Content
-        var animatableData: Double { get { k } set { k = newValue } }
-        var body: some View { content(k) }
+        Rolled(value: value, big: { _, _ in big }, small: small, same: { abs($0 - $1) < slack }) { a, b, p in content(blend(a, b, p)) }
     }
 }
 

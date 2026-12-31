@@ -13,6 +13,7 @@ struct MusicPage: View {
     /// 真实频谱（每根条 0…1）；nil = 出图用的示意律动。
     /// 实机传正在听的频谱；出图时为 nil，律动条按时间画示意。
     var spectrum: AudioSpectrum? = nil
+    @Environment(\.pageFlow) private var turning
     private var coverSide: CGFloat { coverStyle == .fullBleed ? Stage.canvas.height : Stage.canvas.height - 40 }
 
     var body: some View {
@@ -31,7 +32,8 @@ struct MusicPage: View {
     private func track(_ stage: FlowStageState, _ actions: MusicActions, inset: CGFloat) -> some View {
         let vm = stage.vm
         return ZStack(alignment: .topLeading) {
-            FlowBackground(faces: stage.coverFaces, flow: stage.flow, size: Stage.canvas)
+            FlowBackground(faces: stage.coverFaces, flow: stage.flow, size: Stage.canvas).pageGround()
+            if turning.layer != .ground {
             // 贴边：封面贴满左侧整列（528×528），左边两个角是屏幕自己的圆角，右上、右下画 32 圆角。
             // 留边：改版前的样子，四周留 20、四角都圆。右边几列位置两种一样。
             FlowCover(faces: stage.coverFaces, flow: stage.flow, path: .vertical(Stage.canvas.height + 12), right: inset + coverSide) { vm, lead in
@@ -66,6 +68,7 @@ struct MusicPage: View {
             .padding(.leading, 1304)
             .opacity(vm.playing ? 1 : 0.6)
             .modifier(ToggleFade(playing: vm.playing))
+            }
         }
         .frame(width: Stage.canvas.width, height: Stage.canvas.height, alignment: .topLeading)
     }
@@ -105,7 +108,7 @@ struct MusicClockScene<Page: View>: View {
         .backgroundPreferenceValue(SmallClockKey.self) { anchor in
             if flow.scene < 1 {
                 GeometryReader { g in SkyClock(now: now, hint: turning.staged ? nil : hint, size: size, shrink: shrink, small: small(anchor, g), under: flow.fromTop, part: flow.scene > 0 || turning.staged ? .scenery : .all, drain: turning.staged ? 1 - smooth((turning.weight - 0.82) / 0.17) : 0).equatable()
-                    .flowSpot(.sky, .sky(now)) }.transition(.identity)
+                    .flowSpot(.sky, .sky(now)).pageGround() }.transition(.identity)
             }
         }
         .overlayPreferenceValue(SmallClockKey.self) { anchor in

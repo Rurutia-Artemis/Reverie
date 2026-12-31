@@ -109,21 +109,19 @@ struct CostTotalRing: View {
         let colors = Dictionary(providers.map { ($0.name, $0.colors) }, uniquingKeysWith: { a, _ in a })
         ZStack {
             Circle().stroke(T.ink(0.06), lineWidth: line)
-            // 混搭页翻进来时从 12 点顺时针扫一圈；占比变了各段滑到新的占比。
+            // 占比变了各段滑到新的占比。
             Rolled(value: arcs) { a, b, p in
-                Arriving { head in
+                Group {
                     if b.names.count == 1, p >= 1 {
                         Circle().stroke(costFill(colors[b.names[0]]!), lineWidth: line).shadow(color: colors[b.names[0]]!.0.opacity(0.4), radius: 9)
                     } else {
                         ForEach(Array(b.names.enumerated()), id: \.element) { i, name in
                             let c = colors[name] ?? (.clear, .clear), j = a.names.firstIndex(of: name)
                             let start = blend(j.map { a.starts[$0] } ?? b.starts[i], b.starts[i], p), length = blend(j.map { a.lengths[$0] } ?? 0, b.lengths[i], p)
-                            // 还没扫到的段先藏着，不能中途才插进来：滚动途中插入的视图不会显示。
-                            Circle().trim(from: start, to: max(start, min(start + length, head)))
+                            Circle().trim(from: start, to: max(start, min(start + length, 1)))
                                 .stroke(costFill(c), style: StrokeStyle(lineWidth: line, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                                 .shadow(color: c.0.opacity(0.4), radius: 9)
-                                .opacity(head > start ? 1 : 0)
                         }
                     }
                 }
@@ -186,12 +184,10 @@ private struct CostColumn: View {
             if p.isZero {
                 RoundedRectangle(cornerRadius: many ? 4.5 : 5, style: .continuous).fill(T.ink(0.12)).frame(width: width, height: 10)
             } else {
-                Arriving(delay: barDelay(i, of: p.daily.count)) { k in
-                    RoundedRectangle(cornerRadius: many ? 4.5 : 10, style: .continuous).fill(costFill(p.colors))
-                        .frame(width: width, height: height(p.daily[i] * k))
-                        .opacity(today ? 1 : 0.5)
-                        .shadow(color: today ? p.colors.0.opacity(0.5) : .clear, radius: 9)
-                }
+                RoundedRectangle(cornerRadius: many ? 4.5 : 10, style: .continuous).fill(costFill(p.colors))
+                    .frame(width: width, height: height(p.daily[i]))
+                    .opacity(today ? 1 : 0.5)
+                    .shadow(color: today ? p.colors.0.opacity(0.5) : .clear, radius: 9)
             }
         }
     }
@@ -205,5 +201,3 @@ private struct CostColumn: View {
     }
 }
 
-/// 柱子从左到右依次长起来，整排前后差 0.2 秒以内。
-func barDelay(_ i: Int, of count: Int) -> Double { min(0.03, 0.2 / Double(max(count, 1))) * Double(i) }
