@@ -131,3 +131,9 @@
 | `SpendProgressTests` | `TimeZone(identifier:)` 返回空；这一版另外要写临时文件 |
 
 没有删除、跳过或放宽这些测试。本单的规则另由能在沙箱里跑的 `SpendCompleteTests` 覆盖。
+
+## 界面证据
+
+- 适配拼图（电脑窗口）：docs/evidence/spend-complete/states.jpg
+
+从上到下依次是正在统计、部分未读取、没有记录、算完，左边 2304×528，右边 1280×720。用提交后的代码离屏渲染，数字都是固定示例，不是真实花费。
