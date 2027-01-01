@@ -87,7 +87,7 @@ private func temporarilyUnavailableRoots() throws {
     let saved = CostStore.scan(from: .init(), home: home.path, now: today)
     expectEqual(saved.cache.files.count, 3, "each mounted provider is scanned")
     expectTrue(saved.incompleteRoots.isEmpty, "all roots complete while mounted")
-    func total(_ cache: CostStore.Cache) -> Double { CostStore.publication(cache, period: .week, now: today).totals.today }
+    func total(_ cache: CostStore.Cache) -> Double { publishedSpend(cache, now: today).totals.today.usd }
     let amount = total(saved.cache)
     expectTrue(amount > 0, "test files contribute a nonzero amount")
     try fm.moveItem(at: external, to: unplugged)

@@ -203,28 +203,48 @@ func testTimeZoneAwarenessAndCacheCompatibility() {
     // 运行期切换时区：清空旧汇总并显示统计中（不发布假 $0），且丢弃旧代次在途扫描结果。
     CostParse.timeZone = TimeZone(identifier: "Asia/Tokyo")!
     let store = CostStore()
+    /// 两个周期各自真的取一遍：没有结果时只能是统计中，没有合计也没有明细。
+    func expectNoAmounts(at date: Date, _ why: String) {
+        expectTrue(store.result(at: date) == nil, why)
+        for period in CostPeriod.allCases {
+            let vm = CostVM.make(store.result(at: date), period: period, now: date)
+            expectEqual(vm.period, period, "\(why): the asked period is read")
+            expectTrue(vm.scanning && vm.providers.isEmpty && vm.knownTotal == nil && vm.today == nil, "\(why) (\(period))")
+        }
+    }
+    func expectAmounts(month days: Int, today: Int, _ why: String) {
+        guard let result = store.result(at: now) else { expectTrue(false, "\(why): no result"); return }
+        let week = result.period(.week).summary, month = result.period(.month).summary
+        expectEqual(week.period, .week, "\(why): week"); expectEqual(month.period, .month, "\(why): month")
+        expectEqual(week.days.count, 7, "\(why): the week has seven days")
+        expectEqual(month.days.first, 20261201, "\(why): the month starts on the 1st")
+        expectEqual(month.days.count, days, "\(why): the month runs through today")
+        for summary in [week, month] {
+            expectEqual(summary.days.last, today, "\(why): ends today")
+            expectEqual(summary.providers.first?.daily.last, 5, "\(why): the request is on today")
+        }
+        expectEqual(result.totals.day, today, "\(why): totals use the same day")
+        expectEqual(result.totals.today.known, 5, "\(why): today's total")
+        for period in CostPeriod.allCases { expectFalse(CostVM.make(result, period: period, now: now).scanning, "\(why): not counting") }
+    }
     let appliedTokyo = store.applyScanResult(tokyoScan, generation: 0, expectedTimeZone: "Asia/Tokyo", now: now)
     expectTrue(appliedTokyo, "initial Tokyo scan applies")
-    expectTrue(store.summary != nil && store.totals != nil, "initial summary and totals populated")
+    expectAmounts(month: 8, today: 20261208, "initial summary and totals populated")
 
     CostParse.timeZone = TimeZone(identifier: "America/New_York")!
-    store.handleTimeZoneChange(to: "America/New_York", now: now)
-    expectTrue(store.summary == nil && store.totals == nil, "timezone switch clears stale summary instead of publishing fake $0")
-    expectTrue(store.scanning, "timezone switch enters scanning state")
+    store.handleTimeZoneChange(to: "America/New_York")
+    expectNoAmounts(at: now, "timezone switch clears stale summary instead of publishing fake $0")
 
     // 重建期间遇到跨日定时检查或切换统计周期，绝不能拿空缓存发布假 $0。
-    store.setPeriod(.month)
-    expectTrue(store.summary == nil && store.totals == nil, "switching period during timezone rebuild does not publish fake $0")
-    store.refreshForClockTick(now: now.addingTimeInterval(24 * 3600))
-    expectTrue(store.summary == nil && store.totals == nil, "day tick during timezone rebuild does not publish fake $0")
-    store.setPeriod(.week)
+    let nextDay = now.addingTimeInterval(24 * 3600)
+    store.refreshForClockTick(now: nextDay)
+    for date in [now, nextDay] { expectNoAmounts(at: date, "day tick during timezone rebuild does not publish fake $0") }
 
     let staleRejected = store.applyScanResult(tokyoScan, generation: 0, expectedTimeZone: "Asia/Tokyo", now: now)
     expectFalse(staleRejected, "stale in-flight Tokyo scan is discarded after timezone switch")
-    expectTrue(store.summary == nil && store.totals == nil, "discarded stale scan does not repopulate old-timezone totals")
+    expectNoAmounts(at: now, "discarded stale scan does not repopulate old-timezone totals")
 
     let appliedNY = store.applyScanResult(nyScan, generation: 1, expectedTimeZone: "America/New_York", now: now)
     expectTrue(appliedNY, "fresh New York scan applies")
-    expectEqual(store.totals?.day, 20261207, "applied New York totals use Dec 7 day key")
-    expectFalse(store.scanning, "completed New York scan clears scanning state")
+    expectAmounts(month: 7, today: 20261207, "applied New York totals use Dec 7 day key")
 }

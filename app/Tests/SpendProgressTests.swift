@@ -164,7 +164,7 @@ private func testUnreadable() throws {
                 for period in CostPeriod.allCases {
                     let vm = CostVM.make(store.result(at: now), period: period, now: now)
                     expectTrue(vm.unread && vm.today == nil && vm.weekChange == nil, "\(tag): marked, without today or a comparison")
-                    expectFalse(vm.providers.contains { $0.unread && $0.known == 0 }, "\(tag): never a $0 for the unread provider")
+                    expectFalse(vm.providers.contains { $0.spend.unread && $0.known == 0 }, "\(tag): never a $0 for the unread provider")
                     let phone = RemoteStateBridge.costMessage(store.result(at: now), period: period, now: now)
                     expectTrue(phone.scanning && phone.providers.isEmpty, "\(tag): the phone gets no amount")
                 }

@@ -173,11 +173,12 @@ final class RemoteStateBridge {
         costMessage(CostVM.make(result, period: period, now: now), days: result?.period(period).summary.days ?? [], updatedAt: result?.finishedAt)
     }
     private static func costMessage(_ c: CostVM, days: [Int], updatedAt: Date?) -> RemoteCost {
-        let sent = c.providers.filter { remoteProviders.contains($0.name) }, known = sent.filter { $0.known != nil }
-        // 协议没有「没读到」「缺价」的写法：有记录没读到，或两家都不知道是多少时，按「正在统计」发，不发偏低的金额和假的 0。
-        let unread = sent.isEmpty ? c.unread : sent.contains(where: \.unread)
-        let counting = c.scanning || unread || (known.isEmpty && !sent.isEmpty)
-        return RemoteCost(providers: counting ? [] : known.map { provider in
+        let sent = c.providers.filter { remoteProviders.contains($0.name) }
+        // 协议没有「不知道」的写法。要发的哪一天、哪个合计在 Mac 上会写「—」，或有记录没读到，整条就按「正在统计」发，不发假的 0 和偏低的金额。
+        let unread = sent.isEmpty ? c.unread : sent.contains(where: \.spend.unread)
+        let unknown = sent.contains { $0.known == nil || $0.days.contains { $0.known == nil } }
+        let counting = c.scanning || unread || unknown
+        return RemoteCost(providers: counting ? [] : sent.map { provider in
             RemoteCost.Provider(name: provider.name, models: provider.models.map { model in
                 RemoteCost.Model(id: model.id, name: model.name, usd: model.usd, tokens: model.tokens,
                                  colors: [hex(model.colors.0), hex(model.colors.1)])

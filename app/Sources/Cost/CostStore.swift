@@ -23,6 +23,10 @@ final class CostStore: ObservableObject {
         return result
     }
 
+    /// 代替后台扫描，参数是这一轮的代次。只有测试传，用来看什么时候开了哪一轮，不读本机记录。
+    private let launch: ((Int) -> Void)?
+    init(launch: ((Int) -> Void)? = nil) { self.launch = launch }
+
     private var selection: [String: String] = [:]
     private var folders: [SpendFolder] = []
     /// `result` 出自哪一轮扫描；换账号只拿它重算，不碰正在更新的 `cache`。
@@ -186,9 +190,14 @@ final class CostStore: ObservableObject {
     @discardableResult
     func applyScanResult(_ scan: ScanResult, generation started: Int, expectedTimeZone: String, now: Date = Date()) -> Bool {
         refreshForClockTick(now: now)
-        guard scan.finished, started == generation.value, expectedTimeZone == publishedTimeZone,
-              scan.cache.timeZone == publishedTimeZone else { return false }
+        // 旧的一轮：结果已经作废，新的一轮另外在跑，不碰它的状态。
+        guard started == generation.value else { return false }
         scanInFlight = false
+        guard scan.finished, expectedTimeZone == publishedTimeZone, scan.cache.timeZone == publishedTimeZone else {
+            // 代次没变、时区却对不上：扫的时候时区变过又变了回来。这轮不能用，接着重数。
+            rescan()
+            return false
+        }
         cache = scan.cache
         logProblems(scan)
         incompleteRoots = scan.incompleteRoots
@@ -235,6 +244,7 @@ final class CostStore: ObservableObject {
         lastScan = Date()
         let snapshot = cache, folders = self.folders, prices = Pricing.dynamicSnapshot()
         let generation = self.generation, started = generation.value, timeZone = publishedTimeZone
+        if let launch { launch(started); return }
         let qos = finished == nil ? Self.firstCountQoS : .background
         queue.async(qos: qos, flags: .enforceQoS) { [weak self] in
             let scan = Self.scan(from: snapshot, folders: folders, dynamicPrices: prices,
@@ -828,14 +838,12 @@ struct SpendResult: Equatable {
         let summary: CostSummary
         /// 全部账号的明细，不受当前所选账号影响。
         let accounts: [CostProvider: [SpendAccount]]
-        /// 所选账号里有用量、但模型没有价格而没算进金额的请求：哪一天（yyyymmdd）有几条。
-        let unpriced: [CostProvider: [Int: Int]]
+        /// 所选账号每天的金额，连同漏算的东西；与 `summary.days` 一一对应。
+        let days: [CostProvider: [Spend]]
     }
     private let week: Period
     private let month: Period
     let totals: CostTotals
-    /// 本周比上周；有记录没读到时不比。
-    let weekChange: Double?
     /// 全部账号、全部记录里一条能统计的也没有时为假。
     let hasRecords: Bool
     /// 有记录没读到的来源，它们的金额偏低。
@@ -846,17 +854,22 @@ struct SpendResult: Equatable {
     func period(_ p: CostPeriod) -> Period { p == .week ? week : month }
 
     fileprivate init(cache: CostStore.Cache, unread: Set<CostProvider>, selection: [String: String], at now: Date) {
-        let rows = CostStore.accountRows(cache, selection: selection)
+        let rows = CostStore.accountRows(cache, selection: selection), unpriced = CostStore.unpriced(cache, selection: selection)
         func build(_ period: CostPeriod) -> Period {
             let summary = CostSummary.build(rows: rows, period: period, now: now)
-            return Period(summary: summary, accounts: CostStore.breakdown(cache, days: summary.days),
-                          unpriced: CostStore.unpriced(cache, days: summary.days, selection: selection))
+            let days = summary.providers.map { p in
+                (p.provider, zip(summary.days, p.daily).map { day, usd in
+                    Spend(usd: usd, unpriced: unpriced[p.provider]?[day] ?? 0, unread: unread.contains(p.provider))
+                })
+            }
+            return Period(summary: summary, accounts: CostStore.breakdown(cache, days: summary.days, unread: unread),
+                          days: Dictionary(uniqueKeysWithValues: days))
         }
         week = build(.week)
         month = build(.month)
-        totals = CostTotals.build(rows: rows, now: now)
+        totals = CostTotals.build(rows: rows, unpriced: unpriced.values.reduce(into: [:]) { $0.merge($1, uniquingKeysWith: +) },
+                                  unread: !unread.isEmpty, now: now)
         hasRecords = cache.files.values.contains { !$0.rows.isEmpty || !$0.spend.missing.isEmpty }
-        weekChange = unread.isEmpty ? totals.weekChange : nil
         self.unread = unread
         timeZone = cache.timeZone ?? ""
         finishedAt = now

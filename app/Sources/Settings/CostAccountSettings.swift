@@ -10,26 +10,25 @@ struct SpendAccountOptions {
     init(accounts: [SpendAccount]?, selected: String, aliases: [String: String], unread: Bool = false) {
         var ids = [""]
         var names = [String: String]()
-        var usd = 0.0, unpriced = 0
+        var all = Spend(unread: unread)
         var known = 0
         let unknown = L("未识别", "Unassigned")
         let counting = accounts == nil, accounts = accounts ?? []
         for account in accounts {
             ids.append(account.id)
-            usd += account.usd
-            unpriced += account.unpriced
+            all = all + account.spend
             if account.id != "unknown" { known += 1 }
             let name = account.id == "unknown" ? unknown : aliases[account.id] ?? account.label
-            names[account.id] = name + " · " + Self.amount(account.usd, unpriced: account.unpriced)
+            names[account.id] = name + " · " + Self.amount(account.spend)
         }
         let unreadText = L("部分记录未读取", "Some records unavailable")
         let empty = counting ? L("正在统计", "Calculating") : unread ? unreadText : L("本期无记录", "No records this period")
-        let total = accounts.isEmpty ? empty : unread && usd == 0 ? "—" : Self.amount(usd, unpriced: unpriced)
+        let total = accounts.isEmpty ? empty : Self.amount(all)
         names[""] = L("全部合并", "All accounts") + " · " + total
         var parts: [String] = []
         if known > 0 { parts.append(L("\(known) 个账号", known == 1 ? "1 account" : "\(known) accounts")) }
         if let unassigned = names["unknown"] { parts.append(unassigned) }
-        if unpriced > 0 { parts.append(L("\(unpriced) 条缺价未计", "\(unpriced) unpriced")) }
+        if all.unpriced > 0 { parts.append(L("\(all.unpriced) 条缺价未计", "\(all.unpriced) unpriced")) }
         if unread && !parts.isEmpty { parts.append(unreadText) }
         detail = parts.isEmpty ? empty : parts.joined(separator: " · ")
         if names[selected] == nil {
@@ -41,8 +40,8 @@ struct SpendAccountOptions {
         labels = names
     }
 
-    static func amount(_ usd: Double, unpriced: Int) -> String {
-        if unpriced > 0 && usd == 0 { return "—" }
+    static func amount(_ spend: Spend) -> String {
+        guard let usd = spend.known else { return "—" }
         if usd > 0 && usd < 0.01 { return "<$0.01" }
         return String(format: "$%.2f", usd)
     }
@@ -85,13 +84,13 @@ struct CostAccountSettings: View {
 
     private static func sample(_ provider: CostProvider) -> [SpendAccount] {
         func row(_ digit: String, _ usd: Double) -> SpendAccount {
-            SpendAccount(id: String(repeating: digit, count: 64), usd: usd, unpriced: 0, label: "A" + digit)
+            SpendAccount(id: String(repeating: digit, count: 64), spend: Spend(usd: usd), label: "A" + digit)
         }
         switch provider {
         case .claude: return [row("1", 12.30), row("2", 38.01)]
-        case .codex: return [SpendAccount(id: "unknown", usd: 29.04, unpriced: 0, label: "")]
+        case .codex: return [SpendAccount(id: "unknown", spend: Spend(usd: 29.04), label: "")]
         case .antigravity:
-            return [row("3", 125.50), row("4", 70.26), SpendAccount(id: "unknown", usd: 3.94, unpriced: 2, label: "")]
+            return [row("3", 125.50), row("4", 70.26), SpendAccount(id: "unknown", spend: Spend(usd: 3.94, unpriced: 2), label: "")]
         }
     }
 }
@@ -117,7 +116,7 @@ private struct SpendAliases: View {
                                 HStack(spacing: 12) {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(account.label).font(settingsFont(15, 560))
-                                        Text(SpendAccountOptions.amount(account.usd, unpriced: account.unpriced))
+                                        Text(SpendAccountOptions.amount(account.spend))
                                             .font(settingsFont(13)).monospacedDigit().foregroundStyle(theme.text2)
                                     }
                                     .lineLimit(1).frame(width: 140, alignment: .leading)

@@ -10,8 +10,7 @@ enum SpendIdentity {
 
 struct SpendAccount: Identifiable, Equatable {
     let id: String
-    let usd: Double
-    let unpriced: Int
+    let spend: Spend
     let label: String
 }
 
@@ -77,29 +76,29 @@ extension CostStore {
         }
     }
 
-    static func breakdown(_ cache: Cache, days: [Int]) -> [CostProvider: [SpendAccount]] {
-        struct Amount { var usd = 0.0; var missing = 0 }
-        var amounts = [CostProvider: [String: Amount]]()
+    static func breakdown(_ cache: Cache, days: [Int], unread: Set<CostProvider>) -> [CostProvider: [SpendAccount]] {
+        var amounts = [CostProvider: [String: Spend]]()
         let range = Set(days)
         // 按路径排好再加：同一份缓存每次加出来的金额一分不差。
         for path in cache.files.keys.sorted() {
             guard let file = cache.files[path] else { continue }
             for row in file.spend.credited ?? file.rows where range.contains(row.day) {
-                amounts[row.provider, default: [:]][row.accountID ?? "unknown", default: Amount()].usd += row.usd
+                amounts[row.provider, default: [:]][row.accountID ?? "unknown", default: Spend()].usd += row.usd
             }
             let (provider, missing) = unpriced(file, at: path)
             for (id, dates) in missing {
                 for (day, count) in dates where range.contains(day) {
-                    amounts[provider, default: [:]][id, default: Amount()].missing += count
+                    amounts[provider, default: [:]][id, default: Spend()].unpriced += count
                 }
             }
         }
-        return amounts.mapValues { group in
-            group.keys.sorted().map { id in
-                let amount = group[id]!
-                return SpendAccount(id: id, usd: amount.usd, unpriced: amount.missing, label: id.prefix(6).uppercased())
+        var out = [CostProvider: [SpendAccount]]()
+        for (provider, group) in amounts {
+            out[provider] = group.keys.sorted().map { id in
+                SpendAccount(id: id, spend: group[id]! + Spend(unread: unread.contains(provider)), label: id.prefix(6).uppercased())
             }
         }
+        return out
     }
 
     /// 一份文件里没有价格的请求：账号 → 哪一天 → 几条。
@@ -108,14 +107,13 @@ extension CostStore {
          file.spend.creditedMissing ?? file.spend.missing)
     }
 
-    /// 所选账号在这些天里没有价格的请求：哪一天有几条。
-    static func unpriced(_ cache: Cache, days: [Int], selection: [String: String]) -> [CostProvider: [Int: Int]] {
+    /// 所选账号没有价格的请求：哪一天有几条。
+    static func unpriced(_ cache: Cache, selection: [String: String]) -> [CostProvider: [Int: Int]] {
         var out = [CostProvider: [Int: Int]]()
-        let range = Set(days)
         for (path, file) in cache.files {
             let (provider, missing) = unpriced(file, at: path), chosen = selection[provider.rawValue]
             for (id, dates) in missing where chosen == nil || chosen == id {
-                for (day, count) in dates where range.contains(day) { out[provider, default: [:]][day, default: 0] += count }
+                for (day, count) in dates { out[provider, default: [:]][day, default: 0] += count }
             }
         }
         return out

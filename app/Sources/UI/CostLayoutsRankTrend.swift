@@ -58,6 +58,7 @@ struct CostRankHero: View {
         let peakIdx = totals.firstIndex(of: peak) ?? 0
         let isToday = peakIdx == totals.count - 1
         let dayLabel = vm.dayLabels.indices.contains(peakIdx) ? vm.dayLabels[peakIdx] : ""
+        // 哪天漏算了就不知道哪天最高，不点名。
         let peakName = isToday ? L("今天", "today") : vm.period == .month ? L("\(peakIdx + 1) 日", "day \(peakIdx + 1)") : TimeText.weekdayFull(short: dayLabel)
         return VStack(alignment: .leading, spacing: 0) {
             CostHeroTotal(vm: vm)
@@ -65,7 +66,7 @@ struct CostRankHero: View {
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 stat(L("日均", "Daily avg"), vm.knownTotal.map { $0 / Double(max(totals.count, 1)) })
-                stat(L("\(peakName)最高", "Peak · \(peakName)"), vm.knownTotal == nil ? nil : peak)
+                if vm.comparable { stat(L("\(peakName)最高", "Peak · \(peakName)"), peak) } else { stat(L("最高", "Peak"), nil) }
             }
         }
         .padding(.vertical, 32).padding(.horizontal, 40)
@@ -95,7 +96,7 @@ struct CostRankLanes: View {
         let sum = vm.total
         return VStack(spacing: 0) {
             ForEach(Array(ranked.enumerated()), id: \.offset) { r, p in
-                CostRankLane(rank: r + 1, provider: p, ofLead: lead > 0 ? p.total / lead : 0, ofTotal: sum > 0 ? p.total / sum : 0, trackW: trackWidth)
+                CostRankLane(rank: r + 1, provider: p, ofLead: lead > 0 ? p.total / lead : 0, ofTotal: !vm.comparable ? nil : sum > 0 ? p.total / sum : 0, trackW: trackWidth)
                     .frame(height: 160)
                     .overlay(alignment: .top) { if r > 0 { Rectangle().fill(T.ink(0.07)).frame(height: 1).pageBar().padding(.horizontal, 40) } }
             }
@@ -132,7 +133,7 @@ private struct CostRankLane: View {
     let rank: Int
     let provider: CostVM.Provider
     let ofLead: Double
-    let ofTotal: Double
+    let ofTotal: Double?         // 占几家合计的多少；有漏算时不知道
     static let trackX: CGFloat = 372
     var trackW: CGFloat = 860
     static let trackH: CGFloat = 60
@@ -157,7 +158,8 @@ private struct CostRankLane: View {
     }
 
     private var percent: String {
-        if provider.isZero { return provider.known == nil ? "—" : "0%" }
+        guard let ofTotal else { return "—" }
+        if provider.isZero { return "0%" }
         let v = ofTotal * 100
         return v < 1 ? "<1%" : "\(Int(v.rounded()))%"
     }

@@ -25,9 +25,9 @@ func runSettingsSpendTests() {
                 "reset one provider independently without dropping inactive accounts")
 
     let rows = [
-        SpendAccount(id: a, usd: 1.25, unpriced: 0, label: "A1"),
-        SpendAccount(id: b, usd: 2.50, unpriced: 0, label: "B2"),
-        SpendAccount(id: "unknown", usd: 0.50, unpriced: 3, label: "")
+        SpendAccount(id: a, spend: Spend(usd: 1.25), label: "A1"),
+        SpendAccount(id: b, spend: Spend(usd: 2.50), label: "B2"),
+        SpendAccount(id: "unknown", spend: Spend(usd: 0.50, unpriced: 3), label: "")
     ]
     Lang.$parsing.withValue(.en) {
         let options = SpendAccountOptions(accounts: rows, selected: a, aliases: restored.spendAliases)

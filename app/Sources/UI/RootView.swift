@@ -138,7 +138,7 @@ private struct QuotaHost: View {
             let now = fixedNow ?? ctx.date, spend = spendVM(cost, period: settings.costPeriod, now: now)
             QuotaPage(vm: quota.vm(selected: settings.quotaSelected, titles: settings.quotaTitles,
                                    showUsed: settings.quotaShowUsed, now: now),
-                      onSelectPage: onSelect, todayCost: spend.today, costCounting: spend.scanning,
+                      onSelectPage: onSelect, todayCost: spend.today,
                       onLogin: { name in
                           if let p = QuotaProvider.allCases.first(where: { QuotaStore.providerName($0) == name }), LoginLauncher.open(p) { quota.refreshSoon() }
                       })

@@ -306,8 +306,6 @@ private struct BoardStatusWidget: View {
                     }
                     .buttonStyle(PressStyle())
                 }
-            } else if config.showTodayCost, cost.scanning {
-                SpendCounting().frame(maxWidth: 204, alignment: .leading).frame(height: 48)
             }
             if config.showCostPeriodAndDelta, let change = cost.weekChange {
                 tx(L("本周比上周", "vs last week"), T.Size.railLabel, bold: false).foregroundStyle(T.text2).pageText().padding(.top, 18)
@@ -378,8 +376,6 @@ private struct BoardStatusWidget: View {
                     .lineLimit(1)
                 }
                 .buttonStyle(PressStyle())
-            } else if config.showTodayCost, cost.scanning {
-                SpendCounting(scale: horizontal ? 1 : min(1, max(0.62, size.width / 235)))
             }
         }
         .padding(.horizontal, T.Board.compactInset)

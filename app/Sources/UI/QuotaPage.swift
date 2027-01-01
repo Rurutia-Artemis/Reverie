@@ -6,7 +6,6 @@ struct QuotaPage: View {
     let vm: QuotaVM
     let onSelectPage: (Int) -> Void
     var todayCost: Double? = nil
-    var costCounting = false
     var onLogin: (String) -> Void = { _ in }
 
     var body: some View {
@@ -69,8 +68,6 @@ struct QuotaPage: View {
                 .contentShape(Rectangle().inset(by: -12))
             }
             .buttonStyle(PressStyle())
-        } else if costCounting {
-            SpendCounting().frame(maxWidth: 204, alignment: .leading).frame(height: 48)
         }
     }
 
