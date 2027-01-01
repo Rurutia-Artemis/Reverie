@@ -115,3 +115,19 @@
 - 没有安装、没有打开 App，真实副屏上的窗口没看过。
 - 没有用真手机连过；消息格式按 `UsageModels.kt` 的校验规则核对了 days、标签和每日数的个数。
 - 跨零点和换时区用固定时刻测，没有等真实的零点。
+
+## 降标准五查
+
+- app/Tests/SpendCompleteTests.swift：误认。第 256 行的 `only` 是产品代码里按来源筛选花费的方法，名字和测试框架的写法相同；没有略过或删除测试。
+
+### 验收命令里没有的 6 组
+
+全部 27 组都在沙箱外跑过并通过。验收命令只点名 21 组，因为审查沙箱会挡住另外 6 组用到的系统操作。下表的原因是在上一版（`9b13c19`）上用同一沙箱逐组查的，这一版没有重查：
+
+| 组 | 沙箱里的第一处失败 |
+|---|---|
+| `QuotaSnapshotTests`、`CostTests`、`BoardModelTests`、`MemoryWatchLogTests` | 原子写入报 EPERM |
+| `CostMemoryTests` | `FileManager.createFile` 报 EPERM |
+| `SpendProgressTests` | `TimeZone(identifier:)` 返回空；这一版另外要写临时文件 |
+
+没有删除、跳过或放宽这些测试。本单的规则另由能在沙箱里跑的 `SpendCompleteTests` 覆盖。
