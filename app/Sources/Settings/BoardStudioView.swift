@@ -131,7 +131,7 @@ struct BoardStudioView: View {
         guard canvasFrame.width > 0, canvasFrame.contains(point) else { return nil }
         let zoom = canvasFrame.width / canvas.size.width
         return StudioDraftModel.landing(kind, at: CGPoint(x: (point.x - canvasFrame.minX) / zoom, y: (point.y - canvasFrame.minY) / zoom),
-                                        engine: MagneticGridEngine(grid: layout.grid, canvas: canvas.size), widgets: page.widgets)
+                                        engine: MagneticGridEngine(grid: layout.grid, canvas: canvas.size).fitted(page), widgets: page.widgets)
     }
 
     private func dropCarried(_ kind: WidgetKind, at point: CGPoint) {
@@ -143,42 +143,13 @@ struct BoardStudioView: View {
 
     private func workspace(_ size: CGSize) -> some View {
         let natural = (size.width - 56) * canvas.size.height / max(1, canvas.size.width)
-        let room = size.height - 36 - 32 - 120 - 300 - (settings.needsWelcome ? 72 : 0)
+        let room = size.height - 36 - 32 - 120 - 300
         let stageHeight = max(110, min(natural, room))
         return VStack(alignment: .leading, spacing: 16) {
-            if settings.needsWelcome { welcome }
             toolbar
             stagePanel(height: stageHeight)
             console.frame(maxHeight: .infinity)
         }
-    }
-
-    // MARK: 第一次打开
-
-    /// 首次引导就一条：认出了哪块屏、或者还没接屏。下面的画面就是副屏会显示的样子，选预设、拖积木都在同一处。
-    private var welcome: some View {
-        SettingsGroup {
-            HStack(spacing: 14) {
-                Image(systemName: settings.boardTargetSize == nil ? "display.trianglebadge.exclamationmark" : "display")
-                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(theme.accent).frame(width: 24)
-                Text(welcomeText).font(settingsFont(14, 560)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 12)
-                Button(L("开始使用", "Get started")) {
-                    if dirty { _ = model.apply(using: settings.applyBoard) }
-                    settings.finishWelcome()
-                }
-                .buttonStyle(SettingsButtonStyle(tone: .primary))
-            }
-            .padding(.horizontal, 20).frame(minHeight: 56)
-        }
-    }
-
-    private var welcomeText: String {
-        guard settings.boardTargetSize != nil else {
-            return L("还没接副屏，先用模拟屏看看。接上后会自动铺满。", "No second display yet, so here is a preview. It fills the screen as soon as you connect one.")
-        }
-        let name = app.targetName ?? L("副屏", "your second display")
-        return L("已显示在「\(name)」。选一套版式，或拖动积木自己排。", "Showing on \(name). Pick a preset or drag widgets.")
     }
 
     // MARK: 顶部：预设与草稿操作

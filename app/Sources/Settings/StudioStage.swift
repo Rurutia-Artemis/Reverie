@@ -46,7 +46,7 @@ struct StudioStage: View {
         }
     }
 
-    private var engine: MagneticGridEngine { MagneticGridEngine(grid: grid, canvas: canvas.size) }
+    private var engine: MagneticGridEngine { MagneticGridEngine(grid: grid, canvas: canvas.size).fitted(page) }
 
     var body: some View {
         GeometryReader { proxy in
@@ -111,7 +111,7 @@ struct StudioStage: View {
             image(flat, layer: .background, display: display)
             ForEach(others) { widget in
                 let shift = moving.partner?.id == widget.id ? offset(of: widget, to: moving.partner?.slot, zoom: zoom) : .zero
-                image(flat, layer: .widget(widget.id), display: display)
+                image(flat, layer: .widget(widget.id, split: TimeMerge.pair(flat).map { $0.status.id == moving.id || $0.clock.id == moving.id } ?? false), display: display)
                     .offset(shift)
                     .animation(noMotion ? nil : Motion.snap, value: shift)
             }
@@ -126,7 +126,7 @@ struct StudioStage: View {
             }
             if let widget = flat.widgets.first(where: { $0.id == moving.id }) {
                 let box = scaled(engine.widgetFrame(widget, cover: settings.coverStyle), zoom)
-                image(flat, layer: .widget(widget.id), display: display)
+                image(flat, layer: .widget(widget.id, split: TimeMerge.pair(flat).map { $0.status.id == moving.id || $0.clock.id == moving.id } ?? false), display: display)
                     .scaleEffect(moving.settling || noMotion ? 1 : 1.025,
                                  anchor: UnitPoint(x: box.midX / display.width, y: box.midY / display.height))
                     .shadow(color: .black.opacity(moving.settling ? 0 : 0.35), radius: 10, y: 6)
@@ -164,7 +164,7 @@ struct StudioStage: View {
                              translates: settings.lyricsTranslation, quotaUsed: settings.quotaShowUsed,
                              quotaSelected: settings.quotaSelected, quotaTitles: settings.quotaTitles,
                              knownItems: quota.snapshot?.items ?? [], costPeriod: settings.costPeriod,
-                             costStyle: settings.costStyle, plans: planBadges(settings, quota))
+                             costStyle: settings.costStyle, timeCardFrame: settings.timeCardFrame, plans: planBadges(settings, quota))
     }
 
     /// 网格画法用的示例数据；工作台和积木盒缩略图共用。
@@ -176,7 +176,7 @@ struct StudioStage: View {
                                              known: quota.snapshot?.items ?? [], showUsed: settings.quotaShowUsed,
                                              plans: planBadges(settings, quota)) },
             cost: { Fixtures.cost(month: ($0 ?? settings.costPeriod) == .month) },
-            costStyle: settings.costStyle, coverStyle: settings.coverStyle, todayCost: 54.2)
+            costStyle: settings.costStyle, coverStyle: settings.coverStyle)
     }
 
     @ViewBuilder private var picture: some View {
@@ -187,7 +187,7 @@ struct StudioStage: View {
                           showTranslation: settings.lyricsTranslation, coverStyle: settings.coverStyle,
                           showBeat: settings.musicRight == .visualizer)
             case .quota:
-                QuotaPage(vm: sampleQuota(nil), onSelectPage: { _ in }, todayCost: 54.2)
+                QuotaPage(vm: sampleQuota(nil), onSelectPage: { _ in }, spend: Fixtures.cost())
             case .cost:
                 CostPage(vm: Fixtures.cost(month: settings.costPeriod == .month), style: settings.costStyle, onSelectPage: { _ in })
             case .mixed:
@@ -240,7 +240,9 @@ struct StudioStage: View {
     /// 选中框贴着画面上真正画出来的位置：原版页按原版几何，网格页按格子（贴边封面铺满左侧）。
     /// 原版额度页上没画出来的来源（没有选中条目）返回 nil：不给它选中区，免得盖住别的卡；入口放在舞台下方的提示行。
     private func drawnFrame(_ widget: BoardWidget) -> CGRect? {
-        guard page.rendersClassic(on: canvas) else { return engine.widgetFrame(widget, cover: settings.coverStyle) }
+        guard page.rendersClassic(on: canvas) else { 
+            return TimeMerge(page, engine)?.part(widget) ?? engine.widgetFrame(widget, cover: settings.coverStyle)
+        }
         return Self.classicFrame(widget, quota: sampleQuota(nil), cover: settings.coverStyle)
     }
 
@@ -262,15 +264,14 @@ struct StudioStage: View {
 
     /// 原版页上这块积木实际画出来的位置。
     static func classicFrame(_ widget: BoardWidget, quota: QuotaVM, cover: CoverStyle) -> CGRect? {
-        // 原版左栏：上面标题提示（消费页连周变化约到 y≈380），下面贴底的时间日期（原版下留 28，约 100 高）。
-        let railWidth = Stage.railX + Stage.railWidth - 24
-        let clock = CGRect(x: 24, y: Stage.canvas.height - 28 - 100, width: railWidth, height: 100)
+        // 时间卡：上面时间日期，下面今天和提示。
+        let time = CGRect(x: 24, y: Stage.cardTop, width: Stage.cardsX - Stage.gap - 24, height: Stage.cardHeight), clock = CGRect(x: time.minX, y: time.minY, width: time.width, height: 192)
         let cards = CGRect(x: Stage.cardsX, y: Stage.cardTop, width: Stage.cardsRight - Stage.cardsX, height: Stage.cardHeight)
         switch widget.kind {
-        case .statusOverview: return CGRect(x: 24, y: 24, width: railWidth, height: clock.minY - 8 - 24)
+        case .statusOverview: return CGRect(x: time.minX, y: clock.maxY, width: time.width, height: time.maxY - clock.maxY)
         case .clock: return clock
-        case .costOverview: return CGRect(x: cards.minX, y: cards.minY, width: 464, height: cards.height)
-        case .costDetail: return CGRect(x: cards.minX + 464 + Stage.gap, y: cards.minY, width: cards.width - 464 - Stage.gap, height: cards.height)
+        case .costOverview: return CGRect(x: cards.minX, y: cards.minY, width: costHeroWidth, height: cards.height)
+        case .costDetail: return CGRect(x: cards.minX + costHeroWidth + Stage.gap, y: cards.minY, width: cards.width - costHeroWidth - Stage.gap, height: cards.height)
         case .musicCover:
             return cover == .fullBleed ? CGRect(x: 0, y: 0, width: 528, height: 528) : CGRect(x: 20, y: 20, width: 488, height: 488)
         case .musicControls: return CGRect(x: 584, y: 44, width: 640, height: 444)
@@ -362,7 +363,7 @@ struct StudioStage: View {
     }
 
     private func resizeGesture(_ widget: BoardWidget, _ axis: StudioDraftModel.Axis, leading: Bool, zoom: CGFloat) -> some Gesture {
-        let unit = engine.frame(GridSlot(col: 0, row: 0, colSpan: 1, rowSpan: 1))
+        let unit = engine.frame(GridSlot(col: grid.columns - 1, row: 0, colSpan: 1, rowSpan: 1))
         func span(_ delta: CGSize) -> Int {
             let step = axis == .horizontal ? (unit.width + grid.gap) * zoom : (unit.height + grid.gap) * zoom
             let change = (axis == .horizontal ? delta.width : delta.height) * (leading ? -1 : 1)
@@ -421,6 +422,7 @@ struct StudioPreviewOptions: Equatable {
     let knownItems: [QuotaItem]
     let costPeriod: CostPeriod
     let costStyle: CostStyle
+    let timeCardFrame: Bool
     let plans: PlanBadges
 }
 
@@ -455,6 +457,7 @@ struct StudioPreviewImage<Picture: View>: View, Equatable {
                 .scaleEffect(display.width / source.width)
                 .frame(width: display.width, height: display.height)
                 .environment(\.colorScheme, appearance.isLight ? .light : .dark)
+                .environment(\.timeCardFrame, settings.timeCardFrame)
                 .environment(\.chromeVisible, false))
             renderer.scale = scale
             return renderer.cgImage.map { Image(decorative: $0, scale: scale).resizable() }

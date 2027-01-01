@@ -12,6 +12,9 @@ final class QuotaStore: ObservableObject {
     var planOverrides: [QuotaProvider: String] = [:]
     var extraPlanLabels: [String: String] = [:]
 
+    /// 用户点了「现在再试」，还在等结果。
+    @Published private(set) var retrying = false
+
     private(set) var interval: TimeInterval = 300
     var staleAfter: TimeInterval { max(900, interval * 3) }
 
@@ -113,6 +116,7 @@ final class QuotaStore: ObservableObject {
 
     func refreshNow() {
         UsageProbe.invalidateTierCaches()
+        retrying = true
         refresh(activeProviders, replayIfBusy: true)
     }
 
@@ -132,7 +136,10 @@ final class QuotaStore: ObservableObject {
                 let outcome = self.refreshState.finish(provider, ticket: ticket)
                 guard outcome.accepted else { return }
                 if let replay = outcome.replay { self.refresh(provider, language: replay) }
-                else { self.merge(provider, result, at: now) }
+                else {
+                    self.merge(provider, result, at: now)
+                    if self.retrying, self.refreshState.inFlight.isEmpty { self.retrying = false }
+                }
             }
         }
     }
@@ -198,11 +205,7 @@ final class QuotaStore: ObservableObject {
         vm.showUsed = showUsed
         guard let snap = snapshot else {
             vm.status = .unavailable(L("正在读取额度…", "Reading limits…"))
-            return vm
-        }
-        if snap.items.isEmpty, !snap.problems.isEmpty {
-            vm.status = .unavailable((QuotaProvider.cliProviders + enabledExtras).compactMap { p in snap.problems[p].map { Self.fullText($0, p) } }
-                .joined(separator: "\n"))
+            vm.notice = .reading
             return vm
         }
         let active = selected.filter { id in
@@ -214,9 +217,23 @@ final class QuotaStore: ObservableObject {
             let p = id.split(separator: ".").first.map(String.init) ?? ""
             return (perProvider[p]?.firstIndex(of: id) ?? 0) < 4
         }
+        let has = Set(snap.items.map(\.provider))
+        vm.missing = Set(QuotaProvider.cliProviders.filter { snap.problems[$0] == .cliMissing && !has.contains($0) })
+        for id in capped where !vm.order.contains(Self.providerName(Self.provider(ofItem: id))) {
+            let p = Self.provider(ofItem: id), name = Self.providerName(p)
+            guard !vm.missing.contains(p) else { continue }
+            vm.order.append(name)
+            guard !has.contains(p), QuotaProvider.cliProviders.contains(p) else { continue }
+            switch snap.problems[p] {
+            case .notLoggedIn?: vm.cardNotices[name] = .signedOut(p)
+            case .failed?: vm.cardNotices[name] = failedNotice
+            default: break
+            }
+        }
         // 上限按真正显示出来的卡数算：来源没有的项（例如 Codex 现在没有 5 小时）不占名额。
         vm.cards = QuotaSelection.slots(selected: capped, items: snap.items).compactMap { slot in
             let provider = Self.provider(ofItem: slot.id)
+            if vm.missing.contains(provider) || vm.cardNotices[Self.providerName(provider)] != nil { return nil }
             guard let item = slot.item else {
                 // 来源已经回答过、只是没有这一项（例如 Codex Pro 没有 5 小时窗口）就不占位；还没取到过才留空卡位。
                 if snap.updatedAt[provider] != nil { return nil }
@@ -228,6 +245,28 @@ final class QuotaStore: ObservableObject {
             case .balance(let a, let u): value = .balance(amount: a, unit: u)
             }
             return QuotaCard(id: item.id, provider: Self.providerName(item.provider), title: item.title, value: value)
+        }
+        if snap.items.isEmpty {
+            let asked = QuotaProvider.cliProviders + enabledExtras
+            let text = asked.compactMap { p in snap.problems[p].map { Self.fullText($0, p) } }.joined(separator: "\n")
+            if !text.isEmpty { vm.status = .unavailable(text); vm.cards = [] }
+            let failed = asked.contains { if case .failed? = snap.problems[$0] { true } else { false } }
+            if vm.cardNotices.values.contains(where: { $0.title == Copy.u1_t }) {
+                // 装了没登录的各有一张卡，不用整页的话。
+            } else if asked.contains(where: { snap.problems[$0] == nil && snap.updatedAt[$0] == nil }) {
+                vm.notice = .reading
+            } else if vm.missing.count == QuotaProvider.cliProviders.count, enabledExtras.isEmpty {
+                vm.notice = .notInstalled
+            } else if failed {
+                vm.notice = failedNotice
+            } else if let extra = enabledExtras.compactMap({ p in snap.problems[p].map { Self.fullText($0, p) } }).first {
+                vm.notice = .failed(why: extra)
+            } else {
+                vm.notice = .unselected
+            }
+            if vm.notice != nil { vm.cardNotices = [:] }
+        } else if vm.cards.isEmpty, vm.cardNotices.isEmpty {
+            vm.notice = .unselected
         }
         for p in QuotaProvider.allCases where vm.cards.contains(where: { $0.provider == Self.providerName(p) }) {
             let stale = snap.isStale(p, now: now, after: staleAfter)
@@ -248,28 +287,43 @@ final class QuotaStore: ObservableObject {
         return vm
     }
 
+    /// 点了「现在再试」就先换成「正在读取」，有结果再换回来。
+    private var failedNotice: NoticeSpec { retrying ? .reading : .failed(why: Copy.u3_w(minutes: Int(interval / 60))) }
+
+    /// 引导和账号页说的同一套话：已连上、还没登录、没装。
+    enum Connection: Equatable { case reading, connected, signedOut, missing, failed }
+    func connection(_ p: QuotaProvider) -> Connection {
+        guard let snap = snapshot else { return .reading }
+        switch snap.problems[p] {
+        case .cliMissing?: return .missing
+        case .notLoggedIn?: return .signedOut
+        case .extraCredential?, .failed?: return .failed
+        case nil: return snap.updatedAt[p] == nil ? .reading : .connected
+        }
+    }
+
     /// 设置窗口里的一行状态。
     func statusText(_ p: QuotaProvider, now: Date = Date()) -> String {
         guard let snap = snapshot else { return refreshState.inFlight.contains(p) ? L("正在读取…", "Reading…") : L("还没读取", "Not read yet") }
         if let problem = snap.problems[p] {
             switch problem {
-            case .cliMissing: return L("没有找到 \(p.cli) 命令行", "\(p.cli) command line not found")
-            case .notLoggedIn: return L("命令行没有登录", "Command line not signed in")
+            case .cliMissing: return Copy.s3_no
+            case .notLoggedIn: return Copy.s3_out
             case .extraCredential(let reason): return reason.message
             case .failed(let m): return L("最近一次没取到（\(m)）", "Last read failed (\(m))")
             }
         }
         guard let t = snap.updatedAt[p] else { return L("还没读取", "Not read yet") }
         let ago = TimeText.ago(QuotaNumbers.minutes(now.timeIntervalSince(t)) ?? -1)
-        return L("已登录 · " + ago + "更新", "Signed in · updated " + ago)
+        return Copy.s3_ok + L(" · " + ago + "更新", " · updated " + ago)
     }
 
     func needsLogin(_ p: QuotaProvider) -> Bool { snapshot?.problems[p] == .notLoggedIn }
 
     static func shortText(_ p: QuotaProblem) -> String {
         switch p {
-        case .cliMissing: return L("没找到命令行", "CLI not found")
-        case .notLoggedIn: return L("命令行未登录", "Not signed in")
+        case .cliMissing: return L("没装", "Not installed")
+        case .notLoggedIn: return Copy.u1_t
         case .extraCredential(let reason): return reason.message
         case .failed: return L("最近没取到数据", "No recent data")
         }

@@ -23,6 +23,7 @@ struct ReverieApp {
             if let l = env["REVERIE_LANG"].flatMap(Lang.init(rawValue:)) { Lang.current = l }
             let out = env["REVERIE_SNAPSHOT"] ?? "/dev/null"
             let ok = MainActor.assumeIsolated { () -> Bool in
+                if let guide = GuideScene(rawValue: scene) { return guide.render(to: out, size: BoardCanvas.snapshotSize(env["REVERIE_SNAPSHOT_SIZE"])) }
                 guard let s = FixtureScene(rawValue: scene) else { return false }
                 let size = BoardCanvas.snapshotSize(env["REVERIE_SNAPSHOT_SIZE"])
                 let preset = env["REVERIE_PRESET"].map(BoardPreset.init(stored:)) ?? .auto

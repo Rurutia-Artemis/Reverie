@@ -41,6 +41,8 @@ final class SettingsStore: ObservableObject {
     @Published var musicRight: MusicRight { didSet { b.set(musicRight.rawValue, forKey: "musicRight") } }
     /// 音乐页封面：贴满左侧，还是四周留边（改版前的样子）。
     @Published var coverStyle: CoverStyle { didSet { b.set(coverStyle.rawValue, forKey: "coverStyle") } }
+    /// 额度、消费页左边时间卡的底板和描边，默认不画。
+    @Published var timeCardFrame: Bool { didSet { b.set(timeCardFrame, forKey: "timeCardFrame") } }
     @Published var costStyle: CostStyle { didSet { b.set(costStyle.rawValue, forKey: "costStyle") } }
     /// 界面语言（中文 / English），见 L10n.swift。
     @Published var language: Lang { didSet { b.set(language.rawValue, forKey: "language"); Lang.current = language } }
@@ -100,14 +102,46 @@ final class SettingsStore: ObservableObject {
 
     // 副屏
     @Published var targetDisplayUUID: String? { didSet { b.set(targetDisplayUUID, forKey: "targetDisplayUUID") } }
-    /// 老安装升级到带鱼屏版后还没做过换屏判断。
+    /// 记住那块屏叫什么，没接上时说得出名字。
+    var targetDisplayName: String? {
+        get { b.object(forKey: "targetDisplayName") as? String }
+        set { if let newValue, newValue != targetDisplayName { b.set(newValue, forKey: "targetDisplayName") } }
+    }
+    /// 用户点过头才占屏：全新安装在选屏之前是 false，老安装一直是 true。
+    @Published private(set) var displayAllowed: Bool { didSet { b.set(displayAllowed, forKey: "displayAllowed") } }
+    /// 用户自己选屏；nil 是「自动」。选过就以它为准，旧版的换屏迁移到此为止。
+    func chooseDisplay(_ uuid: String?, name: String? = nil) {
+        finishUltrawideMigration()
+        targetDisplayName = name
+        if !displayAllowed { displayAllowed = true }
+        targetDisplayUUID = uuid
+    }
+    /// 老安装升级到带鱼屏版后还没做过换屏判断。全新安装从来没有，用户自己选过屏就结束。
     private(set) var ultrawideMigrationPending = false
-    /// 第一次装、还没看过首次引导。老安装升级不算。
-    @Published private(set) var needsWelcome = false
-    /// 引导窗口弹出来就记下，之后不再弹；提示条留到点「开始使用」。
-    func markWelcomeShown() { b.set(true, forKey: "welcomeDone") }
-    func finishWelcome() { needsWelcome = false; markWelcomeShown() }
+    /// 现在该用哪块屏：先做老安装那一次换屏判断，再按记住的屏找；没点过「用这块屏」的新装一块也不占。
+    func target(in displays: [DisplayInfo], preferredName: String = "") -> DisplayInfo? {
+        if ultrawideMigrationPending {
+            if displays.contains(where: { $0.uuid == targetDisplayUUID }) {
+                finishUltrawideMigration()             // 记住的屏还在：不动
+            } else if let bar = UltrawideMigration.target(displays: displays, rememberedUUID: targetDisplayUUID) {
+                targetDisplayUUID = bar.uuid           // 旧屏不在、恰好一块横条屏：换过去并记住
+                finishUltrawideMigration()
+            }
+        }
+        guard displayAllowed, let found = TargetResolver.resolve(displays: displays, preferredUUID: targetDisplayUUID, preferredName: preferredName) else { return nil }
+        if targetDisplayUUID == nil {                  // 首次运行记住这块屏；这是新版自己记的，不是要迁移的旧屏
+            finishUltrawideMigration()
+            targetDisplayUUID = found.uuid
+        }
+        return found
+    }
+    /// 第一次装、四步引导还没走完（完成、跳过或关掉窗口都算走完）。老安装升级不算。
+    @Published private(set) var needsGuide = false
+    func finishGuide() { needsGuide = false; b.set(true, forKey: "guideDone") }
+    /// 收起来的整页（quota / cost）；版式本身不动，打开就回来。
+    @Published private(set) var hiddenPages: [String] { didSet { b.set(hiddenPages, forKey: "hiddenPages") } }
     func finishUltrawideMigration() { ultrawideMigrationPending = false; b.set(true, forKey: "ultrawideMigrationDone") }
+    /// 挪开被盖住的窗口：要用「辅助功能」。老安装保持开启，全新安装默认关闭，用到时才问。
     @Published var evictorEnabled: Bool { didSet { b.set(evictorEnabled, forKey: "evictorEnabled") } }
     /// 鼠标隔栏开关：老安装迁移保持开启，全新安装默认关闭（避免首次启动就锁死副屏交互）。
     @Published var cursorFenceEnabled: Bool { didSet { b.set(cursorFenceEnabled, forKey: "cursorFenceEnabled") } }
@@ -142,19 +176,32 @@ final class SettingsStore: ObservableObject {
         lyricsTranslation = b.object(forKey: "lyricsTranslation") as? Bool ?? false
         musicRight = MusicRight(rawValue: b.object(forKey: "musicRight") as? String ?? "") ?? .lyrics
         coverStyle = CoverStyle(rawValue: b.object(forKey: "coverStyle") as? String ?? "") ?? .fullBleed
+        timeCardFrame = b.object(forKey: "timeCardFrame") as? Bool ?? false
         costStyle = CostStyle(rawValue: b.object(forKey: "costStyle") as? String ?? "") ?? .ring
-        language = Lang(rawValue: b.object(forKey: "language") as? String ?? "") ?? .zh
-        idleShowsQuota = b.object(forKey: "idleShowsQuota") as? Bool ?? false
-        weatherPlace = (b.object(forKey: "weatherPlace") as? Data).flatMap { try? JSONDecoder().decode(WeatherPlace.self, from: $0) }
-        autoCheckUpdates = b.object(forKey: "autoCheckUpdates") as? Bool ?? true
-        coverTint = CoverTint(rawValue: b.object(forKey: "coverTint") as? String ?? "") ?? .normal
-        musicMiddle = MusicMiddle(rawValue: b.object(forKey: "musicMiddle") as? String ?? "") ?? .lyrics
         let isExistingInstall = b.object(forKey: "targetDisplayUUID") != nil
             || b.object(forKey: "evictorEnabled") != nil
             || b.object(forKey: "currentPage") != nil
             || b.object(forKey: "boardLayout") != nil
             || b.object(forKey: "quotaItems") != nil
-        needsWelcome = !isExistingInstall && b.object(forKey: "welcomeDone") == nil
+        // 0.3.0 装过但一直没接副屏的，上面那几条都没有；看过老欢迎条、存过播放器名单的也是老安装，不给引导、不改默认。
+        let usedBefore = isExistingInstall || b.object(forKey: "welcomeDone") != nil || b.object(forKey: "allowedSources") != nil
+        // 定下来就记住：第二次打开时已经算老安装，不能再变回中文。
+        let savedLanguage = Lang(rawValue: b.object(forKey: "language") as? String ?? "")
+        let firstLanguage = savedLanguage ?? (usedBefore ? .zh : Lang.firstLaunch(system: b.systemLanguages))
+        if savedLanguage == nil, !usedBefore { b.set(firstLanguage.rawValue, forKey: "language") }
+        language = firstLanguage
+        idleShowsQuota = b.object(forKey: "idleShowsQuota") as? Bool ?? false
+        weatherPlace = (b.object(forKey: "weatherPlace") as? Data).flatMap { try? JSONDecoder().decode(WeatherPlace.self, from: $0) }
+        autoCheckUpdates = b.object(forKey: "autoCheckUpdates") as? Bool ?? true
+        coverTint = CoverTint(rawValue: b.object(forKey: "coverTint") as? String ?? "") ?? .normal
+        musicMiddle = MusicMiddle(rawValue: b.object(forKey: "musicMiddle") as? String ?? "") ?? .lyrics
+        // 全新安装当场记下「引导没走完」「还没选屏」，中途退出下次接着；没有这两条记录的就是老安装。
+        if !usedBefore, b.object(forKey: "guideDone") == nil {
+            b.set(false, forKey: "guideDone"); b.set(false, forKey: "displayAllowed")
+        }
+        needsGuide = b.object(forKey: "guideDone") as? Bool == false
+        displayAllowed = b.object(forKey: "displayAllowed") as? Bool ?? true
+        hiddenPages = (b.object(forKey: "hiddenPages") as? [String] ?? []).filter(Self.hideable.map(\.rawValue).contains)
         let storedAllowed = b.object(forKey: "allowedSources") as? [String]
         let resolvedAllowed = SourceFilterLogic.migrateAllowedSources(
             storedAllowed: storedAllowed,
@@ -189,8 +236,13 @@ final class SettingsStore: ObservableObject {
         codexPlanLabel = b.object(forKey: "codexPlanLabel") as? String ?? ""
         antigravityPlanLabel = b.object(forKey: "antigravityPlanLabel") as? String ?? ""
         targetDisplayUUID = b.object(forKey: "targetDisplayUUID") as? String
-        // 带鱼屏改版：老安装（记住过屏）升级后挂一个待迁移标记，由 AppDelegate 在认屏时按 UltrawideMigration 换一次。
-        evictorEnabled = b.object(forKey: "evictorEnabled") as? Bool ?? true
+        // 带鱼屏改版：老安装（记住过屏）升级后挂一个待迁移标记，由 `target(in:)` 在认屏时按 UltrawideMigration 换一次。
+        if let storedEvictor = b.object(forKey: "evictorEnabled") as? Bool {
+            evictorEnabled = storedEvictor
+        } else {
+            evictorEnabled = usedBefore
+            b.set(usedBefore, forKey: "evictorEnabled")
+        }
         if let storedFence = b.object(forKey: "cursorFenceEnabled") as? Bool {
             cursorFenceEnabled = storedFence
         } else {
@@ -212,7 +264,9 @@ final class SettingsStore: ObservableObject {
         remotePairingCode = savedCode.flatMap { RemoteAuth.validCode($0) ? $0 : nil } ?? RemoteAuth.pairingCode()
         remoteDevices = (b.object(forKey: "remoteDevices") as? Data).flatMap { try? JSONDecoder().decode([RemoteDevice].self, from: $0) } ?? []
         if savedCode != remotePairingCode { b.set(remotePairingCode, forKey: "remotePairingCode") }
+        // `displayAllowed` 只有新版的全新安装才写：有这个键，记住的屏就是用户自己点的，不迁移。
         ultrawideMigrationPending = b.object(forKey: "ultrawideMigrationDone") == nil && targetDisplayUUID != nil
+            && b.object(forKey: "displayAllowed") == nil
         // 日文默认使用内嵌圆体、消费页默认看 7 天；Codex 补齐积分和重置项（各只迁移一次）。
         if b.object(forKey: "prefsCodexExtrasDone") == nil {
             var sel = quotaSelected
@@ -308,7 +362,27 @@ final class SettingsStore: ObservableObject {
         edited.config.planBadgeProvider = nil
         return edited
     }
-    var activeBoard: BoardLayout { board.layout(for: boardCanvas.profile) }
+    var activeBoard: BoardLayout { shownLayout(for: boardCanvas.profile) }
+
+    /// 能整页收起来的两页；Music 和自己拼的页不收。
+    static let hideable: [BoardPageRole] = [.quota, .cost]
+    /// 副屏上真正能翻到的页：去掉收起来的。全收光了就当没收，屏上总要有一页。
+    func shownLayout(for profile: BoardProfile) -> BoardLayout {
+        var layout = board.layout(for: profile)
+        let shown = layout.pages.filter { !hiddenPages.contains($0.role.rawValue) }
+        if !shown.isEmpty { layout.pages = shown }
+        return layout
+    }
+    func hidePage(_ role: BoardPageRole) {
+        guard Self.hideable.contains(role), !hiddenPages.contains(role.rawValue) else { return }
+        hiddenPages.append(role.rawValue)
+        if !activeBoard.pages.contains(where: { $0.id == boardPageID }) { selectBoardPage(0, in: activeBoard) }
+    }
+    /// 「显示 Usage 和 Spend 两页」。
+    var showsAIPages: Bool {
+        get { hiddenPages.isEmpty }
+        set { if newValue { hiddenPages = [] } else { Self.hideable.forEach(hidePage) } }
+    }
     var activeBoardPage: BoardPage { let layout = activeBoard; return layout.pages[boardIndex(in: layout)] }
 
     func boardIndex(in layout: BoardLayout) -> Int {

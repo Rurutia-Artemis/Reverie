@@ -1,17 +1,22 @@
 import SwiftUI
 import AppKit
 
-/// 额度页（2304×528）：左栏标题与提示，右边每个来源一张卡片（圆环 + 图例 + 周期条）。每个来源最多 4 项（三个来源最多 12 项）。
+/// 额度页（2304×528）：左边时间卡，右边每个来源一张卡片（圆环 + 图例 + 周期条）。每个来源最多 4 项（三个来源最多 12 项）。
 struct QuotaPage: View {
     let vm: QuotaVM
     let onSelectPage: (Int) -> Void
+    /// 时间卡上的「今天」从这里取。
+    /// 「今天」写多少、是不是还在统计；`todayCost` 只有录动效时给。
+    var spend = CostVM()
     var todayCost: Double? = nil
     var onLogin: (String) -> Void = { _ in }
+    var act: (NoticeAction) -> Void = { _ in }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             background
-            SideRail(now: vm.now) { railTop }
+            TimeCard(info: .usage(vm, spend: spend, today: todayCost), onToday: { onSelectPage(Page.cost.rawValue) }, onLogin: onLogin)
+                .padding(.leading, Stage.cardTop).padding(.top, Stage.cardTop)
             content
             HoverNav(active: 1, onSelect: onSelectPage)
         }
@@ -22,86 +27,30 @@ struct QuotaPage: View {
         PageBackdrop(kind: .quota).pageBack()
     }
 
-    // MARK: 左栏
-
-    private var fastCount: Int { vm.cards.filter { $0.pace(now: vm.now)?.fast == true }.count }
-    /// 命令行没登录的来源（按名字排第一个）。
-    private var loginNeeded: String? {
-        vm.problems.keys.sorted().first { vm.problems[$0] == QuotaStore.shortText(.notLoggedIn) }
-    }
-    private var staleMinutes: Int? { vm.stale.values.max() }
-
-    @ViewBuilder private var railTop: some View {
-        tx("Usage", T.Size.pageTitle).foregroundStyle(T.text).pageText()
-        if let m = staleMinutes {
-            WarnLine(text: L("刷新失败", "Refresh failed")).pageText().padding(.top, 8)
-            tx(m < 0 ? L("更新时间未知", "Last update unknown") : L("已过期 " + TimeText.ago(m).replacingOccurrences(of: "前", with: ""), "Stale · " + TimeText.ago(m)), T.Size.meta, bold: false)
-                .foregroundStyle(T.text2).pageText().padding(.top, 2)
-        } else if let m = vm.updatedMinutes {
-            tx(L("更新于 ", "Updated ") + TimeText.ago(m), T.Size.meta, bold: false).foregroundStyle(T.text2).pageText().padding(.top, 8)
-        }
-        WarnRoom(text: staleMinutes == nil && fastCount > 0 ? L("\(fastCount) 项偏快", "\(fastCount) running fast") : nil, top: 10)
-        RailDivider()
-        if let p = loginNeeded {
-            VStack(alignment: .leading, spacing: 2) {
-                tx(p, T.Size.meta).foregroundStyle(T.text).lineLimit(1)
-                tx(L("需要重新登录", "Sign in again"), T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1)
-            }
-            .pageText()
-            Button { onLogin(p) } label: {
-                tx(L("重新登录", "Sign in"), T.Size.meta).foregroundStyle(Color(hex: 0x1A1206))
-                    .padding(.horizontal, 22).padding(.vertical, 8)
-                    .background(Capsule().fill(Color(hex: 0xFFC04D)))
-                    .contentShape(Rectangle().inset(by: -14))
-            }
-            .buttonStyle(PressStyle()).pagePop()
-            .padding(.top, 12)
-        } else if let todayCost {
-            Button { onSelectPage(Page.cost.rawValue) } label: {
-                HStack(alignment: .lastTextBaseline, spacing: 10) {
-                    let label = tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2), figure = Figure(Money.text(todayCost), T.Size.railValue2, ink: .flat(T.text))
-                    label.flowSpot(.todayLabel, .text(label))
-                    RollFigure(figure: figure) { $0 }.flowSpot(.today, .figure(figure, .leading))
-                    Image(systemName: "chevron.right").font(.system(size: 20, weight: .bold)).foregroundStyle(T.text3).pagePop()
-                }
-                .frame(height: 48, alignment: .leading)
-                .contentShape(Rectangle().inset(by: -12))
-            }
-            .buttonStyle(PressStyle())
-        }
-    }
-
     // MARK: 卡片
 
     @ViewBuilder private var content: some View {
-        switch vm.status {
-        case .unavailable(let reason):
-            message(icon: "exclamationmark.circle", text: reason)
-        case .ok:
-            if vm.cards.isEmpty {
-                message(icon: "slider.horizontal.3", text: L("在设置里选择要显示的额度", "Choose which limits to show in Settings"))
-            } else {
-                let g = groups
-                let widths = QuotaLayout.widths(itemCounts: g.map(\.cards.count),
-                                                available: Double(Stage.cardsRight - Stage.cardsX), gap: Double(Stage.gap))
-                let inset = QuotaLayout.leadingInset(widths: widths, available: Double(Stage.cardsRight - Stage.cardsX), gap: Double(Stage.gap))
-                HStack(alignment: .top, spacing: Stage.gap) {
-                    ForEach(Array(g.enumerated()), id: \.offset) { i, group in
-                        ProviderTile(provider: group.provider, cards: group.cards, vm: vm, width: CGFloat(widths[i]), index: i)
+        if let notice = vm.notice {
+            Notice(spec: notice, act: act)
+                .frame(width: Stage.cardsRight - Stage.cardsX, height: Stage.canvas.height)
+                .padding(.leading, Stage.cardsX)
+        } else {
+            let g = groups
+            let widths = QuotaLayout.widths(itemCounts: g.map { max(1, $0.cards.count) },
+                                            available: Double(Stage.cardsRight - Stage.cardsX), gap: Double(Stage.gap))
+            let inset = QuotaLayout.leadingInset(widths: widths, available: Double(Stage.cardsRight - Stage.cardsX), gap: Double(Stage.gap))
+            HStack(alignment: .top, spacing: Stage.gap) {
+                ForEach(Array(g.enumerated()), id: \.offset) { i, group in
+                    if let notice = vm.cardNotices[group.provider] {
+                        NoticeTile(provider: group.provider, spec: notice, width: CGFloat(widths[i]), index: i, act: act)
+                    } else {
+                        ProviderTile(provider: group.provider, cards: group.cards, vm: vm, width: CGFloat(widths[i]), index: i,
+                                     underBar: i < g.count - 1 && Double(Stage.cardsX) + inset + widths[...i].reduce(0, +) + Double(i) * Double(Stage.gap) > 1400)
                     }
                 }
-                .padding(.leading, Stage.cardsX + CGFloat(inset)).padding(.top, Stage.cardTop)
             }
+            .padding(.leading, Stage.cardsX + CGFloat(inset)).padding(.top, Stage.cardTop)
         }
-    }
-
-    private func message(icon: String, text: String) -> some View {
-        VStack(spacing: 18) {
-            Image(systemName: icon).font(.system(size: 44, weight: .semibold)).foregroundStyle(T.text2)
-            tx(text, T.Size.railLabel, bold: false).foregroundStyle(T.text.opacity(0.85)).multilineTextAlignment(.center).lineSpacing(10)
-        }
-        .frame(width: Stage.cardsRight - Stage.cardsX, height: Stage.canvas.height)
-        .padding(.leading, Stage.cardsX)
     }
 
     private var groups: [(provider: String, cards: [QuotaCard])] {
@@ -109,7 +58,30 @@ struct QuotaPage: View {
         for c in vm.cards {
             if let i = out.firstIndex(where: { $0.0 == c.provider }) { out[i].1.append(c) } else { out.append((c.provider, [c])) }
         }
+        // 没登录、没取到的来源也有自己的卡，按原来的次序插回去。
+        if !vm.cardNotices.isEmpty {
+            out = vm.order.compactMap { name in out.first { $0.0 == name } ?? (vm.cardNotices[name] == nil ? nil : (name, [])) }
+        }
         return out.map { ($0.0, Array($0.1.prefix(4))) }
+    }
+}
+
+/// 没登录、没取到的来源：还是一张额度卡，里面换成一段话和一个按钮。
+struct NoticeTile: View {
+    let provider: String
+    let spec: NoticeSpec
+    let width: CGFloat
+    var index = 0
+    var act: (NoticeAction) -> Void = { _ in }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            let name = num(provider, T.Size.provider, weight: .heavy).foregroundStyle(T.text)
+            name.flowSpot(.name(provider), .text(name)).frame(height: 40)
+            Notice(spec: spec, compact: true, act: act).padding(.horizontal, 20).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(28)
+        .frame(width: width, height: Stage.cardHeight, alignment: .topLeading)
+        .background { Panel().flowSpot(.panel(index), .panel(32)) }
     }
 }
 
@@ -123,6 +95,8 @@ struct ProviderTile: View {
     var height: CGFloat = Stage.cardHeight
     var framed: Bool = true
     var index = 0
+    /// 角落的栏开着时，左边缘正好落在这张卡的右上角：那行提示先让开，不被切成半截。
+    var underBar = false
     var plan: String?? = nil
 
     private var ringCards: [QuotaCard] { cards.filter(\.isRing) }
@@ -151,9 +125,9 @@ struct ProviderTile: View {
             if let plan = plan ?? vm.plans[provider] { PlanBadge(text: plan, provider: provider) }
             Spacer(minLength: 8)
             if let problem = vm.problems[provider] {
-                tx(problem, T.Size.meta, bold: false).foregroundStyle(T.warn).lineLimit(1).pageText()
+                tx(problem, T.Size.meta, bold: false).foregroundStyle(T.warn).lineLimit(1).pageText().clearOfBar(underBar)
             } else if let m = staleMinutes {
-                tx(m < 0 ? L("更新时间未知", "Last update unknown") : L("数据停在 ", "Data from ") + TimeText.ago(m), T.Size.meta, bold: false).foregroundStyle(T.warn).lineLimit(1).pageText()
+                tx(m < 0 ? L("更新时间未知", "Last update unknown") : L("数据停在 ", "Data from ") + TimeText.ago(m), T.Size.meta, bold: false).foregroundStyle(T.warn).lineLimit(1).pageText().clearOfBar(underBar)
             }
         }
         .frame(height: 40)

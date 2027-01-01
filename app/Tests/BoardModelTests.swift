@@ -5,7 +5,6 @@ func runBoardModelTests() {
     testStudioDraft()
     testProviderOptOutAcrossPresets()
     testLegacyProviderOptOutMigration()
-    testWelcomeOnce()
     testStudioLanding()
     testStudioQuotaPreview()
     testLegacyUltrawideGridMigration()
@@ -144,6 +143,7 @@ func runBoardModelTests() {
 }
 
 private final class DiskBoardFixture: SettingsBackend {
+    let systemLanguages = ["zh-Hans"]
     let file: URL
 
     init(_ file: URL) { self.file = file }
@@ -596,12 +596,12 @@ private func testLegacyUltrawideGridMigration() {
     let frames = page.widgets.map { StudioStage.classicFrame($0, quota: vm, cover: .fullBleed) }
     let quotaFrames = zip(page.widgets, frames).filter { $0.0.kind == .quotaProvider }
     expectEqual(quotaFrames.filter { $0.1 != nil }.map(\.0.config.provider), [.claude], "only drawn providers get a selection area")
-    let widths = QuotaLayout.widths(itemCounts: [2], available: 2008, gap: 16)
-    let inset = QuotaLayout.leadingInset(widths: widths, available: 2008, gap: 16)
-    expectEqual(quotaFrames.first!.1!.minX, 272 + CGFloat(inset), "a lone provider card is framed where it is centered")
+    let widths = QuotaLayout.widths(itemCounts: [2], available: 1896, gap: 16)
+    let inset = QuotaLayout.leadingInset(widths: widths, available: 1896, gap: 16)
+    expectEqual(quotaFrames.first!.1!.minX, Stage.cardsX + CGFloat(inset), "a lone provider card is framed where it is centered")
     let status = frames[page.widgets.firstIndex { $0.kind == .statusOverview }!]!
     let clock = frames[page.widgets.firstIndex { $0.kind == .clock }!]!
-    expectTrue(status.maxY < clock.minY && clock.maxY == 500, "rail status and clock areas do not overlap and the clock sits at the bottom")
+    expectTrue(clock.maxY <= status.minY && clock.minY == 24 && status.maxY == 504, "the time card splits into the clock on top and today below")
 }
 
 private func testPublicLaunchSettingsDefaultsAndMigration() {

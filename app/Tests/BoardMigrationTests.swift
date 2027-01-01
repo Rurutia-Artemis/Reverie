@@ -151,24 +151,6 @@ func testLegacyProviderOptOutMigration() {
     print("LegacyProviderOptOutMigrationTests passed")
 }
 
-func testWelcomeOnce() {
-    let fresh = MemoryBackend()
-    let first = SettingsStore(backend: fresh)
-    expectTrue(first.needsWelcome, "a fresh install shows the welcome bar")
-    first.markWelcomeShown()
-    expectTrue(first.needsWelcome, "the bar stays until the user finishes")
-    expectFalse(SettingsStore(backend: fresh).needsWelcome, "the window never opens by itself twice")
-    let skipped = MemoryBackend()
-    let second = SettingsStore(backend: skipped)
-    second.finishWelcome()
-    expectFalse(second.needsWelcome, "finishing hides the bar")
-    expectFalse(SettingsStore(backend: skipped).needsWelcome, "and it stays hidden")
-    let old = MemoryBackend()
-    old.set(1, forKey: "currentPage")
-    expectFalse(SettingsStore(backend: old).needsWelcome, "an upgraded install is never greeted")
-    print("WelcomeTests passed")
-}
-
 func testStudioLanding() {
     let engine = MagneticGridEngine(grid: .standard(.ultrawide), canvas: BoardCanvas.classicSize)
     func center(_ slot: GridSlot) -> CGPoint { let f = engine.frame(slot); return CGPoint(x: f.midX, y: f.midY) }

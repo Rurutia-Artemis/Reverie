@@ -4,7 +4,7 @@ import Combine
 import ApplicationServices
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    let settings = SettingsStore()
+    let settings: SettingsStore
     private var remote: RemoteStateBridge?
     lazy var music = NowPlayingStore(allowed: settings.allowedSources)
     let quota = QuotaStore()
@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var evictor: WindowEvictor?
     private var statusItem: NSStatusItem?
     private let settingsWindow = SettingsWindowController()
+    private let guideWindow = GuideWindowController()
+    /// 被 Reverie 盖住的窗口各是哪个应用的。
+    private var covered: [String] = []
     private let fence = CursorFence()
     private var hotKeys: [HotKey] = []
     private let spectrum = AudioSpectrum(bars: 44)
@@ -35,6 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let edgeGuard = DockEdgeGuardView()
     private let hoverZone = HoverZoneView()
     private let chrome = ChromeState()
+
+    init(settings: SettingsStore = SettingsStore()) { self.settings = settings }
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let env = ProcessInfo.processInfo.environment
@@ -55,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel = SubscreenPanel()
         panel.contentView = FirstMouseHostingView(rootView: RootView(settings: settings, music: music, quota: quota, cost: cost, spectrum: spectrum,
                                                                      openSettings: { [weak self] in self?.openSettings() },
+                                                                     openUsageSettings: { [weak self] in self?.openPane(.quota) },
                                                                      quit: { NSApp.terminate(nil) },
                                                                      chrome: chrome))
         if let host = panel.contentView {
@@ -66,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hoverZone.frame = host.bounds
             hoverZone.autoresizingMask = [.width, .height]
             hoverZone.onChange = { [weak self] on in self?.chrome.visible = on }
+            hoverZone.onMove = { [weak self] p in self?.chrome.pointer.at = p }
             host.addSubview(hoverZone)
         }
         music.start()
@@ -80,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         app.repin = { [weak self] in self?.send(.repin) }
         app.displaysChanged = { [weak self] in self?.refreshTarget() }
+        app.showGuide = { [weak self] in self?.openGuide() }
         installStatusItem()
         installEvictor()
         installObservers()
@@ -139,11 +147,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.$codexPlanLabel.dropFirst().sink { [weak self] v in self?.quota.planOverrides[.codex] = v }.store(in: &bag)
         // 换语言：额度项名字是取数时写进去的，马上重取一次换成新语言。
         settings.$language.dropFirst().sink { [weak self] lang in self?.quota.languageChanged(lang) }.store(in: &bag)
-        // @Published 在写回前通知，直接用新值停扫，不能再读设置里的旧值。
-        settings.$evictorEnabled.dropFirst().sink { [weak self] on in
-            self?.evictor?.update(enabled: on, targetPresent: self?.target != nil)
-            DispatchQueue.main.async { self?.updateStatusIcon() }
-        }.store(in: &bag)
         settings.$targetDisplayUUID.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.refreshTarget() } }.store(in: &bag)
         remote = RemoteStateBridge(settings: settings, music: music, quota: quota, cost: cost)
         app.remoteServer = remote?.server
@@ -152,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         app.loginItemChecked = { [weak self] blocked in if !blocked { self?.settings.loginNoticeSeen = false } }
         app.refreshSystemState()
         if env["REVERIE_SETTINGS"] != nil { openSettings() }
-        else if settings.needsWelcome { settings.markWelcomeShown(); openBoardStudio() }
+        else { open(LaunchWindow.decide(needsGuide: settings.needsGuide, hasTarget: target != nil, quiet: Self.launchedQuietly(env))) }
         let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.checkMemory() }
         RunLoop.main.add(t, forMode: .common)       // 菜单开着时也照样量
         memoryTimer = t
@@ -187,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !MemoryWatch.managedByLaunchd(ProcessInfo.processInfo.environment) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/bin/sh")
-            p.arguments = ["-c", "sleep 2; /usr/bin/open -n \"$0\"", Bundle.main.bundlePath]
+            p.arguments = ["-c", "sleep 2; /usr/bin/open -n \"$0\" --args --quiet", Bundle.main.bundlePath]
             try? p.run()
         }
         exit(MemoryWatch.restartExitCode)
@@ -203,6 +206,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// 从系统设置改完登录项或授权回来，设置页马上跟上。
     func applicationDidBecomeActive(_ notification: Notification) { app.refreshSystemState() }
+
+    /// 已经在运行时又打开一次：没有 Dock 图标，用户多半是在找设置。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        open(.reopened(needsGuide: settings.needsGuide))
+        return false
+    }
+
+    /// 不是用户亲手打开的：launchd 拉起、登录项、内存偏高后的自动重启。
+    private static func launchedQuietly(_ env: [String: String]) -> Bool {
+        if MemoryWatch.managedByLaunchd(env) || CommandLine.arguments.contains("--quiet") { return true }
+        guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == AEEventID(kAEOpenApplication) else { return false }
+        return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+    }
+
+    private func open(_ window: LaunchWindow) {
+        switch window {
+        case .guide: openGuide()
+        case .settings: if target == nil { openPane(.screen) } else { openSettings() }
+        case .none: break
+        }
+    }
 
     // MARK: 窗口状态
 
@@ -235,17 +259,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshTarget() {
         let displays = Displays.all()
         app.displays = displays
-        if settings.ultrawideMigrationPending {
-            if displays.contains(where: { $0.uuid == settings.targetDisplayUUID }) {
-                settings.finishUltrawideMigration()             // 记住的屏还在：不动
-            } else if let bar = UltrawideMigration.target(displays: displays, rememberedUUID: settings.targetDisplayUUID) {
-                settings.targetDisplayUUID = bar.uuid           // 旧屏不在、恰好一块横条屏：换过去并记住
-                settings.finishUltrawideMigration()
-            }
-        }
-        let t = TargetResolver.resolve(displays: displays, preferredUUID: settings.targetDisplayUUID, preferredName: Config.targetScreenName)
-        if settings.targetDisplayUUID == nil, let t { settings.targetDisplayUUID = t.uuid }   // 首次运行记住这块屏
+        let t = settings.target(in: displays, preferredName: Config.targetScreenName)
         target = t
+        if let t { settings.targetDisplayName = t.name } else { covered = [] }
+        app.displayState = DisplayState.of(displays: displays, mirrored: Displays.mirrored(), hasTarget: t != nil,
+                                           rememberedUUID: settings.targetDisplayUUID, rememberedName: settings.targetDisplayName)
         if t == nil { spectrum.listen(to: nil) }
         if settings.boardTargetSize != t?.frame.size { settings.boardTargetSize = t?.frame.size }
         app.targetName = t?.name
@@ -279,8 +297,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func runSelfCheck() {
+        defer { checkTrust() }
         guard case .takeover(let f) = machine.mode else { return }
         send(.selfCheck(frameOK: panel.frame == f, visible: panel.isVisible && panel.occlusionState.contains(.visible)))
+    }
+
+    private func checkTrust() {
         let trusted = AXIsProcessTrusted()
         if trusted != app.axTrusted { app.axTrusted = trusted; updateStatusIcon(); refreshFence() }   // 授权后不用重新开关，锁就生效
     }
@@ -312,12 +334,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let id = self?.target?.id else { return nil }
             return CGDisplayBounds(id)
         }, mainVisibleCG: { Displays.primaryVisibleCG() })
+        connect(ev)
+    }
+
+    /// 把挪窗口接到菜单提示和设置开关上；测试走同一段，不碰真窗口。
+    func connect(_ ev: WindowEvictor) {
         ev.onStuckChanged = { [weak self] stuck in
             var names: [String] = []
             for s in stuck where !names.contains(s.appName) { names.append(s.appName) }
-            self?.send(.stuckChanged(apps: names))
+            guard let self else { return }
+            self.covered = names
+            self.send(.stuckChanged(apps: names, managed: self.settings.evictorEnabled))
         }
         evictor = ev
+        // @Published 在写回前通知，直接用新值停扫，不能再读设置里的旧值。
+        settings.$evictorEnabled.dropFirst().sink { [weak self] on in
+            self?.evictor?.update(enabled: on, targetPresent: self?.target != nil)
+            DispatchQueue.main.async { self?.updateStatusIcon() }
+        }.store(in: &bag)
     }
 
     private func spectrumSource() -> String? {
@@ -347,7 +381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// 菜单栏图标：和应用图标一样的「海上日落」线稿（模板图，跟着菜单栏深浅变色）。
-    private static let menuBarGlyph: NSImage = {
+    static let menuBarGlyph: NSImage = {
         let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { r in
             NSColor.black.set()
             // 半个太阳落在海平线上
@@ -394,13 +428,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateStatusIcon()
     }
 
-    private func updateStatusIcon() {
+    private var needsAttention: Bool {
         let needsAX = !app.axTrusted && (settings.evictorEnabled || settings.cursorFenceEnabled)
-        let alert = app.status != nil || memoryNote != nil || needsAX
-            || quota.needsLogin(.claude) || quota.needsLogin(.codex) || quota.needsLogin(.antigravity)
-        let img = alert ? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Reverie") : Self.menuBarGlyph
+        // 还没选过屏的新装不算出错；要选哪块屏由引导说。
+        let screen = target == nil ? settings.targetDisplayUUID != nil : app.status != nil
+        return screen || memoryNote != nil || needsAX || QuotaProvider.cliProviders.contains(where: lostLogin)
+    }
+
+    private func updateStatusIcon() {
+        let img = needsAttention ? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Reverie") : Self.menuBarGlyph
         img?.isTemplate = true
         statusItem?.button?.image = img
+    }
+
+    /// 以前读到过、现在掉了登录的才提醒；从没登录过的在额度页和账号页里说。
+    private func lostLogin(_ provider: QuotaProvider) -> Bool {
+        quota.needsLogin(provider) && !settings.hiddenPages.contains(BoardPageRole.quota.rawValue)
+            && settings.quotaTitles.keys.contains { QuotaStore.provider(ofItem: $0) == provider }
     }
 
     private func menuIcon(_ symbol: String) -> NSImage? {
@@ -438,9 +482,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        if let s = machine.mode.missingTargetStatus(remoteEnabled: settings.remoteEnabled,
+        if target == nil {
+            if settings.remoteEnabled, let s = machine.mode.missingTargetStatus(remoteEnabled: true,
                                                     remoteListening: remote?.server.port != nil,
-                                                    remoteStatus: remote?.server.status ?? L("正在启动…", "starting…")) ?? app.status {
+                                                    remoteStatus: remote?.server.status ?? L("正在启动…", "starting…")) {
+                menu.addItem(makeMenuItem(s, symbol: "exclamationmark.triangle", enabled: false))
+            }
+            // 引导还开着时由引导说；这里只在它收起以后接着说。
+            if !settings.needsGuide, let title = app.displayState.title, let action = app.displayState.action {
+                menu.addItem(makeMenuItem(title, symbol: settings.targetDisplayUUID == nil ? "display" : "exclamationmark.triangle", enabled: false))
+                menu.addItem(makeMenuItem(action, symbol: app.displayState.offer == nil ? "gearshape" : "display", action: #selector(fixDisplay)))
+            }
+        } else if !settings.evictorEnabled, !covered.isEmpty {
+            menu.addItem(makeMenuItem(Copy.a1_t(covered.joined(separator: L("、", ", "))), symbol: "macwindow.on.rectangle", enabled: false))
+            menu.addItem(makeMenuItem(Copy.a1_b, symbol: "gearshape", action: #selector(openMoveSetting)))
+        } else if let s = app.status {
             menu.addItem(makeMenuItem(s, symbol: "exclamationmark.triangle", enabled: false))
         }
         if let m = memoryNote {
@@ -454,15 +510,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(makeMenuItem(L("鼠标锁没生效：需要「辅助功能」授权", "Cursor lock inactive: needs Accessibility permission"),
                                       symbol: "lock.slash", enabled: false))
         }
-        if quota.needsLogin(.claude) {
+        if lostLogin(.claude) {
             menu.addItem(makeMenuItem(L("Claude Code 需要重新登录…", "Claude Code: sign in again…"),
                                       symbol: "person.crop.circle.badge.exclamationmark", action: #selector(loginClaude)))
         }
-        if quota.needsLogin(.codex) {
+        if lostLogin(.codex) {
             menu.addItem(makeMenuItem(L("Codex 需要重新登录…", "Codex: sign in again…"),
                                       symbol: "person.crop.circle.badge.exclamationmark", action: #selector(loginCodex)))
         }
-        if quota.needsLogin(.antigravity) {
+        if lostLogin(.antigravity) {
             menu.addItem(makeMenuItem(L("Antigravity 需要重新登录…", "Antigravity: sign in again…"),
                                       symbol: "person.crop.circle.badge.exclamationmark", action: #selector(loginAntigravity)))
         }
@@ -544,6 +600,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     @objc private func repin() { refreshTarget(); send(.repin) }
+    @objc private func fixDisplay() { app.fixDisplay(settings: settings) }
+    /// 有窗口被挡住时只带去那个开关：不挪窗口、不改设置、不请求授权，开不开由用户定。
+    @objc private func openMoveSetting() { openPane(.screen) }
+    private func openGuide() {
+        guideWindow.show(settings: settings, app: app, quota: quota, music: music, preview: { [weak self] in self?.openBoardStudio() })
+    }
+    private func openPane(_ pane: SettingsPane) { showPane(pane) }
+    /// 测试换成只记是哪一页，不开窗口。
+    lazy var showPane: (SettingsPane) -> Void = { [unowned self] in settingsWindow.show(settings: settings, app: app, quota: quota, cost: cost, pane: $0) }
     @objc private func openSettings() { settingsWindow.show(settings: settings, app: app, quota: quota, cost: cost) }
     @objc private func openBoardStudio() { settingsWindow.show(settings: settings, app: app, quota: quota, cost: cost, pane: .studio) }
     @objc private func quit() { NSApp.terminate(nil) }
@@ -553,11 +618,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func loginAntigravity() { if LoginLauncher.open(.antigravity) { quota.refreshSoon() } }
     @objc private func loginCodex() { if LoginLauncher.open(.codex) { quota.refreshSoon() } }
     @objc private func openAccessibility() {
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(opts)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        app.requestAccessibility()
+        AppModel.openAccessibilitySettings()
+    }
+
+    /// 离屏出图和测试：按给定情况排一次真菜单，不上菜单栏。返回菜单和图标要不要变成三角。
+    func menu(display: DisplayState, target: DisplayInfo?, covered: [String]) -> (menu: NSMenu, alert: Bool) {
+        self.target = target; self.covered = covered
+        app.displayState = display
+        _ = machine.handle(.displaysChanged(target: target)).map { if case .status(let s) = $0 { app.status = s } }
+        _ = machine.handle(.stuckChanged(apps: covered, managed: settings.evictorEnabled)).map { if case .status(let s) = $0 { app.status = s } }
+        let menu = NSMenu()
+        menuNeedsUpdate(menu)
+        return (menu, needsAttention)
     }
 
     // MARK: 实时快照（调试用：不拿锁、不起 stream、不上屏）

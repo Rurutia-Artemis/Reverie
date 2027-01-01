@@ -32,114 +32,6 @@ struct PressStyle: ButtonStyle {
     }
 }
 
-// MARK: - 顶栏
-
-/// 右上角：音乐 / 额度 / 设置合成一组。平时隐藏，鼠标移到右上角才出现（chromeVisible 由 AppDelegate 的悬停区控制）。
-struct PageSwitch: View {
-    let active: Int
-    let onSelect: (Int) -> Void
-    var names = ["Music", "Usage", "Spend"]
-    var maximumTabsWidth: CGFloat? = nil
-    var onSettings: (() -> Void)? = nil
-    var onQuit: (() -> Void)? = nil
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if let maximumTabsWidth {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) { tabs }.fixedSize()
-                    ScrollView(.horizontal) { HStack(spacing: 4) { tabs } }
-                        .scrollIndicators(.hidden).frame(width: maximumTabsWidth, height: 44)
-                }
-                .frame(maxWidth: maximumTabsWidth)
-            } else {
-                tabs
-            }
-            Rectangle().fill(T.ink(0.12)).frame(width: 1, height: 26).padding(.horizontal, 6)
-            // 设置：窗口开在主屏。退出：彻底退出 Reverie（launchd 不会再拉起，下次开机才回来）。
-            Button { if let onSettings { onSettings() } else { onSelect(9) } } label: {
-                Image(systemName: "gearshape.fill").font(.system(size: 20, weight: .semibold)).foregroundStyle(T.text2)
-                    .frame(width: 40, height: 38)
-                    .contentShape(Rectangle().inset(by: -16))
-            }
-            .buttonStyle(PressStyle())
-            Button { if let onQuit { onQuit() } else { onSelect(8) } } label: {
-                Image(systemName: "power").font(.system(size: 20, weight: .bold)).foregroundStyle(T.text2)
-                    .frame(width: 40, height: 38)
-                    .contentShape(Rectangle().inset(by: -16))
-            }
-            .buttonStyle(PressStyle())
-            .padding(.trailing, 4)
-        }
-        .padding(5)
-        .background(CapsulePanel())
-    }
-
-    private var tabs: some View {
-            ForEach(Array(names.enumerated()), id: \.offset) { i, name in
-                Button { onSelect(i) } label: {
-                    tx(name, T.Size.meta, bold: i == active)
-                        .foregroundStyle(i == active ? T.text : T.text2)
-                        .padding(.horizontal, 22).padding(.vertical, 7)
-                        .background(Capsule().fill(i == active ? T.ink(0.14) : .clear))
-                        .contentShape(Rectangle().inset(by: -16))     // 热区扩到 72 高
-                }
-                .buttonStyle(PressStyle())
-            }
-    }
-}
-
-/// 页面是否显示右上角那组按钮；fixture 出图时默认显示。
-private struct ChromeVisibleKey: EnvironmentKey { static let defaultValue = true }
-extension EnvironmentValues {
-    var chromeVisible: Bool {
-        get { self[ChromeVisibleKey.self] }
-        set { self[ChromeVisibleKey.self] = newValue }
-    }
-}
-
-/// 右上角那组按钮：平时隐藏，鼠标移到右上角才出现。
-struct HoverNav: View {
-    let active: Int
-    let onSelect: (Int) -> Void
-    var names = ["Music", "Usage", "Spend"]
-    var canvasWidth: CGFloat? = nil
-    var onSettings: (() -> Void)? = nil
-    var onQuit: (() -> Void)? = nil
-    @Environment(\.chromeVisible) private var chromeVisible
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body: some View {
-        PageSwitch(active: active, onSelect: onSelect, names: names,
-                   maximumTabsWidth: canvasWidth.map { max(120, min($0 - 142, 620)) },
-                   onSettings: onSettings, onQuit: onQuit)
-            .opacity(chromeVisible ? 1 : 0)
-            .offset(y: chromeVisible || reduceMotion ? 0 : -8)
-            .allowsHitTesting(chromeVisible)
-            .animation(.easeOut(duration: 0.2), value: chromeVisible)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.top, 18).padding(.trailing, 48)
-    }
-}
-
-/// 额度页、消费页的左栏：上面标题和提示，下面时间日期。宽 224，从 x=36 开始。
-struct SideRail<Top: View>: View {
-    let now: Date
-    @ViewBuilder var top: Top
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            top
-            Spacer(minLength: 0)
-            let clock = num(TimeText.clock(now), T.Size.railClock, weight: .heavy).foregroundStyle(T.text), date = tx(TimeText.date(now), T.Size.meta, bold: false).foregroundStyle(T.text2)
-            clock.flowSpot(.clock, .text(clock))
-            date.flowSpot(.date, .text(date)).padding(.top, 2)
-        }
-        .frame(width: Stage.railWidth, alignment: .leading)
-        .padding(.top, 26).padding(.bottom, 28)
-        .frame(maxHeight: .infinity, alignment: .topLeading)
-        .padding(.leading, Stage.railX)
-    }
-}
-
 /// 左栏里的橙色提示行：三角图标 + 文字。
 struct WarnLine: View {
     let text: String
@@ -151,17 +43,10 @@ struct WarnLine: View {
     }
 }
 
-/// 左栏里的一条分隔线。
-struct RailDivider: View {
-    var body: some View { Rectangle().fill(T.ink(0.10)).frame(width: 204, height: 1).pageBar().padding(.vertical, 16) }
-}
-
 /// 2304×528 画布的几何常量。
 enum Stage {
     static let canvas = BoardCanvas.classicSize
-    static let railX: CGFloat = 36
-    static let railWidth: CGFloat = 224
-    static let cardsX: CGFloat = 272          // 卡片从这里开始
+    static let cardsX: CGFloat = 384          // 时间卡占 24…368，别的卡片从这里开始
     static let cardsRight: CGFloat = 2280     // 右边和上下一样留 24
     static let cardTop: CGFloat = 24
     static let cardHeight: CGFloat = 480
@@ -755,3 +640,94 @@ struct CycleBar: View {
     }
 }
 
+// MARK: - 空状态与出错提示
+
+/// 提示上的那个按钮做什么；副屏页面只往外报，真正动手的在 RootView。
+enum NoticeAction: Equatable {
+    case hide(BoardPageRole), signIn(QuotaProvider), retry, music, choose, recount
+}
+
+/// 一句标题说发生了什么，一句话说原因，只给一个按钮。文案都在 GuideCopy.swift。
+struct NoticeSpec: Equatable {
+    enum Kind { case wait, need, fail }
+    var kind: Kind = .need
+    var icon = "gauge.with.dots.needle.0percent"
+    var title: String
+    var why: String? = nil
+    var button: String? = nil
+    /// 灰按钮：等待和收起。黄按钮只给「点了就能修好」的动作。
+    var quiet = false
+    var action: NoticeAction? = nil
+
+    var symbol: String {
+        switch kind {
+        case .wait: "hourglass"
+        case .need: icon
+        case .fail: "exclamationmark.triangle"
+        }
+    }
+
+    static var notInstalled: Self { .init(title: Copy.u0_t, why: Copy.u0_w, button: Copy.u0_b, quiet: true, action: .hide(.quota)) }
+    static func signedOut(_ p: QuotaProvider) -> Self { .init(title: Copy.u1_t, why: Copy.u1_w, button: Copy.u1_b, action: .signIn(p)) }
+    static var reading: Self { .init(kind: .wait, title: Copy.u2_t, why: Copy.u2_w, button: Copy.u2_b, quiet: true, action: .music) }
+    static func failed(why: String) -> Self { .init(kind: .fail, title: Copy.u3_t, why: why, button: Copy.u3_b, action: .retry) }
+    static var unselected: Self { .init(icon: "slider.horizontal.3", title: Copy.u4_t, why: Copy.u4_w, button: Copy.u4_b, action: .choose) }
+    static var counting: Self { .init(kind: .wait, title: Copy.p0_t) }
+    static var noRecords: Self { .init(icon: "doc.text.magnifyingglass", title: Copy.p1_t, why: Copy.p1_w, button: Copy.p1_b, quiet: true, action: .hide(.cost)) }
+    static var unread: Self { .init(kind: .fail, title: Copy.p2_t, why: Copy.p2_w, button: Copy.p2_b, action: .recount) }
+    /// 自己摆的额度积木，这家没装。
+    static var absent: Self { .init(title: Copy.s3_no) }
+}
+
+/// 空状态、等待和出错的唯一画法。整页用大号，卡片里用小号（不画图标）；卡片太小时依次省掉原因、按钮。
+struct Notice: View {
+    let spec: NoticeSpec
+    var compact = false
+    var act: (NoticeAction) -> Void = { _ in }
+
+    var body: some View {
+        if compact {
+            ViewThatFits(in: .vertical) {
+                stack(why: true)
+                stack(why: false)
+                HStack(spacing: 20) { title; button }
+                title
+            }
+        } else {
+            stack(why: true)
+        }
+    }
+
+    private func stack(why: Bool) -> some View {
+        VStack(spacing: 0) {
+            if !compact {
+                Image(systemName: spec.symbol).font(.system(size: 44, weight: .semibold))
+                    .foregroundStyle(spec.kind == .fail ? T.warn : T.text2).padding(.bottom, 20).pagePop()
+                    .accessibilityHidden(true)
+            }
+            title
+            if why, let text = spec.why {
+                tx(text, compact ? 24 : 28, bold: false).foregroundStyle(T.text2).multilineTextAlignment(.center).lineSpacing(8)
+                    .fixedSize(horizontal: false, vertical: true).pageText().padding(.top, compact ? 10 : 14)
+            }
+            if spec.button != nil { button.padding(.top, compact ? 26 : 32) }
+        }
+    }
+
+    private var title: some View {
+        tx(spec.title, compact ? 32 : T.Size.pageTitle).foregroundStyle(T.text).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true).pageText().accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var button: some View {
+        if let text = spec.button, let action = spec.action {
+            Button { act(action) } label: {
+                tx(text, 28).foregroundStyle(spec.quiet ? T.text : T.onNotice).lineLimit(1)
+                    .padding(.horizontal, 34).frame(height: 64)
+                    .background(Capsule().fill(spec.quiet ? T.ink(0.12) : T.noticeFill))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressStyle()).pagePop()
+        }
+    }
+}

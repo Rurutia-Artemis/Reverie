@@ -318,6 +318,15 @@ struct SettingsUsage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
+            SettingsGroup {
+                SettingsItem(title: Copy.s3_pages, detail: Copy.s3_pages_d, leading: { SettingsTile(mark: "", symbol: "rectangle.stack") }) {
+                    SettingsSwitch(title: Copy.s3_pages, isOn: $settings.showsAIPages)
+                }
+                SettingsHairline()
+                SettingsItem(title: L("时间卡边框", "Time card frame"), detail: L("额度、消费两页左边的时间和今天", "Around the clock and today's spend on Usage and Spend")) {
+                    SettingsSwitch(title: L("时间卡边框", "Time card frame"), isOn: $settings.timeCardFrame)
+                }
+            }
             SettingsSection(title: L("额度页", "Usage page"), trailing: {
                 SettingsSegments(choices: [false, true], value: $settings.quotaShowUsed) {
                     $0 ? L("显示已用", "Show used") : L("显示剩余", "Show left")
@@ -481,36 +490,46 @@ struct SettingsDisplay: View {
         VStack(alignment: .leading, spacing: 24) {
             SettingsSection(title: L("目标副屏", "Second display")) {
                 SettingsGroup {
-                    SettingsItem(title: targetTitle, status: targetStatus, leading: {
+                    SettingsItem(title: app.displayState.title ?? targetTitle, status: targetStatus, leading: {
                         SettingsTile(mark: "", symbol: "display")
                     }) {
+                        if let action = app.displayState.action {
+                            Button(action) { app.fixDisplay(settings: settings) }.buttonStyle(SettingsButtonStyle(tone: .primary))
+                        }
+                        // 正常时，或除了按钮上那块还有别的可选时，才给「更换」。
+                        if app.displayState == .ready || app.displays.filter({ !$0.isPrimary }).count > (app.displayState.offer == nil ? 0 : 1) {
                         SettingsChoice(title: L("目标屏幕", "Target display"),
                                        choices: [""] + app.displays.filter { !$0.isPrimary }.map(\.uuid),
                                        value: Binding(get: { settings.targetDisplayUUID ?? "" }, set: {
-                                           settings.targetDisplayUUID = $0.isEmpty ? nil : $0
+                                           let id = $0
+                                           settings.chooseDisplay(id.isEmpty ? nil : id, name: app.displays.first { $0.uuid == id }?.name)
                                            app.displaysChanged()
                                        }), display: L("更换", "Change"), label: displayName)
-                    }
-                    SettingsHairline(leading: 62)
-                    SettingsItem(title: L("自动挪开误入副屏的窗口", "Move stray windows off the display")) {
-                        SettingsSwitch(title: L("自动挪开误入副屏的窗口", "Move stray windows off the display"), isOn: $settings.evictorEnabled)
-                    }
-                    SettingsHairline()
-                    SettingsItem(title: L("阻止光标移入副屏", "Keep pointer off second display")) {
-                        SettingsSwitch(title: L("阻止光标移入副屏", "Keep pointer off second display"), isOn: $settings.cursorFenceEnabled)
-                    }
-                    SettingsHairline()
-                    SettingsItem(title: L("辅助功能权限", "Accessibility"),
-                                 status: app.axTrusted ? SettingsStatus(text: L("已开启", "On"))
-                                    : SettingsStatus(text: L("未开启，窗口挪不开", "Off · windows can’t be moved"), tone: .warn)) {
-                        if !app.axTrusted {
-                            Button(L("去授权", "Open Settings"), action: openAccessibility)
-                                .buttonStyle(SettingsButtonStyle(tone: .primary))
                         }
                     }
-                    SettingsHairline()
-                    SettingsItem(title: L("面板位置", "Panel position")) {
+                    SettingsHairline(leading: 62)
+                    SettingsItem(title: Copy.a2_t, detail: settings.evictorEnabled && !app.axTrusted && app.axAsked ? Copy.a3_w : nil,
+                                 status: allowStatus(settings.evictorEnabled), leading: {
+                        SettingsTile(mark: "", symbol: "macwindow.on.rectangle")
+                    }) {
+                        allowButton(settings.evictorEnabled)
+                        SettingsSwitch(title: Copy.a2_t, isOn: $settings.evictorEnabled)
+                    }
+                    SettingsHairline(leading: 62)
+                    SettingsItem(title: L("阻止光标移入副屏", "Keep pointer off second display"),
+                                 status: allowStatus(settings.cursorFenceEnabled), leading: {
+                        SettingsTile(mark: "", symbol: "cursorarrow.slash")
+                    }) {
+                        allowButton(settings.cursorFenceEnabled)
+                        SettingsSwitch(title: L("阻止光标移入副屏", "Keep pointer off second display"), isOn: $settings.cursorFenceEnabled)
+                    }
+                    SettingsHairline(leading: 62)
+                    SettingsItem(title: L("面板位置", "Panel position"), leading: { SettingsTile(mark: "", symbol: "pin") }) {
                         Button(L("重新固定到副屏", "Re-pin to display"), action: app.repin).buttonStyle(SettingsButtonStyle())
+                    }
+                    SettingsHairline(leading: 62)
+                    SettingsItem(title: Copy.x1_t, leading: { SettingsTile(mark: "", symbol: "questionmark.circle") }) {
+                        Button(Copy.x1_b, action: app.showGuide).buttonStyle(SettingsButtonStyle())
                     }
                 }
             }
@@ -540,12 +559,7 @@ struct SettingsDisplay: View {
                         if app.autostartBlocked {
                             Button(L("去打开", "Open")) { Autostart.openSystemSettings() }.buttonStyle(SettingsButtonStyle())
                         }
-                        SettingsSwitch(title: L("开机自动启动", "Launch at login"), isOn: Binding(get: { app.autostartOn }, set: { on in
-                            DispatchQueue.global().async {
-                                Autostart.set(on)
-                                DispatchQueue.main.async { app.refreshSystemState() }
-                            }
-                        }))
+                        LoginSwitch(app: app)
                     }
                     SettingsHairline()
                     UpdateRow(updates: UpdateChecker.shared, automatic: $settings.autoCheckUpdates)
@@ -567,7 +581,7 @@ struct SettingsDisplay: View {
 
     private var targetStatus: SettingsStatus {
         guard let size = settings.boardTargetSize else {
-            return SettingsStatus(text: app.status ?? L("未连接", "Not connected"), tone: .warn)
+            return SettingsStatus(text: app.displayState.reason ?? L("未连接", "Not connected"), tone: .warn)
         }
         let mode = settings.targetDisplayUUID == nil ? L("自动选择", "Automatic") : L("已指定", "Pinned")
         return SettingsStatus(text: "\(Int(size.width))×\(Int(size.height)) · " + mode)
@@ -581,9 +595,16 @@ struct SettingsDisplay: View {
         return "\(display.name) · \(Int(display.frame.width))×\(Int(display.frame.height))"
     }
 
-    private func openAccessibility() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
+    /// 开关开着、系统还没允许：先说还差一步，点过「去允许」改说在列表里怎么找。
+    private func allowStatus(_ on: Bool) -> SettingsStatus? {
+        on && !app.axTrusted ? SettingsStatus(text: app.axAsked ? Copy.a3_t : Copy.a2_w, tone: .warn) : nil
+    }
+    @ViewBuilder private func allowButton(_ on: Bool) -> some View {
+        if on, !app.axTrusted {
+            Button(app.axAsked ? Copy.a3_b : Copy.a2_b) {
+                if app.axAsked { AppModel.openAccessibilitySettings() } else { app.requestAccessibility() }
+            }
+            .buttonStyle(SettingsButtonStyle(tone: .primary))
         }
     }
 }

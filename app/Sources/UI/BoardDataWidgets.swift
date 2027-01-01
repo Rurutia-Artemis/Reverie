@@ -4,6 +4,7 @@ struct BoardQuotaWidget: View {
     let vm: QuotaVM
     let config: WidgetConfig
     let size: CGSize
+    var act: (NoticeAction) -> Void = { _ in }
 
     private var provider: String { QuotaStore.providerName(config.provider) }
     private var cards: [QuotaCard] { vm.cards.filter { $0.provider == provider } }
@@ -30,7 +31,13 @@ struct BoardQuotaWidget: View {
             guard case .balance(_, let unit) = card.value else { return false }
             return unit.count == 3 && unit.allSatisfy { $0.isASCII && $0.isUppercase }
         }
-        if size.height >= 470, size.width >= 560, !cards.isEmpty, !currency {
+        if let notice {
+            VStack(alignment: .leading, spacing: 0) {
+                header.frame(height: desk ? DeskFit.head : nil)
+                Notice(spec: notice, compact: true, act: act).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding(padding)
+        } else if size.height >= 470, size.width >= 560, !cards.isEmpty, !currency {
             // 大卡和额度页原版一张卡同一画法；底板由积木外层给。
             let plan = config.showPlanBadge ? vm.badge(provider, legacy: config.legacyPlanBadge) : nil
             ProviderTile(provider: provider, cards: Array(cards.prefix(4)), vm: vm, width: size.width, height: size.height,
@@ -38,6 +45,15 @@ struct BoardQuotaWidget: View {
         } else {
             compactBody
         }
+    }
+
+    /// 没数据时这块积木说什么；没勾条目、联网来源没连上仍用原来的短句。
+    private var notice: NoticeSpec? {
+        guard cards.isEmpty else { return nil }
+        if let own = vm.cardNotices[provider] { return own }
+        if vm.missing.contains(config.provider) { return .absent }
+        guard QuotaProvider.cliProviders.contains(config.provider), let whole = vm.notice, whole.action != .choose else { return nil }
+        return whole.kind == .wait ? NoticeSpec(kind: .wait, title: whole.title, why: whole.why) : whole
     }
 
     private var compactBody: some View {
@@ -275,39 +291,44 @@ struct BoardSpendTotal: View {
     let size: CGSize
     /// 全局消费样式：够大（≥400×400）时照原版左边面板画。
     var style: CostStyle = .ring
+    /// 给了就把周期切换放在总额下面。
+    var onPeriod: ((CostPeriod) -> Void)? = nil
+    var act: (NoticeAction) -> Void = { _ in }
+
+    static func large(_ size: CGSize) -> Bool { size.width >= 400 && size.height >= 400 }
 
     var body: some View {
-        let large = size.width >= 400 && size.height >= 400 && !vm.providers.isEmpty
-        if large && style == .rank {
-            CostRankHero(vm: vm)
+        let large = Self.large(size)
+        if let notice = vm.notice {
+            Notice(spec: notice, compact: true, act: act).padding(T.Board.compactInset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if large && style == .rank {
+            CostRankHero(vm: vm, onPeriod: onPeriod)
         } else if large && style == .trend {
-            CostTrendHero(vm: vm)
+            CostTrendHero(vm: vm, onPeriod: onPeriod)
         } else if large && style == .ring && showRing {
-            // 原版 464×480 里环半径 160、线宽 44；按积木尺寸等比缩放。
-            CostRingHero(vm: vm, scale: min(1.25, size.width / costHeroWidth, size.height / Stage.cardHeight))
+            // 原版 432×480 里环半径 144、线宽 40；按积木尺寸等比缩放。
+            CostRingHero(vm: vm, scale: (onPeriod == nil ? 1 : 0.9) * min(1.25, size.width / costHeroWidth, size.height / Stage.cardHeight), onPeriod: onPeriod)
+        } else if let onPeriod {
+            VStack(spacing: 0) { compactBody.frame(maxHeight: .infinity); PeriodSwitch(active: vm.period, onSelect: onPeriod).pagePop() }.padding(.vertical, 26)
         } else {
             compactBody
         }
     }
 
-    @ViewBuilder private var compactBody: some View {
-        let diameter = min(300, size.width * 0.68, size.height * 0.70)
-        if vm.providers.isEmpty {
-            tx(vm.emptyNote, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(2).minimumScaleFactor(0.75)
-                .multilineTextAlignment(.center).pageText().padding(.horizontal, T.Board.compactInset)
-        } else { ZStack {
-            if showRing && diameter >= 116 {
-                CostTotalRing(providers: vm.providers, radius: diameter / 2, line: min(36, diameter * 0.13))
-            }
+    private var compactBody: some View {
+        let diameter = min(300, size.width * 0.68, size.height * 0.70), ring = showRing && diameter >= 116
+        return ZStack {
+            if ring { CostTotalRing(providers: vm.providers, radius: diameter / 2, line: min(36, diameter * 0.13)) }
             VStack(spacing: 5) {
-                let figure = Figure(spend: vm.knownTotal, min(T.Size.costTotal, max(T.Size.railValue, diameter * 0.30)), ink: costLeadInk(vm))
+                let figure = SpendFigure.make(vm.knownTotal, min(T.Size.costTotal, max(T.Size.railValue, diameter * 0.30)), ink: costLeadInk(vm))
                 RollFigure(figure: figure, align: .center) { $0.lineLimit(1).minimumScaleFactor(0.55) }
                     .flowSpot(.total, .figure(figure, .center))
-                RollLine(line: showRing && diameter >= 116 ? vm.ringName : vm.periodName) { tx($0, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.75) }.pagePop()
+                RollLine(line: ring ? vm.ringName : vm.periodName) { tx($0, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.6) }.pagePop()
             }
             .padding(.horizontal, T.Board.compactInset)
-            .frame(width: showRing && diameter >= 116 ? diameter * 0.89 : size.width)
-        } }
+            .frame(width: ring ? diameter * 0.89 : size.width)
+        }
     }
 }
 
@@ -315,14 +336,18 @@ struct BoardSpendDetail: View {
     let vm: CostVM
     let style: WidgetCostStyle
     let size: CGSize
+    var act: (NoticeAction) -> Void = { _ in }
 
     var body: some View {
-        let tall = size.height >= 400 && !vm.providers.isEmpty
-        if tall && style == .columns && size.width >= 1100 {
+        let tall = size.height >= 400
+        if let notice = vm.notice {
+            Notice(spec: notice, compact: true, act: act).padding(T.Board.compactInset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if tall && style == .columns && size.width >= 1100 {
             CostRingColumns(vm: vm)
         } else if tall && style == .ranking && size.width >= 1100 && size.height >= 478 {
-            // 原版横条满长 860、右边留 296 放金额；窄一点的积木把横条收短。
-            CostRankLanes(vm: vm, trackWidth: min(860, size.width - 372 - 296))
+            // 原版横条满长 780、右边留 296 放金额；窄一点的积木把横条收短。
+            CostRankLanes(vm: vm, trackWidth: min(780, size.width - 372 - 296))
         } else if tall && style == .trend && size.width >= trendWidth {
             CostTrendChart(vm: vm)
         } else {
@@ -342,10 +367,7 @@ struct BoardSpendDetail: View {
         let stacked = style == .columns && size.height >= size.width * 1.6 && size.height >= 960
         let fit = DeskFit(size: size)
         return VStack(alignment: .leading, spacing: T.Board.spacing) {
-            if vm.providers.isEmpty {
-                tx(vm.emptyNote, T.Size.meta, bold: false)
-                    .foregroundStyle(T.text2).pageText().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if !compact, size.height < 290, style != .trend {
+            if !compact, size.height < 290, style != .trend {
                 lanes
             } else if compact {
                 bars(showLabels: size.height >= 130)
@@ -390,7 +412,7 @@ struct BoardSpendDetail: View {
                     HStack(alignment: .firstTextBaseline) {
                         tx(p.name, T.Size.meta).foregroundStyle(p.isZero ? T.text2 : T.text).lineLimit(1).minimumScaleFactor(0.7)
                         Spacer(minLength: 8)
-                        RollFigure(figure: Figure(spend: p.known, T.Size.name, ink: costProviderInk(p)), align: .trailing) { $0.fixedSize() }
+                        RollFigure(figure: SpendFigure.make(p.known, T.Size.name, ink: costProviderInk(p)), align: .trailing) { $0.fixedSize() }
                     }
                     .frame(height: 32).pageText()
                     RollingValue(value: p.total / top) { GlowBar(fraction: $0, colors: p.colors, height: 7) }
@@ -408,14 +430,14 @@ struct BoardSpendDetail: View {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 name.lineLimit(1).minimumScaleFactor(0.6).flowSpot(.name(provider.name), .text(name))
                 Spacer(minLength: 10)
-                RollFigure(figure: Figure(spend: provider.known, stacked ? T.Size.bigNumber : T.Size.railValue2, ink: costProviderInk(provider)), align: .trailing) { $0.lineLimit(1).fixedSize() }.pageText()
+                RollFigure(figure: SpendFigure.make(provider.known, stacked ? T.Size.bigNumber : T.Size.railValue2, ink: costProviderInk(provider)), align: .trailing) { $0.lineLimit(1).fixedSize() }.pageText()
             }
             if showModels {
                 ForEach(provider.models.prefix(4)) { model in
                     HStack(spacing: 6) {
                         RollLine(line: model.name) { tx($0, modelSize, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.6) }
                         Spacer(minLength: 2)
-                        RollFigure(figure: Figure(Money.text(model.usd), modelSize, weight: .semibold, ink: .flat(T.text)), align: .trailing) { $0.lineLimit(1).fixedSize(horizontal: true, vertical: false) }
+                        RollFigure(figure: Figure(SpendFigure.text(model.usd), modelSize, weight: .semibold, ink: .flat(T.text)), align: .trailing) { $0.lineLimit(1).fixedSize(horizontal: true, vertical: false) }
                     }
                     .pageText()
                 }

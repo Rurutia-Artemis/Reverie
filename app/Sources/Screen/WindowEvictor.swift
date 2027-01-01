@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-enum StuckReason: Equatable { case noAccessibility, matchFailed, moveFailed, fighting }
+enum StuckReason: Equatable { case covered, noAccessibility, matchFailed, moveFailed, fighting }
 struct StuckWindow: Equatable {
     let pid: pid_t
     let appName: String
@@ -18,6 +18,8 @@ final class WindowEvictor {
     private let mainVisibleCG: () -> CGRect?
     var isRunning: Bool { timer != nil }
     var onStuckChanged: (([StuckWindow]) -> Void)?
+    /// 只看不动：没开自动挪窗口时，用系统窗口列表看有没有窗口被盖住，不碰辅助功能。
+    private(set) var watchOnly = false
     private var timer: Timer?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var generation = 0
@@ -84,13 +86,16 @@ final class WindowEvictor {
         self.mainVisibleCG = mainVisibleCG
     }
 
-    /// 面板的保活和鼠标隔栏独立运行；没开自动挪窗或没有副屏时不需要窗口列表。
+    /// 面板的保活和鼠标隔栏独立运行；没有副屏时不需要窗口列表。没开自动挪窗口时只看不动，2 秒看一次。
     func update(enabled: Bool, targetPresent: Bool) {
         precondition(Thread.isMainThread)
-        guard enabled && targetPresent else { stop(); return }
+        guard targetPresent else { stop(); return }
+        if isRunning, watchOnly != !enabled { stop() }
         guard !isRunning else { return }
-        // 下面会立即扫一次，第一次定时回调留到半秒后。
-        let timer = Timer(fire: Date(timeIntervalSinceNow: 0.5), interval: 0.5, repeats: true) {
+        watchOnly = !enabled
+        // 下面会立即扫一次，第一次定时回调留到一个间隔后。
+        let every = enabled ? 0.5 : 2.0
+        let timer = Timer(fire: Date(timeIntervalSinceNow: every), interval: every, repeats: true) {
             [weak self] _ in self?.scanNow()
         }
         self.timer = timer
@@ -156,6 +161,7 @@ final class WindowEvictor {
             return
         }
         guard !candidates.isEmpty else { publish([]); return }
+        if watchOnly { publish(candidates.map { $0.failure(.covered) }); return }
         let scan = Scan(token: generation, target: target, visible: mainVisibleCG(),
                         candidates: candidates, previous: stuck)
         scanningTarget = target

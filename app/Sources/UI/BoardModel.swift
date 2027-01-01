@@ -323,6 +323,27 @@ extension MagneticGrid {
 struct MagneticGridEngine {
     let grid: MagneticGrid
     let canvas: CGSize
+    /// 带鱼屏最左两列合成时间卡时，那两列放宽到原版时间卡的宽度，其余各列平分剩下的地方：原版页改成网格时卡片不跳。
+    private(set) var rail = false
+
+    init(grid: MagneticGrid, canvas: CGSize) { self.grid = grid; self.canvas = canvas }
+
+    func fitted(_ page: BoardPage) -> Self {
+        var e = self
+        e.rail = page.hasTimeRail && grid == .standard(.ultrawide)
+        return e
+    }
+    private static let railColumns = 2
+    /// 放宽以后第 `col` 列从哪开始、有多宽。
+    private func railColumn(_ col: Int) -> (x: CGFloat, width: CGFloat) {
+        let n = Self.railColumns, edge = Stage.cardsX, gap = grid.gap
+        if col < n {
+            let w = (edge - gap * CGFloat(n) - grid.margin) / CGFloat(n)
+            return (grid.margin + CGFloat(col) * (w + gap), w)
+        }
+        let rest = CGFloat(grid.columns - n), w = (canvas.width - grid.margin - edge - (rest - 1) * gap) / rest
+        return (edge + CGFloat(col - n) * (w + gap), w)
+    }
 
     private var cell: CGSize {
         CGSize(width: (canvas.width - 2 * grid.margin - CGFloat(grid.columns - 1) * grid.gap) / CGFloat(grid.columns),
@@ -331,9 +352,10 @@ struct MagneticGridEngine {
 
     /// 碰到最右、最下一格时边界直接取画布边减边距，格宽除不尽也不留浮点尾差。
     func frame(_ slot: GridSlot) -> CGRect {
-        let x = grid.margin + CGFloat(slot.col) * (cell.width + grid.gap)
+        let x = rail ? railColumn(slot.col).x : grid.margin + CGFloat(slot.col) * (cell.width + grid.gap)
         let y = grid.margin + CGFloat(slot.row) * (cell.height + grid.gap)
         let right = slot.col + slot.colSpan >= grid.columns ? canvas.width - grid.margin
+            : rail ? railColumn(slot.col + slot.colSpan - 1).x + railColumn(slot.col + slot.colSpan - 1).width
             : x + CGFloat(slot.colSpan) * (cell.width + grid.gap) - grid.gap
         let bottom = slot.row + slot.rowSpan >= grid.rows ? canvas.height - grid.margin
             : y + CGFloat(slot.rowSpan) * (cell.height + grid.gap) - grid.gap
@@ -341,7 +363,8 @@ struct MagneticGridEngine {
     }
 
     func snap(origin: CGPoint, keeping slot: GridSlot) -> GridSlot {
-        GridSlot(col: Int(((origin.x - grid.margin) / (cell.width + grid.gap)).rounded()),
+        GridSlot(col: rail ? (0..<grid.columns).min { abs(railColumn($0).x - origin.x) < abs(railColumn($1).x - origin.x) } ?? 0
+                     : Int(((origin.x - grid.margin) / (cell.width + grid.gap)).rounded()),
                  row: Int(((origin.y - grid.margin) / (cell.height + grid.gap)).rounded()),
                  colSpan: slot.colSpan, rowSpan: slot.rowSpan)
     }
