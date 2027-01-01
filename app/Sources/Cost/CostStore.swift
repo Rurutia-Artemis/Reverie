@@ -23,9 +23,13 @@ final class CostStore: ObservableObject {
         return result
     }
 
-    /// 代替后台扫描，参数是这一轮的代次。只有测试传，用来看什么时候开了哪一轮，不读本机记录。
-    private let launch: ((Int) -> Void)?
-    init(launch: ((Int) -> Void)? = nil) { self.launch = launch }
+    /// 只有测试传，两样一起换掉：后台扫描（参数是这一轮的代次）和写日志。这样既不读本机记录，也不写真实的 cost.log。
+    struct StandIn {
+        let launch: (Int) -> Void
+        let log: (String) -> Void
+    }
+    private let standIn: StandIn?
+    init(standIn: StandIn? = nil) { self.standIn = standIn }
 
     private var selection: [String: String] = [:]
     private var folders: [SpendFolder] = []
@@ -223,10 +227,11 @@ final class CostStore: ObservableObject {
         let models = scan.unpriced.subtracting(loggedUnpriced), roots = scan.incompleteRoots.subtracting(incompleteRoots)
         loggedUnpriced.formUnion(models)
         guard !models.isEmpty || !roots.isEmpty else { return }
+        let write = standIn?.log ?? Self.log
         queue.async(qos: .utility) {
-            for model in models { Self.log("no price for model \(model); skipped") }
+            for model in models { write("no price for model \(model); skipped") }
             for root in roots {
-                Self.log("cost scan incomplete: \(URL(fileURLWithPath: root).lastPathComponent); kept existing totals")
+                write("cost scan incomplete: \(URL(fileURLWithPath: root).lastPathComponent); kept existing totals")
             }
         }
     }
@@ -244,7 +249,7 @@ final class CostStore: ObservableObject {
         lastScan = Date()
         let snapshot = cache, folders = self.folders, prices = Pricing.dynamicSnapshot()
         let generation = self.generation, started = generation.value, timeZone = publishedTimeZone
-        if let launch { launch(started); return }
+        if let standIn { standIn.launch(started); return }
         let qos = finished == nil ? Self.firstCountQoS : .background
         queue.async(qos: qos, flags: .enforceQoS) { [weak self] in
             let scan = Self.scan(from: snapshot, folders: folders, dynamicPrices: prices,

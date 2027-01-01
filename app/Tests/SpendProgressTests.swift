@@ -43,7 +43,7 @@ private func interrupted(_ old: CostStore.Cache, home: URL, after files: Int, pr
                               saveProgress: { try! $0.save(at: disk); saves += 1 }, shouldStop: { read >= files })
     expectFalse(scan.finished, "stopping after \(files) files does not count as finished")
     expectEqual(saves, 1, "progress is saved when the scan is stopped")
-    let store = CostStore()
+    let store = testCostStore()
     expectFalse(store.applyScanResult(scan, generation: 0, expectedTimeZone: CostParse.timeZone.identifier, now: now), "a stopped scan is rejected")
     expectTrue(store.result(at: now) == nil, "a stopped scan shows no amount")
     let saved = CostStore.ScanProgress.load(at: disk)
@@ -129,7 +129,7 @@ private func testZoneChangeWhileCounting() throws {
     try withHome { home, put in
         // 东京是 30 日，UTC 是 29 日。
         for i in 0..<3 { _ = try put(".codex/sessions/s\(i).jsonl", [("2026-12-29T20:00:00Z", 100_000)], 0) }
-        let store = CostStore(), tokyo = CostParse.timeZone.identifier
+        let store = testCostStore(), tokyo = CostParse.timeZone.identifier
         let scan = CostStore.scan(from: .init(), home: home.path, now: now, beforeJSONLCommit: { _ in CostParse.timeZone = TimeZone(identifier: "Etc/UTC")! })
         expectEqual(Set(rows(scan.cache).map(\.day)), [20261230], "one scan never mixes day keys of two time zones")
         expectEqual(scan.cache.timeZone, tokyo, "the scan is tagged with the time zone it started in")
@@ -159,7 +159,7 @@ private func testUnreadable() throws {
                 let provider: CostProvider = locked.hasPrefix(".codex") ? .codex : .claude
                 expectEqual(scan.unread, [provider], "\(tag): names the provider that could not be read")
                 if warm { expectEqual(rows(scan.cache), rows(before), "\(tag): keeps the amounts already counted") }
-                let store = CostStore()
+                let store = testCostStore()
                 store.applyScanResult(scan, generation: 0, expectedTimeZone: CostParse.timeZone.identifier, now: now)
                 for period in CostPeriod.allCases {
                     let vm = CostVM.make(store.result(at: now), period: period, now: now)

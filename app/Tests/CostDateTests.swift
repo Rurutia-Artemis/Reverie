@@ -202,7 +202,7 @@ func testTimeZoneAwarenessAndCacheCompatibility() {
 
     // 运行期切换时区：清空旧汇总并显示统计中（不发布假 $0），且丢弃旧代次在途扫描结果。
     CostParse.timeZone = TimeZone(identifier: "Asia/Tokyo")!
-    let store = CostStore()
+    let store = testCostStore()
     /// 两个周期各自真的取一遍：没有结果时只能是统计中，没有合计也没有明细。
     func expectNoAmounts(at date: Date, _ why: String) {
         expectTrue(store.result(at: date) == nil, why)

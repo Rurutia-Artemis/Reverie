@@ -90,7 +90,7 @@ func runOrcaAccountIndexTests() {
         executeTestSQLite(db, agyInsert(10, model: "gemini-9.9-neon", step: "9"))
     }
     let result = CostStore.scan(from: .init(), home: home.path, now: date, dynamicPrices: [:])
-    let store = CostStore()
+    let store = testCostStore()
     expectTrue(store.applyScanResult(result, generation: 0, expectedTimeZone: CostParse.timeZone.identifier, now: date), "mixed account scan applied")
     func week() -> SpendResult.Period? { store.result(at: date)?.period(.week) }
     expectEqual(store.result(at: date)?.totals.today.known, 9, "all accounts include unassigned")

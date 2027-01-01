@@ -22,6 +22,7 @@ func runSpendCompleteTests() {
     testTimeZoneFlip()
     testOldScanReturns()
     MainActor.assumeIsolated { testTodayRow() }
+    testRealLogUntouched()
     print("SpendCompleteTests passed")
 }
 
@@ -57,10 +58,30 @@ private func cache(_ rows: [CostRow], missing: [CostProvider: [String: [Int: Int
     return c
 }
 
+/// 代替真实的 cost.log，写进来的只记在内存里。
+final class CostLog {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func write(_ line: String) { lock.withLock { lines.append(line) } }
+
+    /// 日志在后台队列里写，等齐了再比；少了、多了都不行。
+    func expect(_ wanted: [String], _ why: String) {
+        let deadline = Date().addingTimeInterval(5)
+        while lock.withLock({ lines.count }) < wanted.count, Date() < deadline { usleep(1000) }
+        expectEqual(lock.withLock { lines }.sorted(), wanted.sorted(), why)
+    }
+}
+
+/// 测试里的 `CostStore` 都从这里来：不开后台扫描，也写不到真实的 cost.log。
+func testCostStore(log: CostLog = CostLog(), launch: @escaping (Int) -> Void = { _ in }) -> CostStore {
+    CostStore(standIn: .init(launch: launch, log: log.write))
+}
+
 /// 真的 `CostStore`，只把后台扫描换成记账：`started` 是开过的每一轮的代次，扫描结果由测试交回去。
 private final class Run {
     private(set) var started: [Int] = []
-    private(set) lazy var store = CostStore(launch: { [unowned self] in started.append($0) })
+    let log = CostLog()
+    private(set) lazy var store = testCostStore(log: log) { [unowned self] in started.append($0) }
 
     /// 和 App 启动一样：读回旧缓存，开第一轮。
     init(loaded: CostStore.Cache = CostStore.Cache()) {
@@ -72,11 +93,15 @@ private final class Run {
     @discardableResult
     func finish(_ cache: CostStore.Cache, began: Date? = nil, at date: Date = now, unread: Set<CostProvider> = [], finished: Bool = true, generation: Int? = nil) -> Bool {
         if !store.scanInFlight { store.rescan() }
-        let scan = CostStore.ScanResult(cache: cache, dirty: true, incompleteRoots: Set(unread.map { "/fixture/" + $0.rawValue }), unread: unread,
+        let scan = CostStore.ScanResult(cache: cache, dirty: true, incompleteRoots: Set(unread.map { "/fixture/" + unreadRoot($0) }), unread: unread,
                                         day: CostParse.dayKey(began ?? date), finished: finished)
         return store.applyScanResult(scan, generation: generation ?? started.last!, expectedTimeZone: CostParse.timeZone.identifier, now: date)
     }
 }
+
+/// 没读到的目录名，每次运行都不一样：真实日志里一旦出现，就是这次测试写的。
+private let runID = UUID().uuidString
+private func unreadRoot(_ provider: CostProvider) -> String { "\(provider.rawValue)-\(runID)" }
 
 private func finishedRun() -> Run {
     let run = Run()
@@ -154,7 +179,7 @@ private func expectTotals(_ store: CostStore, week: Double, month: Double, today
 // MARK: 用例
 
 private func testOldCacheAtLaunch() {
-    expectCounting(CostStore(), "nothing read yet")
+    expectCounting(testCostStore(), "nothing read yet")
     let run = Run(loaded: cache(full))
     expectCounting(run.store, "a compatible cache from an earlier run")
     run.store.setSpendAccounts(["claude": a])
@@ -312,6 +337,9 @@ private func testUnread() {
     expectFalse(store.incompleteRoots.isEmpty, "settings still report the unread records")
     store.setSpendAccounts(["claude": a])
     expectTotals(store, week: 25 + 35, month: 25 + 35, today: 25, "accounts are recomputed from the complete scan")
+    // 同一个目录一直读不到只记一次，读全过再坏才再记。
+    run.log.expect([CostProvider.claude, .codex, .codex].map { "cost scan incomplete: \(unreadRoot($0)); kept existing totals" },
+                   "each newly unread root is logged once, to the stand-in")
 }
 
 private func testUnpriced() {
@@ -446,7 +474,23 @@ private func testOldScanReturns() {
     for size in [CGSize(width: 2304, height: 528), CGSize(width: 1280, height: 720), CGSize(width: 720, height: 1280)] {
         let absent = page(empty.store, size)
         expectTrue(absent != nil, "the Usage page renders at \(size)")
-        expectTrue(page(CostStore(), size) == absent, "no today row, text or gap while counting at \(size)")
+        expectTrue(page(testCostStore(), size) == absent, "no today row, text or gap while counting at \(size)")
         expectTrue(page(counted.store, size) != absent, "the row appears with an amount at \(size)")
+    }
+}
+
+/// 测试不写主人真实的 cost.log：里面没有这次运行的目录名；各组也都不直接造 `CostStore`，那样会写到真的。
+private func testRealLogUntouched() {
+    let log = ReverieLog.file("cost")
+    for url in [log, log.appendingPathExtension("old")] {
+        let text = (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        expectFalse(text.contains(runID), "the tests never reach the real \(url.lastPathComponent)")
+    }
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent(), bare = "CostStore" + "()"
+    let files = try! FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "swift" }
+    expectTrue(files.count > 1, "the test sources are readable")
+    for file in files {
+        let calls = try! String(contentsOf: file, encoding: .utf8).replacingOccurrences(of: "test" + bare, with: "")
+        expectFalse(calls.contains(bare), "\(file.lastPathComponent) must use testCostStore(), a bare store writes the real cost.log")
     }
 }
