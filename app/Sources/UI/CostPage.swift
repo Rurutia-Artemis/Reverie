@@ -23,9 +23,9 @@ struct CostVM {
     var period: CostPeriod = .week
     var dayLabels: [String] = []     // 与 daily 一一对应；空字符串不写字
     var updatedMinutes: Int? = nil
-    var weekChange: Double? = nil    // 左栏：最近 7 天比前 7 天
+    var weekChange: Double? = nil    // 时间卡：最近 7 天比前 7 天
     var scanning = false             // 还没有数完的结果：只写「正在统计」
-    var unread = false               // 有记录没读到
+    var unreadSources: Set<CostProvider> = []      // 有记录没读到的那几家
     var now = Date()
 
     /// 积木只看选中的几家；nil 是全部。
@@ -33,7 +33,7 @@ struct CostVM {
         guard let sources else { return self }
         var vm = self
         vm.providers = providers.filter { provider in sources.contains { $0.displayName == provider.name } }
-        if !providers.isEmpty { vm.unread = vm.providers.contains(where: \.spend.unread) }
+        vm.unreadSources = unreadSources.intersection(sources)
         return vm
     }
 
@@ -45,7 +45,7 @@ struct CostVM {
         vm.period = period
         guard let result else { vm.scanning = true; return vm }
         vm.updatedMinutes = max(0, Int(now.timeIntervalSince(result.finishedAt) / 60))
-        vm.unread = !result.unread.isEmpty
+        vm.unreadSources = result.unread
         guard result.hasRecords else { return vm }
         vm.weekChange = result.totals.weekChange
         let data = result.period(period), s = data.summary
@@ -119,16 +119,20 @@ enum Money {
 }
 
 extension CostVM {
+    /// 有记录没读到，金额偏低；按来源筛过的积木只看它那几家。
+    var unread: Bool { !unreadSources.isEmpty }
+    /// 没有金额可画时的那一段话，整页和积木都用它；有金额时没有。
+    var notice: NoticeSpec? {
+        guard providers.isEmpty else { return nil }
+        return scanning ? .counting : unread ? .unread : .noRecords
+    }
     var total: Double { providers.reduce(0) { $0 + $1.total } }
     /// 每天三家合计，与 dayLabels 一一对应。只用来画长短；写数字用 `knownDay`。
     var dayTotals: [Double] {
         (0..<dayLabels.count).map { i in providers.reduce(0) { $0 + ($1.daily.indices.contains(i) ? $1.daily[i] : 0) } }
     }
-    /// 几家合计，连同漏算的东西；还没数完时没有。
-    var spend: Spend? {
-        guard !scanning else { return nil }
-        return providers.reduce(Spend(unread: providers.isEmpty && unread)) { $0 + $1.spend }
-    }
+    /// 几家合计，连同漏算的东西；没有金额可画（`notice`）时也没有合计，不当成 0。
+    var spend: Spend? { providers.isEmpty ? nil : providers.reduce(Spend()) { $0 + $1.spend } }
     /// 能写出来的合计；nil 写「—」。
     var knownTotal: Double? { spend?.known }
     /// 第几天的合计，规矩同 `knownTotal`；没有这一天的数据也是 nil。
@@ -138,18 +142,15 @@ extension CostVM {
     }
     /// 几家之间、几天之间能不能比：哪一笔漏算了都不行，占比和「哪天最高」就写「—」。
     var comparable: Bool { spend?.complete == true }
-    /// 左栏和额度页的「今天」：没数完、没有记录、有记录没读到，都没有这个数，那一行也不出。
+    /// 时间卡和速览的「今天」：没数完、没有记录、有记录没读到，都没有这个数，那一行也不出。
     var today: Double? { unread ? nil : knownDay(dayLabels.count - 1) }
     /// 圆环里放不下两段字，没读全时只写标记，时段看旁边的切换。
-    var ringName: String { unread ? L("部分未读取", "Some unread") : periodName }
+    var ringName: String { unread ? Self.unreadMark : periodName }
+    static var unreadMark: String { L("部分未读取", "Some unread") }
     /// 总额旁边的周期名；有记录没读到时在这里注明。
     var periodName: String {
         if unread { return period == .week ? L("近 7 天 · 部分未读取", "7 days · some unread") : L("本月 · 部分未读取", "Month · some unread") }
         return period == .week ? L("近 7 天", "Last 7 days") : L("本月", "This month")
-    }
-    /// 没有金额可写时，积木里的那句话。
-    var emptyNote: String {
-        scanning ? L("正在统计", "Calculating") : unread ? L("部分记录未读取", "Some records unavailable") : L("暂无消费明细", "No spend data")
     }
     /// 本月 25 根柱子算「多」：柱子变细、只在今天那根上写金额。
     var many: Bool { dayLabels.count > 10 }
@@ -175,15 +176,6 @@ extension CostVM.Provider {
     }
 }
 
-extension Figure {
-    /// 花费的写法同 `init(money:)`；不知道是多少（nil）时写「—」，不写 0。给 `dollarColor` 时同 `init(amount:)`。
-    init(spend v: Double?, _ size: CGFloat, dollar: CGFloat = 0.6, dollarColor: Color? = nil, ink: Ink) {
-        guard let v else { self.init("—", size, weight: .heavy, ink: ink); return }
-        if let dollarColor { self.init(amount: v, size, dollar: dollar, dollarColor: dollarColor, ink: ink) }
-        else { self.init(money: v, size, dollar: dollar, ink: ink) }
-    }
-}
-
 /// 同一家里各模型的深浅：第一名满色，往后越来越淡。
 let costShades: [Double] = [1, 0.58, 0.32, 0.18]
 
@@ -203,53 +195,36 @@ func costLeadInk(_ vm: CostVM) -> Figure.Ink { costLeadProvider(vm).map { .fade(
 /// 柱子、圆环、色点的来源渐变（上浅下深）。
 func costFill(_ c: (Color, Color)) -> LinearGradient { LinearGradient(colors: [c.1, c.0], startPoint: .top, endPoint: .bottom) }
 
-/// 消费页（2304×528）：左栏切换周期、今天、本周比上周；右边按「消费样式」画总环 / 排行 / 趋势。
+/// 消费页（2304×528）：左边时间卡，右边按「消费样式」画总环 / 排行 / 趋势；周期切换在总额下面。
 struct CostPage: View {
     let vm: CostVM
     var style: CostStyle = .ring
     let onSelectPage: (Int) -> Void
     var onPeriod: (CostPeriod) -> Void = { _ in }
+    var act: (NoticeAction) -> Void = { _ in }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             PageBackdrop(kind: .cost).pageBack()
-            SideRail(now: vm.now) { railTop }
+            // 整页是提示时没有总额，周期切换放到时间卡里。
+            TimeCard(info: .spend(vm), period: vm.notice == nil ? nil : vm.period, onPeriod: onPeriod).padding(.leading, Stage.cardTop).padding(.top, Stage.cardTop)
             content.environment(\.spendPeriod, vm.period)
             HoverNav(active: 2, onSelect: onSelectPage)
         }
         .frame(width: Stage.canvas.width, height: Stage.canvas.height)
     }
 
-    @ViewBuilder private var railTop: some View {
-        tx("Spend", T.Size.pageTitle).foregroundStyle(T.text).pageText()
-        PeriodSwitch(active: vm.period, onSelect: onPeriod).pagePop().padding(.top, 10)
-        RailDivider()
-        if let today = vm.today {
-            SpendToday(value: today)
-        }
-        if let change = vm.weekChange {
-            tx(L("本周比上周", "vs last week"), T.Size.railLabel, bold: false).foregroundStyle(T.text2).pageText().padding(.top, 18)
-            let pct = Int((change * 100).rounded())
-            num((pct > 0 ? "+" : "") + "\(pct)%", T.Size.railValue2, weight: .heavy)
-                .foregroundStyle(pct > 0 ? T.warn : T.good).pageText()
-        }
-    }
-
     @ViewBuilder private var content: some View {
-        if vm.providers.isEmpty {
-            VStack(spacing: 18) {
-                Image(systemName: vm.scanning ? "hourglass" : "doc.text.magnifyingglass").font(.system(size: 44, weight: .semibold)).foregroundStyle(T.text2)
-                tx(vm.scanning ? L("正在统计本机的使用记录，第一次要几十秒…", "Counting local usage records — the first run takes a few seconds…") : vm.unread ? vm.emptyNote : L("本机没有找到 Claude Code、Codex 或 Antigravity 的使用记录", "No Claude Code, Codex or Antigravity usage records found on this Mac"),
-                   T.Size.railLabel, bold: false).foregroundStyle(T.text.opacity(0.85)).multilineTextAlignment(.center).lineSpacing(10)
-            }
-            .frame(width: Stage.cardsRight - Stage.cardsX, height: Stage.canvas.height)
-            .padding(.leading, Stage.cardsX)
+        if let notice = vm.notice {
+            Notice(spec: notice, act: act)
+                .frame(width: Stage.cardsRight - Stage.cardsX, height: Stage.canvas.height)
+                .padding(.leading, Stage.cardsX)
         } else {
             Group {
                 switch style {
-                case .ring: CostRingLayout(vm: vm)
-                case .rank: CostRankLayout(vm: vm)
-                case .trend: CostTrendLayout(vm: vm)
+                case .ring: CostRingLayout(vm: vm, onPeriod: onPeriod)
+                case .rank: CostRankLayout(vm: vm, onPeriod: onPeriod)
+                case .trend: CostTrendLayout(vm: vm, onPeriod: onPeriod)
                 }
             }
             .frame(width: Stage.cardsRight - Stage.cardsX, height: Stage.cardHeight, alignment: .topLeading)
@@ -258,17 +233,7 @@ struct CostPage: View {
     }
 }
 
-/// 左栏的「今天」和金额，额度页也有，翻页时走过去。
-struct SpendToday: View {
-    let value: Double
-    var body: some View {
-        let label = tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2), figure = Figure(money: value, T.Size.railValue, ink: .flat(T.text))
-        label.flowSpot(.todayLabel, .text(label))
-        RollFigure(figure: figure) { $0.lineLimit(1).minimumScaleFactor(0.7) }.flowSpot(.today, .figure(figure, .leading))
-    }
-}
-
-/// 「7 天 / 本月」切换，和右上角页面切换同一种胶囊。
+/// 「7 天 / 本月」切换，放在它管的总额下面。
 struct PeriodSwitch: View {
     let active: CostPeriod
     let onSelect: (CostPeriod) -> Void
@@ -282,7 +247,7 @@ struct PeriodSwitch: View {
                 } label: {
                     tx(p.title, T.Size.meta, bold: p == active)
                         .foregroundStyle(p == active ? T.text : T.text2)
-                        // 英文「7 days / Month」比中文宽，内边距收一点，整条不伸出左栏、不碰到卡片。
+                        // 英文「7 days / Month」比中文宽，内边距收一点，整条不挤。
                         .padding(.horizontal, Lang.current == .en ? 9 : 18).padding(.vertical, 6)
                         .background(Capsule().fill(p == active ? T.ink(0.14) : .clear))
                         .contentShape(Rectangle().inset(by: -16))

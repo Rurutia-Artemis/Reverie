@@ -6,7 +6,7 @@
 
 <p align="center"><a href="./README.md">English</a> · <b>中文</b> · <a href="./README.ja.md">日本語</a></p>
 
-<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0">下载 Mac 版</a>　·　<a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1">Windows x64 版</a></strong></p>
+<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.4.0">下载 Mac 版</a>　·　<a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1">Windows x64 版</a></strong></p>
 
 <p align="center">macOS 14 及以上 · 通用 DMG<br>Windows 10 版本 2004 及以上 · x64 · 安装器未签名</p>
 
@@ -63,17 +63,48 @@ Windows 版有 **31 种积木**，其中 13 种对应 Mac 原版，18 种是 Win
 
 ## 安装
 
-**[Mac 正式版 · v0.3.0](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0)**　macOS 14 及以上。下载通用 DMG，打开后把 Reverie 拖进「应用程序」。支持 Apple 芯片和 Intel 架构，尚未在 Intel 真机验收。
+### Mac
 
-1. 首次打开会进入「版式工作台」。选一套预设，没接副屏就用模拟屏预览。菜单栏可以切换 Music、Usage 和 Spend。
-2. 接上小屏，在 macOS 里设为扩展显示器。只靠专用 USB 驱动传图的小屏，请先确认系统能把它识别为显示器。
-3. 在「设置 → 屏幕与通用」选屏。只想显示面板、不想动其他窗口，就关掉「自动挪开误入副屏的窗口」。鼠标隔栏、全局翻页快捷键 `⌥↑ / ⌥↓` 和开机自启可分别设置。
+**[下载 Reverie 0.4.0](https://github.com/Rurutia-Artemis/Reverie/releases/download/v0.4.0/Reverie-0.4.0.dmg)**　约 15 MB，需要 macOS 14 或更新。Apple 芯片和 Intel 都能装，Intel 真机还没试过。
 
-界面默认中文，可切换英文。主题有深色、浅色、奶油黄和粉色，也能跟随系统。要看本机 AI 额度，先在对应的 [Claude Code](https://claude.com/claude-code)、[Codex CLI](https://github.com/openai/codex) 或 Antigravity（`agy`）中登录。
+1. 双击下载好的文件，在弹出的窗口里把 Reverie 拖到「应用程序」。
+2. 打开「应用程序」，双击 Reverie。系统会问「“Reverie”是从互联网下载的App。确定要打开它吗？」，点「打开」。
+3. 接上小屏，跟着引导走四步：选屏、放歌、AI 额度、翻页。随时能跳过，没接小屏也能先看预览。
 
-**[Windows x64 版 · 0.2.1](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1)**　Windows 10 版本 2004 及以上（含 Windows 11）。先安装 [.NET 9 桌面运行时 x64](https://dotnet.microsoft.com/download/dotnet/9.0)，再从发行页选择 `.exe`。安装器**尚未签名**，同页提供 SHA-256。没接屏可以先用 Reverie Simulator 的「离线示例」。
+Reverie 不在程序坞里，它的图标在屏幕右上角的菜单栏。**找不到就再打开一次 Reverie，设置会自己出来。**
 
-以下权限、隐私和源码步骤适用于 **Mac 版**。[Windows 安装及使用说明](https://github.com/DUOROUNAI/Reverie#第一次使用) · [更新日志](CHANGELOG.md)
+装好就能用，不需要先开任何权限。系统是中文就用中文，其他语言用英文，在引导和设置的右上角切换。
+
+#### 不对劲的时候
+
+| 你看到的 | 怎么办 |
+|---|---|
+| 小屏没有变化 | 打开「系统设置 → 显示器」，看有没有这块小屏。有的话，把它的「用途」改成「扩展显示器」。没有的话，检查线和电源。有些 USB 小屏要靠专用软件传图，Mac 认不出来，Reverie 也用不了。 |
+| 小屏只有时钟 | 没放歌时就是时钟。放一首歌就会变。网易云音乐、Apple Music、Spotify 和 QQ 音乐直接能用，浏览器和别的应用要在「设置 → 音乐播放」里打开。 |
+| Usage 里没有额度 | 它读的是这台电脑上的 [Claude Code](https://claude.com/claude-code)、[Codex CLI](https://github.com/openai/codex) 和 Antigravity（`agy`），装好并登录才有数字。只用网页版或桌面版读不到。用不上就点「收起这一页」。 |
+| Spend 一直在统计 | 第一次要把以前的记录算一遍，记录多的话要几分钟。数完才出金额；中途退出，下次接着数。 |
+| 有窗口被小屏挡住了 | 点菜单栏的 Reverie 图标，选「去设置里打开自动挪窗…」。在「设置 → 屏幕与通用」打开「挪开挡在后面的窗口」，再点「去允许」，在「辅助功能」列表里打开 Reverie。以后被挡住的窗口会自动挪到主屏。不打开也能照常用。 |
+
+#### 更新
+
+有新版时，菜单栏会提醒你。下载新版，先从菜单栏「退出 Reverie」，再把新的拖进「应用程序」，选「替换」。设置都会保留。
+
+#### 卸载
+
+1. 在「设置 → 屏幕与通用」关掉「开机自动启动」。填过密钥的话，在「设置 → 账号与接口」点「清除凭证」。
+2. 从菜单栏「退出 Reverie」，把「应用程序」里的 Reverie 拖进废纸篓。
+
+想连设置和缓存一起删：在访达里按 `⇧⌘G`，分别打开下面三个位置，把名字里带 Reverie 的那一项拖进废纸篓。
+
+- `~/Library/Application Support`
+- `~/Library/Logs`
+- `~/Library/Preferences`（文件名是 `com.local.reverie.plist`）
+
+### Windows
+
+**[Windows x64 版 · 0.2.1](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1)**　Windows 10 版本 2004 及以上（含 Windows 11）。先安装 [.NET 9 桌面运行时 x64](https://dotnet.microsoft.com/download/dotnet/9.0)，再从发行页选择 `.exe`。安装器**尚未签名**，同页提供 SHA-256。没接屏可以先用 Reverie Simulator 的「离线示例」。[Windows 安装及使用说明](https://github.com/DUOROUNAI/Reverie#第一次使用)
+
+以下权限、隐私和源码步骤适用于 **Mac 版**。[更新日志](CHANGELOG.md)
 
 > [!TIP]
 > 想改点什么——换个积木、改个颜色、接一个新的数据来源？让 AI 编程助手来改。看 **[用 AI 助手改造 Reverie](docs/customize-with-ai.zh-CN.md)**。
@@ -83,7 +114,7 @@ Windows 版有 **31 种积木**，其中 13 种对应 Mac 原版，18 种是 Win
 
 ### 会请求的授权
 
-- **辅助功能** — 用于把落到副屏的其它窗口挪回主屏，以及（开启鼠标隔栏时）防止光标进入副屏。
+- **辅助功能** — 只有你在设置里打开「挪开挡在后面的窗口」或「阻止光标移入副屏」时才会用到。新装时这两项都关着，不允许也不影响别的功能。
 - **系统录音** — 仅在你手动切换到「真实频谱」模式时才触发；只监听正在播放的音乐应用（网易云音乐或 Apple Music），不录音、不存盘。歌词缺失不会自动触发录音权限。
 - **登录项** — 开了开机自启才会有。要是在系统设置里把它关掉了，菜单栏会提醒。
 
@@ -127,7 +158,7 @@ bash scripts/install.sh app/Reverie.app --enable-autostart  # 首次安装：装
 
 为什么要证书：macOS 把「辅助功能」授权绑在签名身份上。签名身份稳定，重编也不用重新授权；上面的构建命令在找不到稳定签名时会停止。
 
-第一次运行会自动选最小的那块**外接非主屏**（跳过笔记本自带屏）并记住，可以在 设置 → 屏幕与通用 里改；鼠标隔栏与全局翻页快捷键 `⌥↑ / ⌥↓` 新装默认关闭，按需在设置里打开即可。
+新装时引导会推荐最小的那块**外接非主屏**（跳过笔记本自带屏），点「用这块屏」之前不占任何屏；以后可以在 设置 → 屏幕与通用 里改，老安装沿用原来的屏。鼠标隔栏与全局翻页快捷键 `⌥↑ / ⌥↓` 新装默认关闭，按需在设置里打开即可。
 
 **副屏硬件提醒**：副屏需要能被 macOS 识别为标准扩展显示器，优先推荐 HDMI 或 USB-C 视频直连的小屏（如便携屏、带鱼条形屏、随航 iPad 等）；部分仅靠 USB 传图且需专用驱动的百元机箱屏可能无法直接免驱使用。
 
@@ -144,9 +175,7 @@ swift scripts/check-window.swift                              # 副屏上现在�
 
 项目规矩在 `AGENTS.md`，模块地图在 `docs/模块地图.md`，样式规范在 `docs/design.md`；字号颜色常量在 `app/Sources/UI/Theme.swift`。
 
-### 卸载
-
-用安装包装的：在 设置 → 屏幕与通用 关掉开机自启，退出 Reverie，把「应用程序」里的 Reverie 拖进废纸篓。从源码装的：
+### 卸载源码装的版本
 
 ```bash
 launchctl bootout "gui/$(id -u)/com.local.reverie" 2>/dev/null || true

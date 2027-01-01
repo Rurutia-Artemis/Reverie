@@ -1,7 +1,7 @@
 import SwiftUI
 
-// 消费页的三种样式（设置「额度与消费」里切换）。都画在 x=272…2280、高 480 的区域里，左栏在 CostPage。
-// 三种都是左边一块 464 宽的面板（周期总额，颜色跟花得最多的那家）+ 右边 1528 宽的面板：
+// 消费页的三种样式（设置「额度与消费」里切换）。都画在 x=384…2280、高 480 的区域里，时间卡在 CostPage。
+// 三种都是左边一块 432 宽的面板（周期总额，颜色跟花得最多的那家；下面是周期切换）+ 右边 1448 宽的面板：
 // 总环：左边三家合成一个环，右边三家并排（金额、模型明细、每天柱）。
 // 排行：左边总额 + 占比条 + 日均 / 最高一天，右边三家按金额排的三条通栏。
 // 趋势：左边总额 + 三家金额，右边每天的柱（7 天三家并排、本月三家叠起来）。
@@ -38,10 +38,11 @@ private struct DayLabels: View {
 
 struct CostRingLayout: View {
     let vm: CostVM
+    var onPeriod: (CostPeriod) -> Void = { _ in }
 
     var body: some View {
         HStack(spacing: Stage.gap) {
-            CostRingHero(vm: vm)
+            CostRingHero(vm: vm, scale: 0.9, onPeriod: onPeriod)
                 .frame(width: costHeroWidth, height: Stage.cardHeight)
                 .background(Panel().flowSpot(.panel(0), .panel(32)))
             CostRingColumns(vm: vm)
@@ -55,15 +56,32 @@ struct CostRingLayout: View {
 struct CostRingHero: View {
     let vm: CostVM
     var scale: CGFloat = 1
+    /// 给了就把周期切换放在环下面，环里不再另写「近 7 天」。
+    var onPeriod: ((CostPeriod) -> Void)? = nil
 
     var body: some View {
+        if let onPeriod {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                ring.frame(height: 364 * scale)
+                Spacer(minLength: 0)
+                PeriodSwitch(active: vm.period, onSelect: onPeriod).pagePop()
+            }
+            .padding(.top, 20).padding(.bottom, 26).frame(maxWidth: .infinity)
+        } else { ring }
+    }
+
+    private var ring: some View {
         ZStack {
             CostTotalRing(providers: vm.providers, radius: 160 * scale, line: 44 * scale)
             VStack(spacing: 2 * scale) {
-                let figure = Figure(vm.knownTotal.map { Money.bare($0) } ?? "—", T.Size.costTotal * scale, weight: .heavy, ink: costLeadInk(vm))
-                RollFigure(figure: figure, align: .center) { $0.lineLimit(1).minimumScaleFactor(0.6).frame(width: 250 * scale) }
+                let figure = SpendFigure.ring(vm.knownTotal, T.Size.costTotal * max(1, scale), ink: costLeadInk(vm))
+                RollFigure(figure: figure, align: .center) { $0.lineLimit(1).minimumScaleFactor(0.5).frame(width: 250 * scale) }
                     .flowSpot(.total, .figure(figure, .center))
-                RollLine(line: vm.ringName) { tx($0, T.Size.railLabel * scale, bold: false).foregroundStyle(T.text2) }.pagePop()
+                // 周期切换在环下面时不另写周期，只在有记录没读到时注明。
+                if onPeriod == nil || vm.unread {
+                    RollLine(line: vm.ringName) { tx($0, max(24, T.Size.railLabel * scale), bold: false).foregroundStyle(T.text2) }.pagePop()
+                }
             }
         }
     }
@@ -144,8 +162,8 @@ private struct CostColumn: View {
             HStack(alignment: .firstTextBaseline) {
                 let name = num(p.name, T.Size.provider, weight: .heavy).foregroundStyle(p.isZero ? T.text2 : T.text)
                 name.lineLimit(1).flowSpot(.name(p.name), .text(name))
-                Spacer(minLength: 12)
-                RollFigure(figure: Figure(spend: p.known, T.Size.bigNumber, ink: costProviderInk(p)), align: .trailing) { $0.fixedSize() }.pageText()
+                Spacer(minLength: 8)
+                RollFigure(figure: SpendFigure.make(p.known, T.Size.bigNumber, ink: costProviderInk(p)), align: .trailing) { $0.fixedSize() }.pageText()
             }
             .frame(height: 68)
             VStack(spacing: 0) {
@@ -157,7 +175,7 @@ private struct CostColumn: View {
                             Capsule().fill(costFill(p.colors)).frame(width: 8, height: 26).opacity(costShades[min(i, 3)]).pagePop().padding(.trailing, 14)
                             RollLine(line: m.name) { tx($0, T.Size.costRow, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.7) }
                             Spacer(minLength: 12)
-                            RollFigure(figure: Figure(Money.text(m.usd), T.Size.costRow, weight: .semibold, ink: .flat(T.text)), align: .trailing) { $0.fixedSize() }
+                            RollFigure(figure: Figure(SpendFigure.text(m.usd), T.Size.costRow, weight: .semibold, ink: .flat(T.text)), align: .trailing) { $0.fixedSize() }
                         }
                         .frame(height: 40).pageText()
                     }
@@ -168,7 +186,7 @@ private struct CostColumn: View {
                 .frame(maxHeight: .infinity).pageRise()
             DayRow(labels: labels, size: T.Size.meta) { DayLabels(labels: labels) }.frame(height: 30).pageText().padding(.top, 8)
         }
-        .padding(.top, 30).padding(.horizontal, 38).padding(.bottom, 26)
+        .padding(.top, 26).padding(.horizontal, 36).padding(.bottom, 26)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 

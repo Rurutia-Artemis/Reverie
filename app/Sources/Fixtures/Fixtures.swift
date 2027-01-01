@@ -153,13 +153,13 @@ enum Fixtures {
 
     /// 消费页设计稿用的示意数字（不是真实花费）。
     /// REVERIE_COST_STATE=counting|unread|unpriced|empty 看没有金额时的样子：还没数完、Codex 没读到、Codex 只有查不到价格的用量、一条记录也没有。
-    private static let costState = ProcessInfo.processInfo.environment["REVERIE_COST_STATE"]
-    static var todayCost: Double? { costState == nil ? 54.2 : nil }
+    enum CostState: String { case counting, unread, unpriced, empty }
+    private static let costState = ProcessInfo.processInfo.environment["REVERIE_COST_STATE"].flatMap(CostState.init(rawValue:))
 
-    static func cost(month: Bool = false) -> CostVM {
-        if costState == "counting" { return .make(nil, period: month ? .month : .week, now: now) }
+    static func cost(month: Bool = false, state: CostState? = costState) -> CostVM {
+        if state == .counting { return .make(nil, period: month ? .month : .week, now: now) }
         var vm = CostVM()
-        if costState == "empty" { vm.period = month ? .month : .week; vm.now = now; return vm }
+        if state == .empty { vm.period = month ? .month : .week; vm.now = now; return vm }
         vm.now = now
         vm.updatedMinutes = 2
         vm.period = month ? .month : .week
@@ -197,9 +197,9 @@ enum Fixtures {
                              daily: wave.enumerated().map { i, w in i == wave.count - 1 ? p.daily.last ?? 0 : w * top * k })
             }
         }
-        if costState == "unread" || costState == "unpriced" {
-            let lost = costState == "unread" ? Spend(unread: true) : Spend(unpriced: 2)
-            vm.unread = lost.unread; vm.weekChange = nil
+        if state == .unread || state == .unpriced {
+            let lost = state == .unread ? Spend(unread: true) : Spend(unpriced: 2)
+            vm.unreadSources = state == .unread ? [.codex] : []; vm.weekChange = nil
             vm.providers = vm.providers.map { $0.name == "Codex" ? .init(name: $0.name, models: [], days: $0.days.map { _ in lost }) : $0 }
         }
         return vm
@@ -235,7 +235,7 @@ enum Fixtures {
         case .quota0: vm.cards = []
         case .quotaMissing:
             vm.cards = [claude5h, codex5hMissing]
-            vm.problems = ["Codex": L("命令行未登录", "Not signed in")]
+            vm.problems = ["Codex": Copy.u1_t]
         case .quotaStale:
             vm.cards = [claude5h, claudeWeek, claudeFable, codexWeek, codex5hMissing]
             vm.stale = ["Claude": 570]
@@ -249,7 +249,7 @@ enum Fixtures {
         case .quotaAlert:
             vm.cards = [claudeWeek, claudeFable, codexWeek, ag5h, agWeek]
             vm.stale = ["Claude": 15, "Antigravity": 15]
-            vm.problems = ["Codex": L("命令行未登录", "Not signed in")]
+            vm.problems = ["Codex": Copy.u1_t]
         default: vm.cards = design.flatMap { $0.id == "codex.weekly" ? [$0, codexCredits] : [$0] }   // 默认示例：Codex 每周 + 积分
         }
         return vm
@@ -335,10 +335,13 @@ enum FixtureRenderer {
         }
         let view = page.rendersClassic(on: canvas) ? classicView(scene) : gridView(scene, page: page, layout: layout,
                                                                                    grid: grid, canvas: canvas.size)
-        let chrome = ProcessInfo.processInfo.environment["REVERIE_CHROME"] == "1"
+        // REVERIE_CHROME=1 打开角落的栏；REVERIE_BAR=open|hover|settings|ask|hold 定在某个样子；REVERIE_TIME_FRAME=1 显示时间卡边框。
+        let env = ProcessInfo.processInfo.environment, chrome = env["REVERIE_CHROME"] == "1", bar = env["REVERIE_BAR"]
         let fit = min(size.width / canvas.size.width, size.height / canvas.size.height)
         let content = view.frame(width: canvas.size.width, height: canvas.size.height)
-            .environment(\.colorScheme, .dark).environment(\.chromeVisible, chrome)
+            .environment(\.colorScheme, .dark).environment(\.chromeVisible, chrome || bar != nil).environment(\.barOpen, chrome || bar != nil)
+            .environment(\.barFixture, bar.map(BarFixture.named))
+            .environment(\.timeCardFrame, env["REVERIE_TIME_FRAME"] == "1")
         let sized = size == canvas.size ? AnyView(content) : AnyView(content.scaleEffect(fit).frame(width: size.width, height: size.height).background(T.bg))
         return write(sized, to: path, scale: scale)
     }
@@ -356,6 +359,7 @@ enum FixtureRenderer {
         } ?? BoardCanvas.classicSize
         let previewRole = env["REVERIE_STUDIO_PAGE"].flatMap(BoardPageRole.init(rawValue:)) ?? .cost
         settings.selectBoardPage(role: previewRole)
+        settings.timeCardFrame = env["REVERIE_TIME_FRAME"] == "1"
         settings.claudePlanLabel = "Ultra"
         settings.codexPlanLabel = "Pro"
         settings.antigravityPlanLabel = "Ultra"
@@ -380,7 +384,7 @@ enum FixtureRenderer {
         app.displays = [.init(id: 2, uuid: "fixture-display", name: app.targetName!,
                               frame: CGRect(origin: .zero, size: settings.boardTargetSize ?? BoardCanvas.classicSize), isPrimary: false)]
         settings.targetDisplayUUID = "fixture-display"
-        if env["REVERIE_WELCOME"] == "0" { settings.finishWelcome() }
+        app.displayState = .ready
         app.remoteServer = RemoteServer(settings: settings)
         if env["REVERIE_LOGIN_BLOCKED"] == "1" { app.autostartBlocked = true; app.autostartOn = false }
         var preview: BoardSettings?
@@ -436,12 +440,20 @@ enum FixtureRenderer {
         return write(content, to: path, scale: scale)
     }
 
-    @MainActor private static func write<V: View>(_ view: V, to path: String, scale: CGFloat) -> Bool {
+    @MainActor static func write<V: View>(_ view: V, to path: String, scale: CGFloat) -> Bool {
         let r = ImageRenderer(content: view)
         r.scale = scale
         guard let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]) else { return false }
         return (try? png.write(to: URL(fileURLWithPath: path))) != nil
+    }
+
+    private static func fixtureSpend(_ scene: FixtureScene, period: CostPeriod? = nil) -> CostVM {
+        var vm = Fixtures.cost(month: period.map { $0 == .month } ?? (scene == .costMonth))
+        if scene == .costZero {
+            vm.providers = vm.providers.map { $0.name == "Antigravity" ? .init(name: $0.name, models: [], daily: $0.daily.map { _ in 0 }) : $0 }
+        }
+        return vm
     }
 
     @MainActor private static func classicView(_ scene: FixtureScene) -> AnyView {
@@ -454,13 +466,9 @@ enum FixtureRenderer {
             T.palette = T.palette.forMusic
             view = AnyView(MusicPage(vm: Fixtures.music(scene), actions: MusicActions(), onSelectPage: { _ in }, showTranslation: true, coverStyle: Fixtures.coverStyle))
         case .costDesign, .costMonth, .costZero:
-            var vm = Fixtures.cost(month: scene == .costMonth)
-            if scene == .costZero {    // Antigravity 这段时间没用
-                vm.providers = vm.providers.map { $0.name == "Antigravity" ? .init(name: $0.name, models: [], daily: $0.daily.map { _ in 0 }) : $0 }
-            }
-            view = AnyView(CostPage(vm: vm, style: Fixtures.costStyle, onSelectPage: { _ in }))
+            view = AnyView(CostPage(vm: fixtureSpend(scene), style: Fixtures.costStyle, onSelectPage: { _ in }))
         default:
-            view = AnyView(QuotaPage(vm: Fixtures.quota(scene), onSelectPage: { _ in }, todayCost: Fixtures.todayCost))
+            view = AnyView(QuotaPage(vm: Fixtures.quota(scene), onSelectPage: { _ in }, spend: Fixtures.cost()))
         }
         return view
     }
@@ -477,17 +485,14 @@ enum FixtureRenderer {
             let ids = config.quotaIDs(global: quota.cards.map(\.id))
             filtered.cards = ids.compactMap { id in quota.cards.first { $0.id == id } }
             return filtered
-        }, cost: { override in
-            var vm = Fixtures.cost(month: override.map { $0 == .month } ?? (scene == .costMonth))
-            if scene == .costZero {
-                vm.providers = vm.providers.map { $0.name == "Antigravity" ? .init(name: $0.name, models: [], daily: $0.daily.map { _ in 0 }) : $0 }
-            }
-            return vm
-        }, costStyle: Fixtures.costStyle, todayCost: Fixtures.todayCost)
-        let names = scene == .quotaCN ? ["Usage"] : layout.pages.enumerated().map { $0.element.title(at: $0.offset) }
+        }, cost: { fixtureSpend(scene, period: $0) }, costStyle: Fixtures.costStyle)
+        // REVERIE_BAR_PAGES=1|2：收起页面后，栏上只剩几页。
+        let count = ProcessInfo.processInfo.environment["REVERIE_BAR_PAGES"].flatMap { Int($0) } ?? layout.pages.count
+        let names = scene == .quotaCN ? ["Usage"] : Array(layout.pages.enumerated().map { $0.element.title(at: $0.offset) }.prefix(max(1, count)))
+        let shown = page.settled(data: data, canvas: canvas)
         return AnyView(ZStack {
-            GridBoardView(page: page, engine: MagneticGridEngine(grid: grid, canvas: canvas), data: data)
-            HoverNav(active: layout.index(id: page.id, fallback: page.role), onSelect: { _ in }, names: names, canvasWidth: canvas.width)
+            GridBoardView(page: shown.page, engine: MagneticGridEngine(grid: grid, canvas: canvas), data: data, notice: shown.notice)
+            HoverNav(active: layout.index(id: page.id, fallback: page.role), onSelect: { _ in }, names: names, canvasSize: canvas)
         })
     }
 }

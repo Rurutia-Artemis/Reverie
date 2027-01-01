@@ -155,6 +155,10 @@ struct QuotaVM {
     var stale: [String: Int] = [:]      // 过期的来源 → 多少分钟前
     var problems: [String: String] = [:] // 没取到数据的来源 → 原因（短句，写在卡片标题右边）
     var plans: [String: String] = [:]    // 来源 → 订阅档位（Max / Pro …），写在卡片标题旁边的小牌子上
+    var notice: NoticeSpec? = nil        // 整页都没有数据时的那一段话
+    var cardNotices: [String: NoticeSpec] = [:]     // 装了、但没登录或没取到的来源：卡片还在，里面是一段话
+    var order: [String] = []             // 有卡片的来源，按显示顺序
+    var missing: Set<QuotaProvider> = [] // 这台电脑上没装：不出卡
     var hiddenPlans: Set<String> = []    // 账号页选了「不显示」的来源：积木里留着的旧铭牌也不画
 
     /// 积木上的铭牌：账号页选了不显示就不画；否则积木自己留着的旧文字优先，再用档位。

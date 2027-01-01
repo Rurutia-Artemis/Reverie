@@ -144,6 +144,8 @@ enum T {
     static let like = Color(hex: 0xFF375F)
 
     /// 轨道、描边、半透明底用的墨色；opacity 按深色主题写，浅色主题自动减淡。
+    /// 提示里「点了就能修好」的黄按钮和按钮上的字，四套主题同一种。
+    static let noticeFill = Color(hex: 0xFFC04D), onNotice = Color(hex: 0x1A1206)
     static func ink(_ opacity: Double) -> Color { palette.ink.opacity(opacity * palette.inkScale) }
     static func shadow(_ opacity: Double) -> Color { Color.black.opacity(opacity * palette.shadow) }
     /// 彩色大数字：深色主题上浅下深的渐变；浅色主题用实色，免得浅的那头看不清。

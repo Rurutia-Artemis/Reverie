@@ -68,14 +68,15 @@ final class CostStore: ObservableObject {
         rescan()
     }
 
-    /// 每作废一次加一。扫描在后台线程核对它，过期的一轮读完手上的文件就停。
-    private final class Generation: @unchecked Sendable {
+    /// 哪个线程都能加、都能读的计数。
+    final class Counter: @unchecked Sendable {
         private let lock = NSLock()
         private var current = 0
         var value: Int { lock.withLock { current } }
         func bump() { lock.withLock { current += 1 } }
     }
-    private let generation = Generation()
+    /// 每作废一次加一。扫描在后台线程核对它，过期的一轮读完手上的文件就停。
+    private let generation = Counter()
     private var cache = Cache()
     private var cacheLoaded = false
     private var publishedTimeZone = CostParse.timeZone.identifier
@@ -831,7 +832,10 @@ final class CostStore: ObservableObject {
         }
     }
 
+    /// 往真实的 cost.log 写过几次。测试只看它，不去读主人的日志。
+    static let logWrites = Counter()
     private static func log(_ e: String) {
+        logWrites.bump()
         try? ReverieLog.append(e, to: ReverieLog.file("cost"))
     }
 }

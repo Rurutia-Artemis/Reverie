@@ -1,11 +1,37 @@
 # 更新日志
 
-## 未发布 · Spend 数完才显示
+## v0.4.0 · 新用户引导与说得清的空状态
 
-- **数完才出金额**：Spend、消费积木和设置里的消费账号，都等整轮数完才写金额；没数完时写「正在统计」，不再出现偏低的数或 $0。左栏和 Usage 的「今天」数完才出现。平时后台更新时画面不变，数完再整份换成新的。
+- **新用户引导**：第一次打开按四步走：选屏、放一首歌、AI 额度、翻页。点「用这块屏」之前不占任何屏；没接屏、屏幕设成了镜像各有说明。随时能跳过，设置里能再看一遍。已经装过的不会看到引导，设置也都不变。
+- **找得回设置**：Reverie 已经开着时再打开一次，设置会自己出来。打开时没接副屏也会出设置。
+- **先不要权限**：新装默认不挪窗口。有窗口被挡住时，菜单栏会说是哪个，点「去设置里打开自动挪窗…」会带你到那个开关，菜单自己不挪窗口、不改设置、也不请求权限。打开开关后才需要允许「辅助功能」。老安装保持原来的开关。
+- **副屏没接上**：说清是哪块屏没接上；旁边有别的屏时给出「改用」按钮，不会自己换。
+- **Usage 和 Spend**：没装的工具不再占一张卡；没登录的那张卡上有「打开登录窗口」；正在读取和没取到分开说，可以马上再试；三家都没有时可以收起这一页。
+- **Spend 数完才出金额**：第一次统计时，Spend、消费积木、时间卡和设置里的消费账号只写「正在统计」，不再出现偏低的数或 $0；平时后台更新时画面不变，数完再整份换成新的。一条记录都没有时会直说，并能收起这一页。
 - **第一次更快**：第一次统计用满速；中途退出，下次从上次存下的进度接着数；正在读的那个文件要重读。
 - **换了什么会重新数**：换记录文件夹、换系统时区、过了零点会重新数，这段时间写「正在统计」。换消费账号立刻就有结果。
-- **没读到的不当成 0**：有记录没读到时注明「部分未读取」，没数的来源写「—」；只有查不到价格的用量时写「—」和条数。有漏算时不写本周比上周、占比和最高的一天。
+- **没读到的不当成 0**：有记录没读到时注明「部分未读取」，没数的来源写「—」；只有查不到价格的用量时写「—」和条数。有漏算时不写本周比上周、占比和最高的一天。一分钱都没读到时，可以在页面上再算一次。
+- **时间卡**：Usage 和 Spend 左边换成一块时间卡，大时间、日期、今天的花费和提示排在一起，两页位置一样，互翻时站着不动；不再写大标题。默认没有边框，想要就在「设置 → 额度与消费 → 时间卡边框」打开。带鱼屏上 7 天 / 本月切换在总额下面，其他比例在时间卡里。
+- **右上角的栏**：鼠标移到副屏右上角，栏从上沿落下来。字和图标更大，鼠标离开后停 3 秒才收，回来就不收。退出要按住 1 秒，点一下不会退。
+- **界面语言**：新装时中文系统用中文，其他语言用英文。老安装不变。
+- **安装说明**：三种语言的 README 重写安装、更新、常见问题和卸载。
+
+### 发布页安装说明（放在发布页最上面）
+
+#### 下载 · Download · ダウンロード
+
+**[Reverie-0.4.0.dmg](https://github.com/Rurutia-Artemis/Reverie/releases/download/v0.4.0/Reverie-0.4.0.dmg)** · macOS 14+ · Apple silicon / Intel
+
+**中文**　① 双击下载好的文件，把 Reverie 拖到「应用程序」。② 在「应用程序」里双击 Reverie，系统询问时点「打开」。③ 接上小屏，跟着引导走四步。图标在屏幕右上角的菜单栏，找不到就再打开一次 Reverie。  
+已经装过：先从菜单栏「退出 Reverie」，再拖进去选「替换」，设置都会保留。[遇到问题看这里](https://github.com/Rurutia-Artemis/Reverie/blob/main/README.zh-CN.md#安装)
+
+**English** · ① Double-click the download and drag Reverie to Applications. ② Double-click Reverie in Applications and click Open when macOS asks. ③ Connect your small screen and follow the four steps. The icon is in the menu bar at the top right. Can’t find it? Open Reverie again. It follows your Mac’s language: Chinese, or English for any other.  
+Updating: choose Quit Reverie from the menu bar first, then drag the new copy in and choose Replace. Your settings stay. [Help](https://github.com/Rurutia-Artemis/Reverie#install)
+
+**日本語** · ① ダウンロードしたファイルをダブルクリックし、Reverie を「アプリケーション」にドラッグします。② 「アプリケーション」で Reverie をダブルクリックし、確認が出たら「開く」を押します。③ 小さな画面をつなぎ、4 つの手順に沿って進めます。アイコンは画面右上のメニューバーにあります。見つからないときはもう一度 Reverie を開いてください。Mac の言語が中国語なら中国語、それ以外なら英語で始まります。  
+アップデート：メニューバーの Quit Reverie で終了してからドラッグし、「置き換える」を選びます。設定は残ります。[困ったときは](https://github.com/Rurutia-Artemis/Reverie/blob/main/README.ja.md#インストール)
+
+下面列表里的 Source code 是源代码，不用下载。· You don’t need the Source code files below. · 下の Source code は不要です。
 
 ## v0.3.0 · 从天色时钟到音乐、额度与消费
 

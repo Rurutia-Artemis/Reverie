@@ -95,12 +95,12 @@ func runPageFlowTests() {
     expectEqual(PageTravel.pieces([], two).count, 2, "a page without cards does not break the switch")
 
     // 时间的路线：起点终点都对得上
-    let a = CGRect(x: 584, y: 50, width: 102, height: 28), b = CGRect(x: 30, y: 420, width: 110, height: 40)
+    let a = CGRect(x: 584, y: 50, width: 102, height: 28), b = CGRect(x: 48, y: 60, width: 288, height: 112), low = CGRect(x: 48, y: 540, width: 71, height: 24)
     for size in [CGSize(width: 2304, height: 528), CGSize(width: 1280, height: 720), CGSize(width: 1024, height: 768), CGSize(width: 720, height: 1280)] {
-        for over in [0.0, 0.5, 1] {
-            let from = PageTravel.route(a, b, 0, size, over: over), to = PageTravel.route(a, b, 1, size, over: over)
-            expectTrue(abs(from.minX - a.minX) < 0.01 && abs(from.midY - a.midY) < 0.01, "clock leaves from its place")
-            expectTrue(abs(to.minX - b.minX) < 0.01 && abs(to.midY - b.midY) < 0.01, "clock lands on its place")
+        for (from, over) in [(a, 0.0), (a, 1), (low, 0), (low, 0.5), (low, 1)] {
+            let start = PageTravel.route(from, b, 0, size, over: over), end = PageTravel.route(from, b, 1, size, over: over)
+            expectTrue(abs(start.minX - from.minX) < 0.01 && abs(start.midY - from.midY) < 0.01, "clock leaves from its place")
+            expectTrue(abs(end.minX - b.minX) < 0.01 && abs(end.midY - b.midY) < 0.01, "clock lands on its place")
         }
     }
 

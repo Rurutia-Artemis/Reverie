@@ -1,5 +1,7 @@
 # Spend 数完才显示金额：实施报告
 
+> 这是第一份的记录，只对下表的 `app` 树成立。第二份改了三处：额度页没数完时写「今天 正在统计」，`testTodayRow` 随之改写；`testRealLogUntouched` 换成不读真实日志的 `testLogOutlet` 和 `testNoBareStore`；筛选后的积木只按选中的来源说没读到。见 `docs/evidence/release-0.4.0/report.md`。
+
 2027-01-02，审查第 2 轮收尾后。核对方法：`git rev-parse <提交>:app`。
 
 | `app` 树 | 对应的提交 | 在这棵树上跑的 |

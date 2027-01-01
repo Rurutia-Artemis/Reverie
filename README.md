@@ -6,7 +6,7 @@
 
 <p align="center"><b>English</b> · <a href="./README.zh-CN.md">中文</a> · <a href="./README.ja.md">日本語</a></p>
 
-<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0">Mac DMG</a> · <a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1">Windows x64</a></strong></p>
+<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.4.0">Mac DMG</a> · <a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1">Windows x64</a></strong></p>
 
 <p align="center">macOS 14+ · Universal DMG<br>Windows 10 version 2004 or later · x64 · Unsigned installer</p>
 
@@ -63,17 +63,48 @@ The Windows edition has **31 widgets**: 13 counterparts to the Mac originals and
 
 ## Install
 
-**[Mac · v0.3.0](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0)** · macOS 14 or later. Open the universal DMG and drag Reverie into Applications. The package includes Apple silicon and Intel builds. Intel hardware hasn’t been tested yet.
+### Mac
 
-1. Launch Reverie and pick a preset in Layout Studio. No second screen yet? Use the simulated display. Switch between Music, Usage and Spend from the menu bar.
-2. Set your screen to **extended** mode in macOS. For USB-only panels with proprietary drivers, check that macOS recognizes the device as a display.
-3. Choose the target in **Settings → Display & System**. To leave your other windows alone, turn off **Move stray windows off the display**. Pointer lock, global page shortcuts (`⌥↑ / ⌥↓`) and launch at login are independent switches.
+**[Download Reverie 0.4.0](https://github.com/Rurutia-Artemis/Reverie/releases/download/v0.4.0/Reverie-0.4.0.dmg)** · About 15 MB, macOS 14 or later. Runs on Apple silicon and Intel. Intel hardware hasn’t been tested yet.
 
-The interface starts in Chinese. Switch to English in Settings and pick dark, light, butter, pink or system appearance. To show AI limits, sign in to the relevant local tool: [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex) or Antigravity (`agy`).
+1. Double-click the downloaded file and drag Reverie onto Applications in the window that opens.
+2. Open your Applications folder and double-click Reverie. macOS says Reverie is an app downloaded from the Internet and asks if you want to open it. Click **Open**.
+3. Connect your small screen and follow the four steps: pick the screen, play a song, AI limits, turning pages. You can skip any time, and you can preview without a screen.
 
-**[Windows x64 · 0.2.1](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1)** · Windows 10 version 2004 or later, including Windows 11. Install [.NET 9 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/9.0), then choose the `.exe` on the release page. The installer is **unsigned**. A SHA-256 checksum is provided alongside it. Try the offline samples in Reverie Simulator without a second screen.
+Reverie isn’t in the Dock. Its icon sits in the menu bar at the top right of your screen. **Can’t find it? Open Reverie again and Settings appears.**
 
-Permissions, privacy and build instructions below apply to **Mac**. [Windows setup guide](https://github.com/DUOROUNAI/Reverie#第一次使用) · [Changelog](CHANGELOG.md)
+It works right away, with no permissions to grant first. The interface is in Chinese on a Chinese system and in English on any other. Switch at the top right of the guide or Settings.
+
+#### When something looks wrong
+
+| What you see | What to do |
+|---|---|
+| Nothing on the small screen | Open System Settings → Displays and look for it. If it’s there, set **Use as** to **Extended display**. If it isn’t, check the cable and power. Some USB panels need their own software to show a picture. macOS can’t see those, so Reverie can’t use them. |
+| Only a clock | That’s what shows when nothing is playing. Play a song and it changes. NetEase Cloud Music, Apple Music, Spotify and QQ Music work right away. Turn on browsers and other apps in Settings → Music. |
+| No limits on Usage | Reverie reads [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex) and Antigravity (`agy`) on this Mac. Numbers appear once one is installed and signed in. The web and desktop apps don’t count. Don’t need it? Click **Hide this page**. |
+| Spend keeps counting | The first time, it goes through your past records. A long history can take a few minutes. Amounts appear once the count is done. If you quit midway, it picks up where it left off. |
+| A window is stuck behind Reverie | Click the Reverie icon in the menu bar and choose **Turn On Window Moving in Settings…**. In Settings → Display & System, turn on **Move windows out from behind Reverie**, then click **Allow** and turn Reverie on in the Accessibility list. From then on, windows that land behind it move to your main screen by themselves. Leave it off and everything else still works. |
+
+#### Update
+
+The menu bar tells you when a new version is out. Download it, choose **Quit Reverie** from the menu bar icon, drag the new copy into Applications and choose **Replace**. Your settings stay.
+
+#### Uninstall
+
+1. Turn off **Launch at login** in Settings → Display & System. If you entered any API keys, click **Clear credentials** in Settings → Accounts & APIs.
+2. Choose **Quit Reverie** from the menu bar icon, then drag Reverie from Applications to the Trash.
+
+To remove settings and caches too, press `⇧⌘G` in Finder, open each place below and drag the item with Reverie in its name to the Trash.
+
+- `~/Library/Application Support`
+- `~/Library/Logs`
+- `~/Library/Preferences` (the file is `com.local.reverie.plist`)
+
+### Windows
+
+**[Windows x64 · 0.2.1](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1)** · Windows 10 version 2004 or later, including Windows 11. Install [.NET 9 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/9.0), then choose the `.exe` on the release page. The installer is **unsigned**. A SHA-256 checksum is provided alongside it. Try the offline samples in Reverie Simulator without a second screen. [Windows setup guide](https://github.com/DUOROUNAI/Reverie#第一次使用)
+
+Permissions, privacy and build instructions below apply to **Mac**. [Changelog](CHANGELOG.md)
 
 > [!TIP]
 > Want to change something — a widget, a color, a new data source? Point an AI coding agent at this repo. See **[Customize Reverie with an AI agent](docs/customize-with-ai.md)**.
@@ -83,7 +114,7 @@ Permissions, privacy and build instructions below apply to **Mac**. [Windows set
 
 ### Permissions it asks for
 
-- **Accessibility** — to move stray windows off the secondary display and (if enabled) keep the pointer off it.
+- **Accessibility** — asked only when you turn on moving covered windows to your main screen, or keeping the pointer off the second one, in Settings. Both are off on a new install, and everything else works without it.
 - **System audio recording** — only when you explicitly switch to Real Spectrum mode; listens to the playing music app only (NetEase Cloud Music or Apple Music), nothing is recorded or saved. Missing lyrics never trigger audio capture.
 - **Login item** — if you enable autostart. The menu bar warns you if macOS disables the login item.
 
@@ -127,7 +158,7 @@ To update later, rebuild and run `bash scripts/deploy.sh app/Reverie.app`: it sw
 
 Why the certificate: macOS ties Accessibility grants to the signing identity. A stable self-signed identity keeps those grants across rebuilds; the build command above stops if that identity is missing.
 
-First launch picks the smallest **external** non-primary display (skipping a laptop's built-in screen) and remembers it. Change it in Settings → Display & System. Pointer lock and global `⌥↑ / ⌥↓` page shortcuts are off by default on fresh installs and can be toggled in Settings.
+On a new install, the guide suggests the smallest **external** non-primary display and takes no screen until you click **Use this screen**. Change it in Settings → Display & System. Existing installs keep their screen. Pointer lock and global `⌥↑ / ⌥↓` page shortcuts are off by default on fresh installs and can be toggled in Settings.
 
 **Display hardware note**: the secondary screen must be recognized by macOS as a standard extended display (HDMI or USB-C video displays, ultrawide bar displays, Sidecar iPads, etc.). Budget USB-only screens that rely on proprietary vendor drivers may not work out of the box.
 
@@ -144,9 +175,7 @@ swift scripts/check-window.swift                              # what is on the t
 
 `AGENTS.md` holds the project rules, `docs/模块地图.md` the module map and `docs/design.md` the design spec (all in Chinese; AI agents read them fine). Design tokens live in `app/Sources/UI/Theme.swift`.
 
-### Uninstall
-
-Installed from the DMG: turn off launch at login in Settings → Display & System, quit Reverie, and move it from Applications to the Trash. Built from source:
+### Uninstall a source build
 
 ```bash
 launchctl bootout "gui/$(id -u)/com.local.reverie" 2>/dev/null || true

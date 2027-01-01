@@ -10,6 +10,7 @@ struct RootView: View {
     var spectrum: AudioSpectrum? = nil
     var fixedNow: Date? = nil
     var openSettings: () -> Void = {}
+    var openUsageSettings: () -> Void = {}
     var quit: () -> Void = {}
     @ObservedObject var chrome = ChromeState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,7 +21,7 @@ struct RootView: View {
     var body: some View {
         GeometryReader { g in
             let canvas = BoardCanvas(screen: g.size)
-            let layout = settings.board.layout(for: canvas.profile)
+            let layout = settings.shownLayout(for: canvas.profile)
             let index = settings.boardIndex(in: layout)
             let page = layout.pages[index]
             let _ = MotionGate.note(look: settings.renderKey, page: page.id)
@@ -62,17 +63,31 @@ struct RootView: View {
                 } else {
                     BoardGridHost(settings: settings, music: music, quota: quota, cost: cost, page: page,
                                   engine: MagneticGridEngine(grid: layout.grid, canvas: canvas.size),
-                                  spectrum: spectrum ?? AudioSpectrum.idle, fixedNow: fixedNow)
+                                  spectrum: spectrum ?? AudioSpectrum.idle, fixedNow: fixedNow, act: act)
                 }
             } back: { id in
                 let page = layout.pages.first { $0.id == id } ?? page
                 PageBackdrop(kind: !page.rendersClassic(on: canvas) ? .board : page.role == .cost ? .cost : .quota)
             }
             HoverNav(active: index, onSelect: select, names: layout.pages.enumerated().map { $0.element.title(at: $0.offset) },
-                     canvasWidth: canvas.size.width, onSettings: openSettings, onQuit: quit)
+                     canvasSize: canvas.size, pointer: chrome.pointer, onSettings: openSettings, onQuit: quit)
                 .environment(\.colorScheme, T.palette.pageScheme(music: page.hasMusic, else: scheme))
         }
         .environment(\.chromeVisible, chrome.visible)
+        .environment(\.barOpen, chrome.visible)
+        .environment(\.timeCardFrame, settings.timeCardFrame)
+    }
+
+    /// 副屏提示上的按钮。登录只打开终端窗口，由用户自己完成。
+    private func act(_ action: NoticeAction) {
+        switch action {
+        case .hide(let role): withAnimation(.easeOut(duration: 0.25)) { settings.hidePage(role) }
+        case .signIn(let provider): if LoginLauncher.open(provider) { quota.refreshSoon() }
+        case .retry: quota.refreshNow()
+        case .music: withAnimation(.easeOut(duration: 0.25)) { settings.selectBoardPage(role: .music) }
+        case .choose: openUsageSettings()
+        case .recount: cost.rescan()
+        }
     }
 
     @ViewBuilder private func classic(_ role: BoardPageRole) -> some View {
@@ -83,9 +98,9 @@ struct RootView: View {
         case .music:
             MusicHost(settings: settings, music: music, spectrum: spectrum ?? AudioSpectrum.idle, fixedNow: fixedNow, onSelect: select)
         case .quota:
-            QuotaHost(settings: settings, quota: quota, cost: cost, fixedNow: fixedNow, onSelect: select)
+            QuotaHost(settings: settings, quota: quota, cost: cost, fixedNow: fixedNow, onSelect: select, act: act)
         case .cost:
-            CostHost(settings: settings, cost: cost, fixedNow: fixedNow, onSelect: select)
+            CostHost(settings: settings, cost: cost, fixedNow: fixedNow, onSelect: select, act: act)
         case .mixed:
             EmptyView()
         }
@@ -132,16 +147,15 @@ private struct QuotaHost: View {
     @ObservedObject var cost: CostStore
     let fixedNow: Date?
     let onSelect: (Int) -> Void
+    let act: (NoticeAction) -> Void
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { ctx in
-            let now = fixedNow ?? ctx.date, spend = spendVM(cost, period: settings.costPeriod, now: now)
-            QuotaPage(vm: quota.vm(selected: settings.quotaSelected, titles: settings.quotaTitles,
-                                   showUsed: settings.quotaShowUsed, now: now),
-                      onSelectPage: onSelect, todayCost: spend.today,
-                      onLogin: { name in
-                          if let p = QuotaProvider.allCases.first(where: { QuotaStore.providerName($0) == name }), LoginLauncher.open(p) { quota.refreshSoon() }
-                      })
+            let now = fixedNow ?? ctx.date
+            let spend = spendVM(cost, period: settings.costPeriod, now: now)
+            QuotaPage(vm: quota.vm(selected: settings.quotaSelected, titles: settings.quotaTitles, showUsed: settings.quotaShowUsed, now: now),
+                      onSelectPage: onSelect, spend: spend,
+                      onLogin: { signIn($0, quota) }, act: act)
         }
     }
 }
@@ -152,11 +166,12 @@ private struct CostHost: View {
     @ObservedObject var cost: CostStore
     let fixedNow: Date?
     let onSelect: (Int) -> Void
+    let act: (NoticeAction) -> Void
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { ctx in
             let now = fixedNow ?? ctx.date
-            CostPage(vm: spendVM(cost, period: settings.costPeriod, now: now), style: settings.costStyle, onSelectPage: onSelect, onPeriod: { settings.costPeriod = $0 })
+            CostPage(vm: spendVM(cost, period: settings.costPeriod, now: now), style: settings.costStyle, onSelectPage: onSelect, onPeriod: { settings.costPeriod = $0 }, act: act)
         }
     }
 }
@@ -171,6 +186,7 @@ private struct BoardGridHost: View {
     let engine: MagneticGridEngine
     let spectrum: AudioSpectrum
     let fixedNow: Date?
+    let act: (NoticeAction) -> Void
 
     var body: some View {
         let needsPlayback = page.widgets.contains { $0.kind.isMusic }
@@ -178,7 +194,7 @@ private struct BoardGridHost: View {
         TimelineView(PlaybackSchedule(interval: interval, extra: needsPlayback ? music.lyricSwitches(after: .now) : [])) { ctx in
             let now = fixedNow ?? ctx.date
             let vm = needsPlayback ? music.vm(now: now) : MusicVM()
-            GridBoardView(page: page, engine: engine, data: BoardRenderData(
+            let data = BoardRenderData(
                 now: now, music: vm, actions: musicActions(music: music, settings: settings),
                 spectrum: fixedNow == nil ? spectrum : nil, useBeat: settings.musicRight == .visualizer,
                 translate: settings.lyricsTranslation, quota: { config in
@@ -192,9 +208,11 @@ private struct BoardGridHost: View {
                 }, cost: { period in
                     spendVM(cost, period: period ?? settings.costPeriod, now: now)
                 }, costStyle: settings.costStyle, coverStyle: settings.coverStyle,
-                showCost: { withAnimation(.easeOut(duration: 0.25)) { settings.selectBoardPage(role: .cost) } }, setPeriod: { settings.costPeriod = $0 },
-                live: fixedNow == nil
-            ))
+                showCost: { withAnimation(.easeOut(duration: 0.25)) { settings.selectBoardPage(role: .cost) } }, setPeriod: { settings.costPeriod = $0 }, login: { signIn($0, quota) },
+                live: fixedNow == nil, act: act
+            )
+            let shown = page.settled(data: data, canvas: engine.canvas)
+            GridBoardView(page: shown.page, engine: engine, data: data, notice: shown.notice)
         }
     }
 }
@@ -204,6 +222,11 @@ private func musicActions(music: NowPlayingStore, settings: SettingsStore) -> Mu
                  toggleLyrics: { settings.lyricsTranslation.toggle() })
 }
 
+private func signIn(_ name: String, _ quota: QuotaStore) {
+    if let p = QuotaProvider.allCases.first(where: { QuotaStore.providerName($0) == name }), LoginLauncher.open(p) { quota.refreshSoon() }
+}
+
+/// 三页和积木的消费数据都从这里来：只有整轮数完的结果，没有就是「正在统计」。
 private func spendVM(_ cost: CostStore, period: CostPeriod, now: Date) -> CostVM {
     CostVM.make(cost.result(at: now), period: period, now: now)
 }

@@ -6,7 +6,7 @@
 
 <p align="center"><a href="./README.md">English</a> · <a href="./README.zh-CN.md">中文</a> · <b>日本語</b></p>
 
-<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0">Mac 版 DMG</a> · <a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1">Windows x64 版</a></strong></p>
+<p align="center"><strong><a href="https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.4.0">Mac 版 DMG</a> · <a href="https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1">Windows x64 版</a></strong></p>
 
 <p align="center">macOS 14 以降 · ユニバーサル DMG<br>Windows 10 バージョン 2004 以降 · x64 · インストーラーは未署名</p>
 
@@ -63,17 +63,48 @@ Windows 版は Mac 版に対応する 13 種類と Windows 独自の 18 種類�
 
 ## インストール
 
-**[Mac 版 v0.3.0](https://github.com/Rurutia-Artemis/Reverie/releases/tag/v0.3.0)** · macOS 14 以降。ユニバーサル DMG を開き、Reverie を「アプリケーション」にドラッグします。Apple シリコンと Intel の両方に対応していますが、Intel 実機では未検証です。
+### Mac
 
-1. 初回起動時に Layout Studio でプリセットを選びます。サブ画面がなければ仮想画面で試せます。Music、Usage、Spend はメニューバーから切り替えます。
-2. macOS でサブ画面を拡張ディスプレイに設定します。専用ドライバが必要な USB 接続の小型パネルは、ディスプレイとして認識されるか先に確認してください。
-3. 設定の **Display & System** で表示先を選びます。他のウィンドウを動かしたくない場合は **Move stray windows off the display** をオフにします。ポインタの制限、ページ切り替えのショートカット（`⌥↑ / ⌥↓`）、ログイン時の起動は個別に設定できます。
+**[Reverie 0.4.0 をダウンロード](https://github.com/Rurutia-Artemis/Reverie/releases/download/v0.4.0/Reverie-0.4.0.dmg)** · 約 15 MB、macOS 14 以降。Apple シリコンと Intel の両方に対応しています。Intel 実機では未検証です。
 
-表示言語は初期設定の中国語と英語から選べます。テーマはダーク、ライト、バター、ピンク、またはシステム設定に合わせられます。AI の利用枠を表示するには [Claude Code](https://claude.com/claude-code)、[Codex CLI](https://github.com/openai/codex)、Antigravity（`agy`）のうち使うものにログインしてください。
+1. ダウンロードしたファイルをダブルクリックし、開いたウィンドウで Reverie を「アプリケーション」にドラッグします。
+2. 「アプリケーション」フォルダを開き、Reverie をダブルクリックします。インターネットからダウンロードされたアプリケーションだという確認が出たら「開く」を押します。
+3. 小さな画面をつなぎ、4 つの手順に沿って進めます。画面を選ぶ、曲を流す、AI の利用枠、ページの切り替えです。いつでもスキップでき、画面がなくてもプレビューできます。
 
-**[Windows x64 版 0.2.1](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1)** · Windows 10 バージョン 2004 以降（Windows 11 を含む）。[.NET 9 デスクトップ ランタイム x64](https://dotnet.microsoft.com/download/dotnet/9.0) を入れ、リリースページから `.exe` を選びます。インストーラーは**未署名**です。同じページに SHA-256 が掲載されています。サブ画面がなくても Reverie Simulator のオフラインサンプルを試せます。
+Reverie は Dock には表示されません。アイコンは画面右上のメニューバーにあります。**見つからないときは、もう一度 Reverie を開くと設定が出ます。**
 
-以下の権限、プライバシー、ビルド手順は **Mac 版** のものです。[Windows 版の使い方](https://github.com/DUOROUNAI/Reverie#第一次使用) · [変更履歴](CHANGELOG.md)
+最初に許可する項目はなく、すぐに使えます。表示言語は中国語と英語です。Mac の言語が中国語なら中国語、それ以外なら英語で始まります。ガイドや設定の右上で切り替えられます。
+
+#### うまくいかないとき
+
+| 見えているもの | すること |
+|---|---|
+| 小さな画面に何も出ない | 「システム設定」→「ディスプレイ」にその画面があるか確認します。あれば「使用形態」を「拡張ディスプレイ」にします。なければケーブルと電源を確認してください。専用ソフトで映す USB 接続の画面は Mac が認識しないことがあり、その場合は Reverie でも使えません。 |
+| 時計しか出ない | 曲を流していないときは時計になります。曲を流すと切り替わります。NetEase Cloud Music、Apple Music、Spotify、QQ Music はそのまま使えます。ブラウザなど他のアプリは Settings → Music でオンにします。 |
+| Usage に利用枠が出ない | この Mac の [Claude Code](https://claude.com/claude-code)、[Codex CLI](https://github.com/openai/codex)、Antigravity（`agy`）から読み取ります。どれかを入れてログインすると表示されます。Web 版やデスクトップ版だけでは読み取れません。使わない場合は **Hide this page** を押します。 |
+| Spend の集計が終わらない | 初回は過去の記録をすべて集計します。記録が多いと数分かかります。金額は集計が終わってから表示されます。途中で終了しても、次回は続きから再開します。 |
+| ウィンドウが Reverie の後ろに隠れた | メニューバーの Reverie アイコンから **Turn On Window Moving in Settings…** を選びます。Settings → Display & System で **Move windows out from behind Reverie** をオンにし、**Allow** を押して、アクセシビリティの一覧で Reverie をオンにします。以後、隠れたウィンドウは自動でメイン画面へ移ります。オフのままでも、ほかの機能は使えます。 |
+
+#### アップデート
+
+新しいバージョンが出るとメニューバーに表示されます。ダウンロードしたら、メニューバーの **Quit Reverie** で終了し、新しい Reverie を「アプリケーション」にドラッグして「置き換える」を選びます。設定はそのまま残ります。
+
+#### アンインストール
+
+1. Settings → Display & System で **Launch at login** をオフにします。API キーを入力した場合は、Settings → Accounts & APIs で **Clear credentials** を押します。
+2. メニューバーの **Quit Reverie** で終了し、「アプリケーション」の Reverie をゴミ箱に入れます。
+
+設定とキャッシュも消すには、Finder で `⇧⌘G` を押して次の 3 か所を開き、名前に Reverie が付いた項目をゴミ箱に入れます。
+
+- `~/Library/Application Support`
+- `~/Library/Logs`
+- `~/Library/Preferences`（ファイル名は `com.local.reverie.plist`）
+
+### Windows
+
+**[Windows x64 版 0.2.1](https://github.com/DUOROUNAI/Reverie/releases/tag/windows-v0.2.1)** · Windows 10 バージョン 2004 以降（Windows 11 を含む）。[.NET 9 デスクトップ ランタイム x64](https://dotnet.microsoft.com/download/dotnet/9.0) を入れ、リリースページから `.exe` を選びます。インストーラーは**未署名**です。同じページに SHA-256 が掲載されています。サブ画面がなくても Reverie Simulator のオフラインサンプルを試せます。[Windows 版の使い方](https://github.com/DUOROUNAI/Reverie#第一次使用)
+
+以下の権限、プライバシー、ビルド手順は **Mac 版** のものです。[変更履歴](CHANGELOG.md)
 
 > [!TIP]
 > ウィジェットや色を変えたい、新しいデータソースを足したい——そんなときは AI コーディングエージェントに任せられます。**[AI エージェントで Reverie をカスタマイズする](docs/customize-with-ai.ja.md)** を参照してください。
@@ -83,7 +114,7 @@ Windows 版は Mac 版に対応する 13 種類と Windows 独自の 18 種類�
 
 ### 求められる許可
 
-- **アクセシビリティ** — サブディスプレイに来た他のウィンドウをメイン側へ戻すため、および（オンにした場合）ポインタの侵入を防ぐため。
+- **アクセシビリティ** — 設定で、隠れたウィンドウをメイン画面へ移す機能か、ポインタの侵入を防ぐ機能をオンにしたときだけ確認が出ます。新規インストールではどちらもオフで、許可しなくてもほかの機能は使えます。
 - **システムオーディオの録音** — 明示的にリアルタイムスペクトラムへ切り替えた場合のみ。再生中の音楽アプリ（NetEase / Apple Music）の音だけを聞き、録音も保存もしません。歌詞がないだけで録音の許可を求めることはありません。
 - **ログイン項目** — 自動起動を有効にした場合のみ。システム設定で無効にするとメニューバーに通知が出ます。
 
@@ -127,7 +158,7 @@ bash scripts/install.sh app/Reverie.app --enable-autostart  # 初回インスト
 
 証明書が要る理由：macOS はアクセシビリティの許可を署名 ID に紐づけます。署名 ID が安定していれば再ビルドしても許可が残りますが、証明書がなければ上記のビルドは停止します。
 
-初回起動時に、メイン以外の最も小さい**外部**ディスプレイ（ノート Mac の内蔵画面は除外）を選んで記憶します。変更は 設定 → Display & System から。新規インストールではポインタロックと `⌥↑ / ⌥↓` グローバルショートカットは既定でオフです。
+新規インストールではガイドがメイン以外の最も小さい**外部**ディスプレイ（ノート Mac の内蔵画面は除外）をすすめ、**Use this screen** を押すまでどの画面も使いません。変更は 設定 → Display & System から。既存のインストールは今の画面を引き継ぎます。新規インストールではポインタロックと `⌥↑ / ⌥↓` グローバルショートカットは既定でオフです。
 
 **ディスプレイ要件**：macOS が標準の拡張ディスプレイとして認識できる画面（HDMI / USB-C 接続のサブ画面、バー型ディスプレイ、Sidecar iPad など）が必要です。専用ドライバが必要な一部 USB 画面ではそのまま使えない場合があります。
 
@@ -144,9 +175,7 @@ swift scripts/check-window.swift                              # いまサブデ�
 
 プロジェクトのルールは `AGENTS.md`、モジュールマップは `docs/模块地图.md`、デザイン仕様は `docs/design.md`（いずれも中国語。AI エージェントは問題なく読めます）。デザイントークンは `app/Sources/UI/Theme.swift`。
 
-### アンインストール
-
-DMG から入れた場合：設定 → Display & System で自動起動をオフにし、Reverie を終了して「アプリケーション」からゴミ箱へ移します。ソースから入れた場合：
+### ソースから入れた場合のアンインストール
 
 ```bash
 launchctl bootout "gui/$(id -u)/com.local.reverie" 2>/dev/null || true

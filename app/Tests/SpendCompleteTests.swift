@@ -15,6 +15,7 @@ func runSpendCompleteTests() {
     testTimeZoneChange()
     testDayChange()
     testUnread()
+    testUnreadFilter()
     testUnpriced()
     testWeekChange()
     testUnknownDay()
@@ -22,7 +23,8 @@ func runSpendCompleteTests() {
     testTimeZoneFlip()
     testOldScanReturns()
     MainActor.assumeIsolated { testTodayRow() }
-    testRealLogUntouched()
+    testLogOutlet()
+    testNoBareStore()
     print("SpendCompleteTests passed")
 }
 
@@ -99,9 +101,7 @@ private final class Run {
     }
 }
 
-/// 没读到的目录名，每次运行都不一样：真实日志里一旦出现，就是这次测试写的。
-private let runID = UUID().uuidString
-private func unreadRoot(_ provider: CostProvider) -> String { "\(provider.rawValue)-\(runID)" }
+private func unreadRoot(_ provider: CostProvider) -> String { "\(provider.rawValue)-records" }
 
 private func finishedRun() -> Run {
     let run = Run()
@@ -147,7 +147,7 @@ private func expectCounting(_ store: CostStore, at date: Date = now, _ why: Stri
         expectTrue(v.scanning && v.providers.isEmpty && v.dayTotals.isEmpty, "\(why): no amount in the page data (\(period))")
         expectTrue(v.knownTotal == nil && v.knownDay(0) == nil && !v.comparable, "\(why): the total and the days are unknown, not zero (\(period))")
         expectTrue(v.today == nil && v.weekChange == nil && v.updatedMinutes == nil, "\(why): no today or weekly change (\(period))")
-        Lang.$parsing.withValue(.zh) { expectEqual(v.emptyNote, "正在统计", "\(why): blocks say counting") }
+        Lang.$parsing.withValue(.zh) { expectEqual(v.notice, .counting, "\(why): pages and blocks say counting"); expectEqual(NoticeSpec.counting.title, "正在统计", "in these words") }
         let message = phone(store, period, at: date)
         expectTrue(message.scanning && message.providers.isEmpty && message.days.isEmpty && message.updatedAt == nil,
                    "\(why): the phone gets the counting state (\(period))")
@@ -303,7 +303,7 @@ private func testUnread() {
         expectTrue(v.knownTotal == nil && v.knownDay(0) == nil && !v.comparable, "nothing could be read: unknown, not zero")
         expectTrue(message.scanning && message.providers.isEmpty, "the phone never gets a zero for unread records")
         Lang.$parsing.withValue(.zh) {
-            expectEqual(v.emptyNote, "部分记录未读取", "nothing could be read: says so")
+            expectEqual(v.notice?.title, "部分记录未读取", "nothing could be read: says so")
             expectEqual(settings(store, period, .claude).detail, "部分记录未读取", "settings say so instead of no records")
             expectEqual(settings(store, period, .codex).detail, "本期无记录", "other providers are unaffected")
         }
@@ -340,6 +340,22 @@ private func testUnread() {
     // 同一个目录一直读不到只记一次，读全过再坏才再记。
     run.log.expect([CostProvider.claude, .codex, .codex].map { "cost scan incomplete: \(unreadRoot($0)); kept existing totals" },
                    "each newly unread root is logged once, to the stand-in")
+}
+
+/// 没读到的是哪一家就只怪哪一家：别家都没有记录时，只看 Claude 的积木不说「没读到」。
+private func testUnreadFilter() {
+    let run = Run(), store = run.store
+    for (unread, rows) in [(Set([CostProvider.codex]), [CostRow]()), ([.codex, .antigravity], []), ([.codex], [row(0, 4, .antigravity)])] {
+        run.finish(cache(rows), unread: unread)
+        for period in CostPeriod.allCases {
+            let all = vm(store, period), claude = all.only([.claude]), codex = all.only([.codex]), both = all.only([.claude, .codex])
+            expectEqual(all.unreadSources, unread, "the page data names the sources that were not read")
+            expectTrue(!claude.unread && codex.unread && both.unread, "a filtered block only speaks for its own sources")
+            expectEqual([claude, codex, both].map(\.notice), rows.isEmpty ? [.noRecords, .unread, .unread] : [nil, nil, nil], "and words its notice by them")
+            expectEqual(claude.knownTotal, rows.isEmpty ? nil : 0, "a source that was read but not used is a real zero")
+            expectEqual(codex.knownTotal, nil, "one that was not read is unknown")
+        }
+    }
 }
 
 private func testUnpriced() {
@@ -414,7 +430,7 @@ private func testNoRecords() {
         expectTrue(!v.scanning && !v.unread && v.providers.isEmpty && v.today == nil, "no records is a finished result without amounts")
         expectTrue(!message.scanning && message.providers.isEmpty && message.updatedAt != nil, "the phone is told counting is done")
         Lang.$parsing.withValue(.zh) {
-            expectEqual(v.emptyNote, "暂无消费明细", "no records says so")
+            expectEqual(v.notice?.title, "还没有可以统计的记录", "no records says so")
             expectEqual(settings(store, period, .claude).detail, "本期无记录", "settings say so")
         }
     }
@@ -458,34 +474,48 @@ private func testOldScanReturns() {
     expectFalse(store.scanInFlight, "and ends the scan")
 }
 
-/// 左栏的「今天」有数才出那一行：还没数完时，真页面画出来和没有这一行时逐像素相同。
-/// 三种尺寸分别走带鱼屏原版页、横排和竖排的状态积木。
+/// 左栏的「今天」：数完才有金额；还没数完写「正在统计」；没有记录、没读到时整行不出。全从真页面画出来比。
+/// 三种尺寸分别走带鱼屏原版页、横排和竖排的网格页。
 @MainActor private func testTodayRow() {
     let snapshot = QuotaSnapshot(items: [], generatedAt: now, updatedAt: [:])
-    func page(_ store: CostStore, _ size: CGSize) -> Data? {
+    func page(_ store: CostStore, _ size: CGSize) -> Pixels {
         let settings = SettingsStore(backend: MemoryBackend())
         settings.boardTargetSize = size
         settings.selectBoardPage(role: .quota)
         let root = RootView(settings: settings, music: NowPlayingStore(allowed: []), quota: QuotaStore(snapshot: snapshot), cost: store, fixedNow: now)
-        return ImageRenderer(content: root.frame(width: size.width, height: size.height)).cgImage?.dataProvider?.data as Data?
+        return draw(root.frame(width: size.width, height: size.height))
     }
-    let empty = Run(), counted = finishedRun()
+    let empty = Run(), unread = Run(), zero = Run(), counted = finishedRun()
     empty.finish(cache([]))
+    unread.finish(cache([row(0, 25)]), unread: [.codex])
+    zero.finish(cache([row(40, 5)]))
     for size in [CGSize(width: 2304, height: 528), CGSize(width: 1280, height: 720), CGSize(width: 720, height: 1280)] {
-        let absent = page(empty.store, size)
-        expectTrue(absent != nil, "the Usage page renders at \(size)")
-        expectTrue(page(testCostStore(), size) == absent, "no today row, text or gap while counting at \(size)")
-        expectTrue(page(counted.store, size) != absent, "the row appears with an amount at \(size)")
+        let absent = page(empty.store, size), counting = page(testCostStore(), size)
+        expectFalse(counting.same(absent), "counting is said at \(size)")
+        expectTrue(page(Run(loaded: cache(full)).store, size).same(counting), "a cache from an earlier run adds nothing at \(size)")
+        expectTrue(page(unread.store, size).same(absent), "no row, text or gap for a low amount at \(size)")
+        let amount = page(counted.store, size), none = page(zero.store, size)
+        expectFalse([amount, none].contains { $0.same(absent) || $0.same(counting) } || amount.same(none), "an amount and a real zero are shown at \(size)")
     }
 }
 
-/// 测试不写主人真实的 cost.log：里面没有这次运行的目录名；各组也都不直接造 `CostStore`，那样会写到真的。
-private func testRealLogUntouched() {
-    let log = ReverieLog.file("cost")
-    for url in [log, log.appendingPathExtension("old")] {
-        let text = (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        expectFalse(text.contains(runID), "the tests never reach the real \(url.lastPathComponent)")
-    }
+/// 日志只进替身，真实的出口一次也没调用（数内存里的次数，不读主人的日志）；行数也对：同一个目录一直读不到只写一行，别的事一行也不写。
+private func testLogOutlet() {
+    let run = Run(), line = { (p: CostProvider) in "cost scan incomplete: \(unreadRoot(p)); kept existing totals" }
+    run.finish(cache(full))
+    run.store.setSpendAccounts(["claude": a])
+    run.store.refreshForClockTick(now: now)
+    run.finish(cache(full), finished: false)
+    run.log.expect([], "a readable scan, another account or a stopped scan writes nothing")
+    for _ in 1...3 { run.finish(cache(full), unread: [.claude]) }
+    run.log.expect([line(.claude)], "one line while the folder stays unread")
+    run.finish(cache(full)); run.finish(cache(full), unread: [.claude])
+    run.log.expect([line(.claude), line(.claude)], "and one more when it breaks again")
+    expectEqual(CostStore.logWrites.value, 0, "nothing in this run has written the real cost.log")
+}
+
+/// 直接造的 `CostStore` 会写主人真实的 cost.log；各组都要从 `testCostStore()` 拿。
+private func testNoBareStore() {
     let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent(), bare = "CostStore" + "()"
     let files = try! FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "swift" }
     expectTrue(files.count > 1, "the test sources are readable")

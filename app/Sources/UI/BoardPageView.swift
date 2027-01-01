@@ -49,6 +49,49 @@ extension WidgetKind {
     }
 }
 
+/// 速览和时钟挨在一起、拼起来正好是个长方形，又都没有单独的底板和标题：合成一张时间卡。
+struct TimeMerge {
+    let status: BoardWidget, clock: BoardWidget
+    let slot: GridSlot
+    let rect: CGRect
+
+    /// 只看格子。
+    static func pair(_ page: BoardPage) -> (status: BoardWidget, clock: BoardWidget, slot: GridSlot)? {
+        for s in page.widgets where s.kind == .statusOverview && s.surface == .transparent && (s.config.customTitle ?? "").isEmpty {
+            for c in page.widgets where c.kind == .clock && c.surface == .transparent && c.config.align == .leading {
+                let a = s.slot, b = c.slot, x = min(a.col, b.col), y = min(a.row, b.row)
+                let hull = GridSlot(col: x, row: y, colSpan: max(a.col + a.colSpan, b.col + b.colSpan) - x, rowSpan: max(a.row + a.rowSpan, b.row + b.rowSpan) - y)
+                if hull.colSpan * hull.rowSpan == a.colSpan * a.rowSpan + b.colSpan * b.rowSpan { return (s, c, hull) }
+            }
+        }
+        return nil
+    }
+    init?(_ page: BoardPage, _ engine: MagneticGridEngine) {
+        guard let (s, c, hull) = Self.pair(page) else { return nil }
+        let r = engine.fitted(page).frame(hull)
+        // 太小的一条排不下时间、今天两样，还按两块各画各的。
+        guard r.width >= 300, r.height >= 140 else { return nil }
+        status = s; clock = c; slot = hull; rect = r
+    }
+    /// 工作台里点哪块：时间卡上时间在上（在左），今天和提示在下（在右）。
+    func part(_ widget: BoardWidget) -> CGRect? {
+        guard widget.id == status.id || widget.id == clock.id else { return nil }
+        let first = widget.id == clock.id
+        switch TimeCard.shape(rect.size) {
+        case .tall, .double:
+            let h = (rect.height * (TimeCard.shape(rect.size) == .tall ? 0.4 : 0.5)).rounded()
+            return first ? CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: h) : CGRect(x: rect.minX, y: rect.minY + h, width: rect.width, height: rect.height - h)
+        case .strip, .blocks:
+            let w = (rect.width * 0.38).rounded()
+            return first ? CGRect(x: rect.minX, y: rect.minY, width: w, height: rect.height) : CGRect(x: rect.minX + w, y: rect.minY, width: rect.width - w, height: rect.height)
+        }
+    }
+}
+extension BoardPage {
+    /// 最左两列是一整张时间卡（官方的额度、消费页改成网格以后）。
+    var hasTimeRail: Bool { TimeMerge.pair(self)?.slot == GridSlot(col: 0, row: 0, colSpan: 2, rowSpan: 2) }
+}
+
 struct BoardRenderData {
     let now: Date
     var music = MusicVM()
@@ -63,23 +106,80 @@ struct BoardRenderData {
     var cost: (CostPeriod?) -> CostVM
     var costStyle: CostStyle = .ring
     var coverStyle: CoverStyle = .fullBleed
-    /// 工作台示例单给一个「今天」；真上屏时不给，都从 `cost` 取。
+    /// 只有录动效时给（`scripts/motion-reel`，金额正在滚）；App 和固定图不填，「今天」一律从 `cost` 算。
     var todayCost: Double?
     var showCost: () -> Void = {}
     var setPeriod: (CostPeriod) -> Void = { _ in }
+    var login: (String) -> Void = { _ in }
     /// 真上屏时为真：电脑状态、天气、计时读真数据；工作台、积木盒和固定图画示例。
     var live = false
+    var act: (NoticeAction) -> Void = { _ in }
+}
+
+/// 整页都没数据时，数据积木那一整片换成一段话；速览和时钟照旧。
+struct BoardNotice {
+    let slot: GridSlot
+    let spec: NoticeSpec
+}
+
+extension BoardPage {
+    /// 官方额度页、消费页跟着这台电脑的情况变：没装的工具不占格，剩下的补满；整页没数据就留出一片放提示。
+    /// 自己改过的页不动格子，提示写在各自的积木里。
+    func settled(data: BoardRenderData, canvas: CGSize) -> (page: BoardPage, notice: BoardNotice?) {
+        guard role == .quota || role == .cost else { return (self, nil) }
+        let profile = BoardCanvas(screen: canvas).profile
+        guard BoardLayout.official(.auto, profile: profile).pages.first(where: { $0.role == role })?.widgets == widgets else { return (self, nil) }
+        var page = self
+        let kinds: [WidgetKind] = role == .quota ? [.quotaProvider] : [.costOverview, .costDetail]
+        let cells = widgets.filter { kinds.contains($0.kind) }.map(\.slot)
+        guard let left = cells.map(\.col).min(), let top = cells.map(\.row).min(),
+              let right = cells.map({ $0.col + $0.colSpan }).max(), let bottom = cells.map({ $0.row + $0.rowSpan }).max() else { return (self, nil) }
+        let area = GridSlot(col: left, row: top, colSpan: right - left, rowSpan: bottom - top)
+        func replaced(_ spec: NoticeSpec) -> (BoardPage, BoardNotice?) {
+            page.widgets.removeAll { kinds.contains($0.kind) }
+            return (page, BoardNotice(slot: area, spec: spec))
+        }
+        if role == .cost { return data.cost(nil).notice.map(replaced) ?? (self, nil) }
+        let vm = data.quota(nil)
+        if let spec = vm.notice { return replaced(spec) }
+        let keep = widgets.filter { $0.kind == .quotaProvider && !vm.missing.contains($0.config.provider) }
+        guard keep.count < cells.count, !keep.isEmpty else { return (self, nil) }
+        page.widgets = widgets.filter { $0.kind != .quotaProvider } + zip(keep, area.split(keep.count)).map { old, slot in
+            var widget = old; widget.slot = slot; return widget
+        }
+        return (page, nil)
+    }
+}
+
+extension GridSlot {
+    /// 一片格子平分给几张卡：横着排，窄屏的最后一张吃掉多出来的格子。
+    func split(_ n: Int) -> [GridSlot] {
+        guard n > 1 else { return [self] }
+        let each = colSpan / n
+        guard each > 0 else { return Array(repeating: self, count: n) }
+        return (0..<n).map { i in
+            GridSlot(col: col + i * each, row: row, colSpan: i == n - 1 ? colSpan - i * each : each, rowSpan: rowSpan)
+        }
+    }
 }
 
 struct GridBoardView: View {
     /// 工作台拖动时整页拆成几层分别画：只画背景，或只画一块积木（底透明）。
-    enum Layer: Equatable { case all, background, widget(String) }
+    /// `split`：手里正搬着速览或时钟，时间卡拆回两块各画各的。
+    enum Layer: Equatable { case all, background, widget(String, split: Bool = false) }
+    private func draws(_ id: String) -> Bool { if case .widget(let only, _) = layer { only == id } else { layer == .all } }
+    private var merged: TimeMerge? { if case .widget(_, true) = layer { nil } else { TimeMerge(page, engine) } }
 
     let page: BoardPage
     let engine: MagneticGridEngine
     let data: BoardRenderData
+    var notice: BoardNotice?
     var layer = Layer.all
     @Environment(\.pageFlow) private var flow
+
+    init(page: BoardPage, engine: MagneticGridEngine, data: BoardRenderData, notice: BoardNotice? = nil, layer: Layer = .all) {
+        self.notice = notice; self.page = page; self.engine = engine.fitted(page); self.data = data; self.layer = layer
+    }
 
     var body: some View {
         if layer == .all, data.stage == nil, page.widgets.contains(where: { $0.kind.isMusic }) {
@@ -93,7 +193,7 @@ struct GridBoardView: View {
         } else {
             ZStack(alignment: .topLeading) {
                 if layer == .all || layer == .background { background }
-                if layer != .background, flow.layer != .ground { widgets }
+                if layer != .background, flow.layer != .ground { widgets; whole }
             }
             .frame(width: engine.canvas.width, height: engine.canvas.height)
             .clipped()
@@ -121,43 +221,59 @@ struct GridBoardView: View {
         return CGPoint(x: r.midX, y: r.midY)
     }
 
-    /// 积木下方能伸进去的空当：到下一块积木（或画布底）为止；只有同宽、透明底的时钟可以共用，且要给时钟文字留出高度。
-    private func roomBelow(_ widget: BoardWidget, _ rect: CGRect) -> CGFloat {
-        let clockText: CGFloat = 110
-        let limits = page.widgets.filter { $0.id != widget.id }.compactMap { other -> CGFloat? in
-            let f = engine.widgetFrame(other, cover: data.coverStyle)
-            guard f.minY >= rect.maxY - 1, f.minX < rect.maxX, f.maxX > rect.minX else { return nil }
-            let sharedClock = other.kind == .clock && other.surface == .transparent
-                && abs(f.minX - rect.minX) < 1 && abs(f.maxX - rect.maxX) < 1
-            return sharedClock ? f.maxY - clockText : f.minY
-        }
-        return max(0, (limits.min() ?? engine.canvas.height) - rect.maxY)
-    }
-
-    /// 正上方紧挨着速览积木：两块合起来就是原版左栏，时钟按左栏底部画。
-    private func underStatus(_ rect: CGRect) -> Bool {
-        page.widgets.contains { other in
-            guard other.kind == .statusOverview else { return false }
-            let f = engine.widgetFrame(other, cover: data.coverStyle)
-            return f.maxY <= rect.minY + 1 && rect.minY - f.maxY < 40 && f.minX < rect.maxX && f.maxX > rect.minX
+    @ViewBuilder private var whole: some View {
+        if let notice, layer == .all {
+            let rect = engine.frame(notice.slot)
+            Notice(spec: notice.spec, act: data.act)
+            .padding(.horizontal, 24)
+            .frame(width: rect.width, height: rect.height).position(x: rect.midX, y: rect.midY)
         }
     }
 
     private var widgets: some View {
-        ForEach(page.widgets.filter { layer == .all || layer == .widget($0.id) }) { widget in
-            let rect = engine.widgetFrame(widget, cover: data.coverStyle), index = page.widgets.firstIndex { $0.id == widget.id } ?? 0
-            block(widget, in: rect)
-                .frame(width: rect.width, height: rect.height)
-                .background {
-                    if widget.surface == .card {
-                        BoardCard(index: index, own: page.role == .music)
+        let time = merged
+        return ForEach(page.widgets.filter { draws($0.id) }) { widget in
+            if widget.id != time?.clock.id {
+                let own = engine.widgetFrame(widget, cover: data.coverStyle), index = page.widgets.firstIndex { $0.id == widget.id } ?? 0
+                let rect = widget.id == time?.status.id ? time!.rect : own
+                Group { if let time, widget.id == time.status.id { timeCard(time) } else { block(widget, in: rect) } }
+                    .frame(width: rect.width, height: rect.height)
+                    .background {
+                        if widget.surface == .card {
+                            BoardCard(index: index, own: page.role == .music)
+                        }
                     }
-                }
-                .modifier(HeldBlock(index: index, rect: rect, frame: engine.frame))
-                .flowOrigin(rect.minX + T.Board.inset, rect.midY)
-                .modifier(CardRise(on: widget.surface == .card && widget.kind.isMusic, drop: engine.canvas.height - rect.minY + 40))
-                .position(x: rect.midX, y: rect.midY)
+                    .modifier(HeldBlock(index: index, rect: CGRect(origin: own.origin, size: rect.size), frame: engine.frame))
+                    .flowOrigin(rect.minX + T.Board.inset, rect.midY)
+                    .modifier(CardRise(on: widget.surface == .card && widget.kind.isMusic, drop: engine.canvas.height - rect.minY + 40))
+                    .position(x: rect.midX, y: rect.midY)
+            }
         }
+    }
+
+    /// 合成的时间卡上写什么。
+    func timeInfo(_ time: TimeMerge) -> TimeCardInfo {
+        let config = time.status.config, limits = data.quota(nil), cost = data.cost(nil), spend = page.role == .cost
+        var info = spend ? TimeCardInfo.spend(cost) : .usage(limits, spend: cost, today: data.todayCost)
+        info.now = data.now
+        let day = time.clock.config
+        info.date = day.showDate && day.showWeekday ? TimeText.date(data.now) : day.showDate ? TimeText.monthDay(data.now) : day.showWeekday ? TimeText.weekday(data.now) : nil
+        info.note = config.showCostPeriodAndDelta ? TimeCardInfo.note(cost) : TimeCardInfo.note(limits, fast: config.showFastWarn, updated: config.showUpdated)
+        if !config.showTodayCost { info.wantsToday = false; info.login = nil }
+        return info
+    }
+
+    private func timeCard(_ time: TimeMerge) -> some View {
+        let config = time.status.config, spend = page.role == .cost
+        return TimeCard(info: timeInfo(time), size: time.rect.size, period: config.showCostPeriodAndDelta && !periodUnderTotal ? data.cost(nil).period : nil, onPeriod: data.setPeriod,
+                        onToday: spend ? nil : data.showCost, onLogin: data.login, underBar: time.rect.minY < 60)
+    }
+
+    /// 时间卡竖着放时，周期切换归总额那张卡。
+    private var periodUnderTotal: Bool {
+        guard notice == nil, let time = merged, time.status.config.showCostPeriodAndDelta, TimeCard.shape(time.rect.size) == .tall,
+              let total = page.widgets.first(where: { $0.kind == .costOverview }), total.config.periodOverride == nil else { return false }
+        return BoardSpendTotal.large(engine.frame(total.slot).size)
     }
 
     @ViewBuilder private var background: some View {
@@ -174,13 +290,11 @@ struct GridBoardView: View {
         let size = rect.size
         switch widget.kind {
         case .statusOverview:
-            BoardStatusWidget(config: config, role: page.role, data: data,
-                              horizontal: widget.slot.colSpan >= 3 && widget.slot.rowSpan == 1, size: size,
-                              room: roomBelow(widget, rect))
+            BoardStatusWidget(config: config, data: data, horizontal: widget.slot.colSpan >= 3 && widget.slot.rowSpan == 1, size: size)
         case .clock:
-            BoardClockWidget(config: config, now: data.now, size: size, underStatus: underStatus(rect))
+            BoardClockWidget(config: config, now: data.now, size: size)
         case .quotaProvider:
-            BoardQuotaWidget(vm: data.quota(config), config: config, size: size)
+            BoardQuotaWidget(vm: data.quota(config), config: config, size: size, act: data.act)
         case .musicCover:
             let bleeds = (config.cover ?? data.coverStyle) == .fullBleed && rect.minX == 0 && rect.height == engine.canvas.height
             // 格子比屏幕高度窄（1920×480、1280×400 这类屏）时正方形封面顶不满上下：差一点就裁掉左右补满，差得多就改成留边。
@@ -202,12 +316,12 @@ struct GridBoardView: View {
             BoardLyricsWidget(config: config, data: data, size: size, compact: widget.slot.rowSpan == 1)
         case .costOverview:
             let vm = data.cost(config.periodOverride)
-            BoardSpendTotal(vm: vm, showRing: config.showRing, size: size, style: data.costStyle)
+            BoardSpendTotal(vm: vm, showRing: config.showRing, size: size, style: data.costStyle, onPeriod: periodUnderTotal ? data.setPeriod : nil, act: data.act)
                 .environment(\.spendPeriod, vm.period)
         case .costDetail:
             let style = config.style ?? (data.costStyle == .ring ? .columns : data.costStyle == .rank ? .ranking : .trend)
             let vm = data.cost(config.periodOverride).only(config.spendSources)
-            BoardSpendDetail(vm: vm, style: style, size: size)
+            BoardSpendDetail(vm: vm, style: style, size: size, act: data.act)
                 .environment(\.spendPeriod, vm.period)
         case .resetCountdown:
             BoardResetWidget(vm: data.quota(nil), size: size)
@@ -233,104 +347,22 @@ enum CoverFit: Equatable {
     }
 }
 
-private struct BoardStatusWidget: View {
+/// 没和时钟拼成时间卡的速览：拖动途中、放得不挨着，或自己起了标题时用。
+struct BoardStatusWidget: View {
     let config: WidgetConfig
-    let role: BoardPageRole
     let data: BoardRenderData
     let horizontal: Bool
     let size: CGSize
-    var room: CGFloat = 0
-
-    /// 左栏型（窄、一行高，如带鱼屏左上 251×232）：按额度页、消费页原版左栏上半画。
-    private var rail: Bool { !horizontal && size.width >= 220 && size.width < 320 && size.height >= 200 && size.height < 300 }
 
     var body: some View {
-        if rail {
-            // 放得下（可伸进下方空当）才用原版左栏画法，否则退回紧凑速览。
-            ViewThatFits(in: .vertical) {
-                railBody
-                stackBody.frame(height: size.height)
-            }
-            .frame(width: size.width, height: size.height + room, alignment: .topLeading)
-            .frame(width: size.width, height: size.height, alignment: .top)
-        } else {
-            stackBody
-        }
-    }
-
-    /// 原版左栏 x=36、上 26；积木在 x=24、y=24，所以只再让 12、2。
-    @ViewBuilder private var railBody: some View {
         let status = data.quota(nil)
-        let cost = data.cost(nil)
-        let spend = role == .cost
-        // 消费页原版左栏写消费数据自己的「今天」；其他页和原版额度页一样用传进来的今天花费。
-        let today = spend ? cost.today : data.todayCost ?? cost.today
+        let cost = data.cost(nil), today = data.todayCost ?? cost.today
         let title = config.customTitle.flatMap { $0.isEmpty ? nil : $0 }
-            ?? (role == .quota ? "Usage" : spend ? "Spend" : L("今日速览", "Today"))
-        let stale = status.stale.values.max()
-        VStack(alignment: .leading, spacing: 0) {
-            if config.showTitle {
-                tx(title, T.Size.pageTitle).foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.68).pageText()
-            }
-            if config.showUpdated {
-                if let m = stale {
-                    WarnLine(text: L("刷新失败", "Refresh failed")).pageText().padding(.top, 8)
-                    tx(m < 0 ? L("更新时间未知", "Last update unknown") : L("已过期 " + TimeText.ago(m).replacingOccurrences(of: "前", with: ""), "Stale · " + TimeText.ago(m)), T.Size.meta, bold: false)
-                        .foregroundStyle(T.text2).lineLimit(1).pageText().padding(.top, 2)
-                } else if let m = status.updatedMinutes {
-                    tx(L("更新于 ", "Updated ") + TimeText.ago(m), T.Size.meta, bold: false)
-                        .foregroundStyle(T.text2).lineLimit(1).pageText().padding(.top, 8)
-                }
-            }
-            if config.showFastWarn, stale == nil {
-                let fast = status.cards.filter { $0.pace(now: data.now)?.fast == true }.count
-                WarnRoom(text: fast > 0 ? L("\(fast) 项偏快", "\(fast) running fast") : nil, top: 10)
-            }
-            if config.showCostPeriodAndDelta {
-                PeriodSwitch(active: cost.period, onSelect: data.setPeriod).pagePop().padding(.top, 10)
-            }
-            RailDivider()
-            if config.showTodayCost, let today {
-                if spend {
-                    SpendToday(value: today)
-                } else {
-                    Button(action: data.showCost) {
-                        HStack(alignment: .lastTextBaseline, spacing: 10) {
-                            let label = tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2), figure = Figure(Money.text(today), T.Size.railValue2, ink: .flat(T.text))
-                            label.flowSpot(.todayLabel, .text(label))
-                            RollFigure(figure: figure) { $0 }.flowSpot(.today, .figure(figure, .leading))
-                            Image(systemName: "chevron.right").font(.system(size: 20, weight: .bold)).foregroundStyle(T.text3).pagePop()
-                        }
-                        .frame(height: 48, alignment: .leading)
-                        .contentShape(Rectangle().inset(by: -12))
-                    }
-                    .buttonStyle(PressStyle())
-                }
-            }
-            if config.showCostPeriodAndDelta, let change = cost.weekChange {
-                tx(L("本周比上周", "vs last week"), T.Size.railLabel, bold: false).foregroundStyle(T.text2).pageText().padding(.top, 18)
-                let pct = Int((change * 100).rounded())
-                num((pct > 0 ? "+" : "") + "\(pct)%", T.Size.railValue2, weight: .heavy)
-                    .foregroundStyle(pct > 0 ? T.warn : T.good).pageText()
-            }
-        }
-        // 原版左栏上半比一格高（消费页约 300），按原版字号往下排，不压缩。
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.leading, Stage.railX - T.Board.inset).padding(.top, 2)
-        .frame(width: size.width, alignment: .leading)
-    }
-
-    @ViewBuilder private var stackBody: some View {
-        let status = data.quota(nil)
-        let cost = data.cost(nil)
-        let today = data.todayCost ?? cost.today
-        let title = config.customTitle.flatMap { $0.isEmpty ? nil : $0 }
-            ?? (role == .quota ? "Usage" : role == .cost ? "Spend" : L("今日速览", "Today"))
         let container = horizontal
             ? AnyLayout(HStackLayout(alignment: .center, spacing: T.Board.inset))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-        container {
-            if config.showTitle {
+        return container {
+            if config.showTitle, let title {
                 tx(title, horizontal ? T.Size.pageTitle : min(T.Size.pageTitle, 36))
                     .foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.68).pageText()
             }
@@ -365,13 +397,19 @@ private struct BoardStatusWidget: View {
                         .accessibilityLabel(L("与前 7 天相比", "Compared with previous seven days"))
                 }
             }
-            if config.showTodayCost, let today {
+            if config.showTodayCost, today != nil || cost.scanning {
                 let scale = horizontal ? 1 : min(1, max(0.62, size.width / 235))
                 Button(action: data.showCost) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        let label = tx(L("今天", "Today"), T.Size.meta * scale, bold: false).foregroundStyle(T.text2), figure = Figure(money: today, T.Size.railValue * scale, ink: .flat(T.text))
+                        let label = tx(L("今天", "Today"), T.Size.meta * scale, bold: false).foregroundStyle(T.text2)
                         label.lineLimit(1).minimumScaleFactor(0.75).flowSpot(.todayLabel, .text(label))
-                        RollFigure(figure: figure) { $0.lineLimit(1).minimumScaleFactor(0.65) }.flowSpot(.today, .figure(figure, .leading))
+                        if let today {
+                            let figure = SpendFigure.make(today, T.Size.railValue * scale, ink: .flat(T.text))
+                            RollFigure(figure: figure) { $0.lineLimit(1).minimumScaleFactor(0.65) }.flowSpot(.today, .figure(figure, .leading))
+                        } else {
+                            let text = tx(Copy.p0_t, T.Size.meta * scale).foregroundStyle(T.text)
+                            text.lineLimit(1).minimumScaleFactor(0.75).flowSpot(.today, .text(text))
+                        }
                     }
                     .lineLimit(1)
                 }
@@ -410,27 +448,13 @@ private struct BoardClockWidget: View {
     let config: WidgetConfig
     let now: Date
     let size: CGSize
-    var underStatus = false
 
     var body: some View {
         let alignment: HorizontalAlignment = config.align == .center ? .center : config.align == .trailing ? .trailing : .leading
         let frame: Alignment = config.align == .center ? .center : config.align == .trailing ? .trailing : .leading
         let font = size.height < 250 ? T.Size.railClock : min(T.Size.idleClock, max(64, size.height * 0.32))
         let date = [config.showDate ? TimeText.monthDay(now) : nil, config.showWeekday ? TimeText.weekday(now) : nil].compactMap { $0 }
-        if underStatus, size.width >= 220, size.width < 320, size.height >= 200, size.height < 300 {
-            // 左栏型：和原版左栏底部一样，大时间 + 日期，贴底（原版下留 28、x=36）；左右按对齐设置。
-            VStack(alignment: alignment, spacing: 0) {
-                clockText(T.Size.railClock).lineLimit(1).flowSpot(.clock, .text(clockText(T.Size.railClock)))
-                if !date.isEmpty {
-                    let day = tx(date.count == 2 ? TimeText.date(now) : date[0], T.Size.meta, bold: false).foregroundStyle(T.text2)
-                    day.lineLimit(1).flowSpot(.date, .text(day)).padding(.top, 2)
-                }
-            }
-            .padding(.leading, config.align == .leading ? Stage.railX - T.Board.inset : 0).padding(.bottom, 4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: alignment, vertical: .bottom))
-        } else {
-            stack(date: date, alignment: alignment, frame: frame, font: font)
-        }
+        stack(date: date, alignment: alignment, frame: frame, font: font)
     }
 
     private func clockText(_ size: CGFloat) -> Text { num(TimeText.clock(now), size, weight: .heavy).foregroundStyle(T.text) }

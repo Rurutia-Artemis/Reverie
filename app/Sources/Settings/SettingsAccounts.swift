@@ -19,7 +19,7 @@ struct SettingsAccounts: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            SettingsSection(title: L("本机命令行", "Local command lines"), meta: L("自动读取", "Read automatically"), trailing: {
+            SettingsSection(title: L("本机 AI 工具", "AI tools on this Mac"), meta: L("自动读取", "Read automatically"), trailing: {
                 Text(L("刷新", "Refresh")).font(settingsFont(13, 560)).foregroundStyle(theme.text2).fixedSize()
                 SettingsSegments(choices: [2, 5, 10, 15], value: $settings.quotaRefreshMinutes) { L("\($0) 分", "\($0) min") }
                     .accessibilityLabel(L("刷新间隔", "Refresh interval"))
@@ -57,11 +57,11 @@ struct SettingsAccounts: View {
     }
 
     private func local(_ provider: QuotaProvider, _ name: String, label: Binding<String>) -> some View {
-        let problem = snapshot ? provider == .antigravity : quota.snapshot?.problems[provider] != nil
-        let text = loginFailed == provider ? L("请先安装命令行", "Install the command line first")
-            : snapshot ? (problem ? L("需要重新登录", "Sign in again") : L("已连接", "Connected"))
-            : quota.statusText(provider)
-        let bad = problem || loginFailed == provider
+        // 离屏出图没有实时数据时按「两家连上、一家没登录」画。
+        let state = snapshot && quota.snapshot == nil ? (provider == .antigravity ? .signedOut : .connected) : quota.connection(provider)
+        let missing = state == .missing || loginFailed == provider
+        var status = SettingsStatus(missing ? .missing : state)
+        if !snapshot, state == .connected || state == .failed { status = SettingsStatus(text: quota.statusText(provider), tone: status.tone) }
         let detected = snapshot ? ["claude": "Ultra", "codex": "Pro"][provider.rawValue]
             : quota.snapshot?.plans[provider]
         let auto = L("自动", "Auto") + " · " + (detected ?? L("未识别", "not detected"))
@@ -73,13 +73,14 @@ struct SettingsAccounts: View {
         }
         let current = label.wrappedValue
         let custom = current.isEmpty || current == QuotaStore.hiddenPlan || presets.contains(current) ? [] : [current]
-        return SettingsItem(title: name, status: SettingsStatus(text: text, tone: bad ? .warn : .ok), minHeight: 64,
-                            leading: { SettingsBrand.tile(provider) }) {
+        return SettingsItem(title: name, status: status, minHeight: 64,
+                            leading: { SettingsBrand.tile(provider).saturation(missing ? 0 : 1).opacity(missing ? 0.5 : 1) }) {
+            if !missing {
             SettingsChoice(title: L("档位铭牌", "Plan badge"), choices: [""] + presets + custom + [QuotaStore.hiddenPlan], value: label) {
                 $0.isEmpty ? auto : $0 == QuotaStore.hiddenPlan ? L("不显示", "Hidden") : $0
             }
             .help(L("自动识别不对或没认出来时，直接选你的档位", "Pick your plan if auto-detection is wrong or missing"))
-            Button(L("重新登录", "Sign in again")) {
+            Button(state == .signedOut ? Copy.s3_go : L("重新登录", "Sign in again")) {
                 if LoginLauncher.open(provider) {
                     if loginFailed == provider { loginFailed = nil }
                     quota.refreshSoon()
@@ -87,7 +88,8 @@ struct SettingsAccounts: View {
                     loginFailed = provider
                 }
             }
-            .buttonStyle(SettingsButtonStyle(tone: bad ? .primary : .ghost))
+            .buttonStyle(SettingsButtonStyle(tone: state == .signedOut ? .primary : .ghost))
+            }
         }
     }
 

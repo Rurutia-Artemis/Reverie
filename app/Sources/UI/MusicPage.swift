@@ -402,6 +402,7 @@ struct MusicLyricColumn: View {
                 let d = i - idx
                 LyricRow(text: vm.lyrics.indices.contains(i) ? vm.lyrics[i].text : "", translation: translation(i),
                          distance: d, reach: translated ? 1 : 2, glow: vm.palette.glow)
+                    .clearOfBar(d <= -2)       // 最上面那句会被角落的栏切掉一半
                     .offset(y: Self.offset(d, half: translated ? 85 : 63))
                     .animation(motion == .full ? Motion.lyric.lag(Double(max(0, d)) * 0.035) : nil, value: idx)
             }

@@ -38,6 +38,10 @@ final class AppModel: ObservableObject {
     @Published var status: String? = nil
     @Published var displays: [DisplayInfo] = []
     @Published var targetName: String? = nil
+    /// 副屏现在是什么情况：设置、引导、菜单说同一套话。
+    @Published var displayState = DisplayState.none
+    /// 点过「去允许」，系统提示已经弹过，改说下一步怎么做。
+    @Published var axAsked = false
     @Published var axTrusted = AXIsProcessTrusted()
     @Published var autostartOn = false
     /// 开机启动在系统设置里被关掉了，要用户去那里重新允许。
@@ -45,6 +49,28 @@ final class AppModel: ObservableObject {
     var turnStudioPage: ((Int) -> Void)?
     var repin: () -> Void = {}
     var displaysChanged: () -> Void = {}
+    var showGuide: () -> Void = {}
+
+    /// 用户点了才换屏。
+    func useDisplay(_ screen: DisplayInfo, settings: SettingsStore) {
+        settings.chooseDisplay(screen.uuid, name: screen.name)
+        displaysChanged()
+    }
+    /// 副屏提示上的那一个按钮：旁边有别的屏就改用它，否则带去系统的显示器设置。
+    func fixDisplay(settings: SettingsStore) {
+        if let screen = displayState.offer { useDisplay(screen, settings: settings) } else { Self.openDisplaySettings() }
+    }
+    static func openDisplaySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") { NSWorkspace.shared.open(url) }
+    }
+    /// 系统自己的「辅助功能」提示；只在用户点了要用它的功能后才弹。
+    func requestAccessibility() {
+        axAsked = true
+        axTrusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    }
+    static func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
+    }
 
     /// 每次查完登录项都会调，参数是「有没有被系统关掉」。
     var loginItemChecked: (Bool) -> Void = { _ in }
@@ -238,13 +264,18 @@ struct SettingsView: View {
 
     private var deviceCard: some View {
         let size = settings.boardTargetSize
-        let name = size == nil ? L("未检测到副屏", "No second display") : app.targetName ?? L("副屏", "Second display")
+        let name = size == nil ? app.displayState.title ?? L("未检测到副屏", "No second display") : app.targetName ?? L("副屏", "Second display")
         let detail = size.map { "\(Int($0.width))×\(Int($0.height)) · " + (settings.evictorEnabled ? L("已接管", "Managed") : L("已连接", "Connected")) }
-            ?? L("插上副屏后自动显示", "Shows up when connected")
+            ?? { switch app.displayState {
+                case .choose(let screen), .replaced(_, let screen): screen.name
+                case .gone(let name): name ?? L("插上副屏后自动显示", "Shows up when connected")
+                case .mirrored: Copy.s1m_a_d
+                case .none, .ready: L("插上副屏后自动显示", "Shows up when connected")
+            } }()
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Circle().fill(size == nil ? theme.accent : theme.ok).frame(width: 8, height: 8).padding(.horizontal, 3)
-                Text(name).font(settingsFont(13, 640)).lineLimit(1)
+                Text(name).font(settingsFont(13, 640)).lineLimit(size == nil ? 2 : 1)
             }
             Text(detail).font(settingsFont(13)).foregroundStyle(theme.text2).lineLimit(1)
                 .padding(.leading, 22)

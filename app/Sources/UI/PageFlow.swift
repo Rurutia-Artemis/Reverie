@@ -513,7 +513,9 @@ struct PageTravel: View {
     private var stageTopics: [String] {
         let quota = Self.sorted(all(.quota).compactMap { k, f, _ in if case .panel = k { f } else { nil } }), cost = Self.sorted(all(.cost).compactMap { k, f, _ in if case .panel = k { f } else { nil } })
         let rings = all(.quota).compactMap { k, f, _ -> (String, CGPoint)? in if case .ring(let p, 0) = k { (p, f.middle) } else { nil } }, total = spot(.cost, .segments)?.0.middle
+        let time = (spot(.quota, .panel(-1)) ?? spot(.cost, .panel(-1)))?.0.insetBy(dx: 40, dy: 40) ?? .null
         return (0..<max(quota.count, cost.count)).map { i in
+            if (quota.indices.contains(i) ? quota[i] : cost[i]).intersects(time) { return WidgetKind.statusOverview.rawValue }
             if quota.indices.contains(i) { return rings.first { quota[i].contains($0.1) }?.0 ?? "" }
             return (total.map(cost[i].contains) ?? false ? WidgetKind.costOverview : .costDetail).rawValue
         }
@@ -810,39 +812,12 @@ struct PageTravel: View {
         guard let (f, ink) = spot(.music, .clock) else { return rest }
         guard let to = a.flatMap({ x in b.map { mix(x.0, $0.0, s) } }) ?? a?.0 ?? b?.0 else { return Clock(box: f, from: ink, to: ink, p: 1, show: PageFlow.text(m)) }
         // 连着翻过三页时，三条路混在一起绕不开圆环：时间就地翻走，等只剩两页再翻回来。
-        let drop = wide && q > 0 ? underpassEnd(from: f, to: to) : 0.50
-        return Clock(box: Self.route(f, to, u, size, over: s, dropUntil: drop), from: ink, to: a?.1 ?? b!.1, p: u, show: 1 - smooth((min(m, q, c) - 0.012) / 0.05))
+        return Clock(box: Self.route(f, to, u, size, over: s), from: ink, to: a?.1 ?? b!.1, p: u, show: 1 - smooth((min(m, q, c) - 0.012) / 0.05))
     }
     private func isName(_ k: FlowSpot.Key) -> Bool { if case .name = k { true } else { false } }
 
-    /// 超宽屏往左之前已经要落到环下。按圆环何时够到文字左缘，给下落留出提前量。
-    private func underpassEnd(from a: CGRect, to b: CGRect) -> Double {
-        guard let cover = spot(.music, .cover)?.0 else { return 0.50 }
-        let targets = ringLandings
-        func reachesClock(_ progress: Double) -> Bool {
-            let left = Self.wideClockX(a, b, progress)
-            return targets.contains { ring in
-                let pose = ring.pose
-                let x = blend(cover.midX, pose.center.x, Self.ringDrift(progress, order: ring.order))
-                return x + pose.radius + pose.line / 2 + 8 >= left
-            }
-        }
-        guard reachesClock(0.50) else { return 0.50 }
-        // 这一段圆环的半径已经固定，只会向右或留在文字左边。
-        var lo = 0.40, hi = 0.50
-        for _ in 0..<8 {
-            let mid = (lo + hi) / 2
-            if reachesClock(mid) { hi = mid } else { lo = mid }
-        }
-        return lo - 0.025
-    }
-
-    private static func wideClockX(_ a: CGRect, _ b: CGRect, _ u: Double) -> CGFloat {
-        blend(a.minX, b.minX, smooth((u - 0.44) / 0.28))
-    }
-
     /// 小时间从音乐页走到额度、消费页：绕开正在滚出去的圆环。
-    static func route(_ a: CGRect, _ b: CGRect, _ u: Double, _ size: CGSize, over: Double = 0, dropUntil: Double = 0.50) -> CGRect {
+    static func route(_ a: CGRect, _ b: CGRect, _ u: Double, _ size: CGSize, over: Double = 0) -> CGRect {
         let k = smooth((u - 0.28) / 0.42), w = blend(a.width, b.width, k), h = blend(a.height, b.height, k)
         let wide = size.width / size.height > 2.6
         if size.height > size.width {
@@ -853,14 +828,20 @@ struct PageTravel: View {
             let height = blend(a.height, b.height, land)
             return CGRect(x: x, y: blend(a.midY, b.midY, y) - height / 2, width: blend(a.width, b.width, land), height: height)
         }
-        if wide, over > 0 {
-            // 去消费：总环底下留的地方不够一行时间，改从圆环上面往左，再沿左栏下来。
-            let under = route(a, b, u, size, dropUntil: dropUntil)
-            let top = CGRect(x: blend(a.minX, b.minX, smooth((u - 0.34) / 0.24)), y: blend(a.midY, b.midY, smooth((u - 0.52) / 0.22)) - h / 2, width: w, height: h)
-            return mix(under, top, over)
+        if wide {
+            // 时间卡在最左边，圆环正从那里往右滚：先贴着屏幕上沿往左，从圆环顶上过去，等圆环让开左边再落下来长大。
+            let lift = smooth((u - 0.24) / 0.10), left = smooth((u - 0.32) / 0.22), land = smooth((u - 0.52) / 0.20)
+            let w = blend(a.width, b.width, land), h = blend(a.height, b.height, land)
+            return CGRect(x: blend(a.minX, b.minX, left), y: blend(blend(a.midY, a.height * 0.66, lift), b.midY, land) - h / 2, width: w, height: h)
         }
-        let x = wide ? wideClockX(a, b, u) : blend(a.minX, b.minX, smooth((u - 0.30) / 0.22))
-        let y = wide ? smooth((u - 0.26) / (dropUntil - 0.26)) : smooth((u - 0.42) / 0.30)
+        if a.midY > size.height * 0.6, b.midY < a.midY {
+            // 16:9 从封面底下去左上角：先用小字往上，过了圆环那一段再长大。去额度贴着左边；去消费时总环占满左边，从它右边绕。
+            let up = smooth((u - 0.32) / 0.24), land = smooth((u - 0.54) / 0.20)
+            let w = blend(a.width, b.width, land), h = blend(a.height, b.height, land)
+            let round = over * (smooth((u - 0.27) / 0.12) - smooth((u - 0.50) / 0.20)) * size.width * 0.31
+            return CGRect(x: blend(a.minX, b.minX, up) + round, y: blend(a.midY, b.midY, up) - h / 2, width: w, height: h)
+        }
+        let x = blend(a.minX, b.minX, smooth((u - 0.30) / 0.22)), y = smooth((u - 0.42) / 0.30)
         return CGRect(x: x, y: blend(a.midY, b.midY, y) - h / 2, width: w, height: h)
     }
 
@@ -1217,8 +1198,9 @@ extension BoardPage {
 
     /// 速览和时钟的画法还看上下邻居，邻居不同就不算同一块。
     private var blocks: [PageBlock] {
-        widgets.map { w in
-            let near = w.kind != .clock && w.kind != .statusOverview ? [] : ["\(role)"] + widgets.filter { $0.id != w.id && $0.slot.col < w.slot.col + w.slot.colSpan && w.slot.col < $0.slot.col + $0.slot.colSpan }.map { "\($0.kind) \($0.surface) \($0.slot)" }
+        let pair = TimeMerge.pair(self)
+        return widgets.map { w in
+            let near = (hasTimeRail ? ["rail"] : []) + (pair?.status.id == w.id || pair?.clock.id == w.id ? ["time \(pair!.slot) \(pair!.clock.config)"] : []) + (w.kind != .clock && w.kind != .statusOverview ? [] : ["\(role)"] + widgets.filter { $0.id != w.id && $0.slot.col < w.slot.col + w.slot.colSpan && w.slot.col < $0.slot.col + $0.slot.colSpan }.map { "\($0.kind) \($0.surface) \($0.slot)" })
             return PageBlock(look: .init(kind: w.kind, config: w.config, surface: w.surface, near: near), slot: w.slot)
         }
     }
