@@ -6,57 +6,84 @@ import Darwin
 /// 记录很大（一个月几个 GB），所以按文件做增量：缓存每个文件解析到的字节位置和汇总行，
 /// 下次只读新追加的部分；缓存存在 ~/Library/Application Support/Reverie/cost-cache.json。
 /// 只看最近 35 天改过的文件（够覆盖「本月」）。
+///
+/// 界面、设置页和手机只能经 `result(at:)` 拿到金额，而它只给整轮数完的结果；没有就是「正在统计」。
+/// 各处不再自己判断数没数完。
 final class CostStore: ObservableObject {
-    @Published private(set) var summary: CostSummary?
-    @Published private(set) var accounts: [CostProvider: [SpendAccount]] = [:]
+    /// 最近一次数完的结果。平时后台重扫不动它，数完才整份换掉；文件夹、时区、日期变了就清空。
+    @Published private var result: SpendResult?
+    /// 后台扫描是否正在跑。只用来停用「重新扫描」按钮和记日志，不表示金额没数完。
+    @Published private(set) var scanInFlight = false
+    /// 上一轮没读到的目录。
+    private(set) var incompleteRoots: Set<String> = []
+
+    /// 这一刻能显示的结果；nil 就是「正在统计」。跨零点或换时区后、重新数完前一律是 nil，不把昨天的数标成今天。
+    func result(at now: Date) -> SpendResult? {
+        guard let result, result.timeZone == CostParse.timeZone.identifier, result.totals.current(at: now) != nil else { return nil }
+        return result
+    }
+
     private var selection: [String: String] = [:]
     private var folders: [SpendFolder] = []
+    /// `result` 出自哪一轮扫描；换账号只拿它重算，不碰正在更新的 `cache`。
+    private var finished: FinishedScan?
 
-    func setSpendAccounts(_ value: [String: String], now: Date = Date()) {
+    private struct FinishedScan {
+        let cache: Cache
+        let unread: Set<CostProvider>
+        let at: Date
+    }
+
+    /// 换账号：数完的那轮记着全部账号，直接重算；还没数完就接着「正在统计」。
+    func setSpendAccounts(_ value: [String: String]) {
         guard value != selection else { return }
         selection = value
-        publish(now: now)
+        publish()
     }
 
     func setSpendFolders(_ value: [SpendFolder]) {
         guard folders != value else { return }
         folders = value
-        scanGeneration &+= 1
-        if inFlight { pendingForceRescan = true }
-        else if cacheLoaded { rescan() }
+        invalidate()
     }
 
-    private var alternateSummary: CostSummary?
-    func summary(for period: CostPeriod) -> CostSummary? {
-        guard let summary else { return nil }
-        if summary.period == period { return summary }
-        if let alternateSummary { return alternateSummary }
-        let alternate = CostSummary.build(rows: Self.accountRows(cache, selection: selection), period: period, now: Date())
-        alternateSummary = alternate
-        return alternate
+    private func publish() {
+        result = finished.map { SpendResult(cache: $0.cache, unread: $0.unread, selection: selection, at: $0.at) }
     }
-    @Published private(set) var totals: CostTotals?
-    @Published private(set) var scanning = false
-    /// 后台扫描是否正在跑（含已有汇总时的增量扫描；scanning 只在没有汇总时为真）。
-    var scanInFlight: Bool { inFlight }
-    @Published private(set) var updatedAt: Date?
-    private(set) var incompleteRoots: Set<String> = []
-    private var hasScanned = false
 
-    private(set) var period: CostPeriod = .week
+    /// 手上的结果不再算数：回到「正在统计」，叫停旧的一轮，按现在的文件夹、时区和日期重新数。
+    private func invalidate() {
+        generation.bump()
+        finished = nil
+        publish()
+        scanInFlight = false
+        rescan()
+    }
+
+    /// 每作废一次加一。扫描在后台线程核对它，过期的一轮读完手上的文件就停。
+    private final class Generation: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current = 0
+        var value: Int { lock.withLock { current } }
+        func bump() { lock.withLock { current += 1 } }
+    }
+    private let generation = Generation()
     private var cache = Cache()
+    private var cacheLoaded = false
+    private var publishedTimeZone = CostParse.timeZone.identifier
     private var timer: Timer?
-    private var inFlight = false
+    private var dayTimer: Timer?
     private var pendingRescan = false
-    private var pendingForceRescan = false
-    private var scanGeneration = 0
     private var lastScan: Date?
     private var loggedUnpriced: Set<String> = []
     private var catalogFetchedAt: Date?
     private var catalogAttemptAt: Date?
     private var catalogInFlight = false
     private var catalogProbedAt: [String: Date] = [:]
-    private let queue = DispatchQueue(label: "reverie.cost", qos: .background, autoreleaseFrequency: .workItem)   // 后台优先级不和界面抢；每次扫描结束就还内存
+    /// 屏上还没有金额时全速数；有了就用后台档慢慢来，不和前台抢处理器和磁盘。
+    static let firstCountQoS = DispatchQoS.userInitiated
+    /// 队列本身不定优先级，由每次扫描自己定（见 `rescan`）；每次扫描结束就还内存。
+    private let queue = DispatchQueue(label: "reverie.cost", autoreleaseFrequency: .workItem)
 
     struct FileState: Codable, Equatable {
         var size: Int
@@ -100,10 +127,10 @@ final class CostStore: ObservableObject {
         (.codex, home + "/.codex/archived_sessions"),   // 归档后的会话挪到这里，不扫会漏掉
     ] }
     static let cachePath = NSHomeDirectory() + "/Library/Application Support/Reverie/cost-cache.json"
+    private static let progressURL = URL(fileURLWithPath: cachePath).deletingLastPathComponent().appendingPathComponent("cost-progress.json")
     static let lookbackDays = 35
 
-    func start(period: CostPeriod) {
-        self.period = period
+    func start() {
         queue.async { [weak self] in
             guard let self else { return }
             let catalog = PricingCatalog.load()
@@ -113,9 +140,7 @@ final class CostStore: ObservableObject {
                 // 本地目录丢失时，消费缓存仍知道上次用的是哪些官方价格。
                 Pricing.setDynamicTable(catalog?.prices ?? loaded.dynamicPrices)
                 self.catalogFetchedAt = catalog?.fetchedAt
-                self.cache = loaded
-                self.cacheLoaded = true
-                self.publish()
+                self.restoreCache(loaded)
                 self.rescan()
                 self.syncCatalogIfNeeded()
             }
@@ -124,101 +149,77 @@ final class CostStore: ObservableObject {
             self?.rescan()
             self?.syncCatalogIfNeeded()
         }
-        // 跨本地零点（含每月一日）立即用已有缓存重算「今天 / 本月」；系统时区变化时标为统计中并按新时区重建。
-        publishedDay = CostParse.dayKey(Date())
-        publishedTimeZone = CostParse.timeZone.identifier
         dayTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.refreshForClockTick()
         }
     }
 
-    func stop() { timer?.invalidate(); timer = nil; dayTimer?.invalidate(); dayTimer = nil }
+    func stop() {
+        timer?.invalidate(); timer = nil
+        dayTimer?.invalidate(); dayTimer = nil
+        generation.bump()
+    }
 
-    private var dayTimer: Timer?
-    private var cacheLoaded = false
-    private var publishedDay = 0
-    private var publishedTimeZone = CostParse.timeZone.identifier
+    /// 磁盘上的缓存只用来少读文件：它可能是几天前的，等这次启动真的数完一轮才有结果。
+    func restoreCache(_ loaded: Cache) {
+        cache = loaded
+        cacheLoaded = true
+    }
 
-    /// 系统时区变更：递增代次丢弃在途旧结果，复位扫描完成标记并显示「正在统计」（不发布假 $0），强制按新时区从空缓存重扫。
-    func handleTimeZoneChange(to tz: String, now: Date = Date()) {
+    /// 系统换了时区：旧缓存按旧时区归日，作废后从空缓存重数。
+    func handleTimeZoneChange(to tz: String) {
         guard tz != publishedTimeZone else { return }
         publishedTimeZone = tz
-        publishedDay = CostParse.dayKey(now)
-        scanGeneration &+= 1
-        var fresh = Cache()
-        fresh.timeZone = tz
-        cache = fresh
-        hasScanned = false
-        summary = nil
-        alternateSummary = nil
-        totals = nil
-        accounts = [:]
-        scanning = true
-        if inFlight {
-            pendingForceRescan = true
-        } else if cacheLoaded {
-            rescan()
-        }
+        cache = Cache()
+        cache.timeZone = tz
+        invalidate()
     }
 
-    /// 供跨日定时器与单元测试复用：跨日或时区变化时按当前状态决定是否发布。
+    /// 每 30 秒核对一次时区和日期；变了就回到「正在统计」重新数。
     func refreshForClockTick(now: Date = Date()) {
         let tz = CostParse.timeZone.identifier
-        if tz != publishedTimeZone {
-            handleTimeZoneChange(to: tz, now: now)
-            return
-        }
-        if CostParse.dayKey(now) != publishedDay { publish(now: now) }
+        if tz != publishedTimeZone { handleTimeZoneChange(to: tz) }
+        else if let finished, CostParse.dayKey(finished.at) != CostParse.dayKey(now) { invalidate() }
     }
 
-    /// 供测试或测试夹具核验时区切换与在途扫描代次丢弃行为。
-    func applyScanResult(_ result: ScanResult, generation: Int, expectedTimeZone: String, now: Date = Date()) -> Bool {
-        let valid = generation == scanGeneration && CostParse.timeZone.identifier == expectedTimeZone
-        inFlight = false
-        guard valid else {
-            scanning = summary == nil
-            if CostParse.timeZone.identifier != publishedTimeZone {
-                handleTimeZoneChange(to: CostParse.timeZone.identifier)
-            } else if pendingForceRescan {
-                pendingForceRescan = false
-                if cacheLoaded { rescan() }
-            }
-            return false
-        }
-        cache = result.cache
-        scanning = false
-        hasScanned = true
-        if result.incompleteRoots.isEmpty { updatedAt = now }
-        let newlyUnavailable = result.incompleteRoots.subtracting(incompleteRoots)
-        incompleteRoots = result.incompleteRoots
-        let newUnpriced = result.unpriced.subtracting(loggedUnpriced)
-        if !newUnpriced.isEmpty || !newlyUnavailable.isEmpty {
-            queue.async {
-                for model in newUnpriced { Self.log("no price for model \(model); skipped") }
-                for root in newlyUnavailable {
-                    Self.log("cost scan incomplete: \(URL(fileURLWithPath: root).lastPathComponent); kept existing totals")
-                }
-            }
-        }
-        loggedUnpriced.formUnion(result.unpriced)
-        if result.dirty || summary == nil || publishedDay != CostParse.dayKey(now) || !newUnpriced.isEmpty {
-            publish(now: now)
-        }
-        if pendingForceRescan {
-            pendingForceRescan = false
+    /// 一轮扫描回来。只有整轮扫完、从头到尾都按现在的文件夹、时区和日期数的才算数。返回它的缓存收下没有。
+    @discardableResult
+    func applyScanResult(_ scan: ScanResult, generation started: Int, expectedTimeZone: String, now: Date = Date()) -> Bool {
+        refreshForClockTick(now: now)
+        guard scan.finished, started == generation.value, expectedTimeZone == publishedTimeZone,
+              scan.cache.timeZone == publishedTimeZone else { return false }
+        scanInFlight = false
+        cache = scan.cache
+        logProblems(scan)
+        incompleteRoots = scan.incompleteRoots
+        guard scan.day == CostParse.dayKey(now) else {
+            // 数到一半过了零点：零点前读过的文件可能漏了后来的记录，接着补一轮再显示。
             rescan()
-        } else if pendingRescan {
-            pendingRescan = false
-            if Self.needsBackfill(result.cache, using: Pricing.dynamicSnapshot()) { rescan() }
+            return true
         }
-        syncCatalogIfNeeded(unpriced: result.unpriced)
+        // 这轮有没读到的，就不拿它换掉同一天已经读全的结果；手上没有读全的才用它，并照实注明。
+        if scan.unread.isEmpty || finished.map({ !$0.unread.isEmpty }) ?? true {
+            finished = FinishedScan(cache: scan.cache, unread: scan.unread, at: now)
+            publish()
+        }
+        if pendingRescan {
+            pendingRescan = false
+            if Self.needsBackfill(scan.cache, using: Pricing.dynamicSnapshot()) { rescan() }
+        }
+        syncCatalogIfNeeded(unpriced: scan.unpriced)
         return true
     }
 
-    func setPeriod(_ p: CostPeriod) {
-        guard p != period else { return }
-        period = p
-        publish()
+    private func logProblems(_ scan: ScanResult) {
+        let models = scan.unpriced.subtracting(loggedUnpriced), roots = scan.incompleteRoots.subtracting(incompleteRoots)
+        loggedUnpriced.formUnion(models)
+        guard !models.isEmpty || !roots.isEmpty else { return }
+        queue.async(qos: .utility) {
+            for model in models { Self.log("no price for model \(model); skipped") }
+            for root in roots {
+                Self.log("cost scan incomplete: \(URL(fileURLWithPath: root).lastPathComponent); kept existing totals")
+            }
+        }
     }
 
     /// 翻到消费页时离上次扫描超过 2 分钟就再扫一次。
@@ -228,23 +229,28 @@ final class CostStore: ObservableObject {
     }
 
     func rescan() {
-        // 缓存还没读进来时不扫：拿空缓存扫等于把一个多月的记录全部重算（本机约 12 分钟）。读完缓存会自己扫一次。
-        guard cacheLoaded, !inFlight else { return }
-        inFlight = true
-        scanning = summary == nil
+        // 缓存还没读进来时不扫：拿空缓存扫等于把一个多月的记录全部重算。读完缓存会自己扫一次。
+        guard cacheLoaded, !scanInFlight else { return }
+        scanInFlight = true
         lastScan = Date()
-        let snapshot = cache, folders = self.folders
-        let prices = Pricing.dynamicSnapshot()
-        let generation = scanGeneration
-        let expectedTZ = publishedTimeZone
-        queue.async { [weak self] in
-            let result = Self.scan(from: snapshot, folders: folders, dynamicPrices: prices)
+        let snapshot = cache, folders = self.folders, prices = Pricing.dynamicSnapshot()
+        let generation = self.generation, started = generation.value, timeZone = publishedTimeZone
+        let qos = finished == nil ? Self.firstCountQoS : .background
+        queue.async(qos: qos, flags: .enforceQoS) { [weak self] in
+            let scan = Self.scan(from: snapshot, folders: folders, dynamicPrices: prices,
+                                 progress: ScanProgress.load(at: Self.progressURL),
+                                 saveProgress: { progress in
+                do { try autoreleasepool { try progress.save(at: Self.progressURL) } }
+                catch { Self.log("could not save cost scan progress") }
+            }, shouldStop: { generation.value != started })
             DispatchQueue.main.async {
-                guard let self else { return }
-                let applied = self.applyScanResult(result, generation: generation, expectedTimeZone: expectedTZ)
-                if applied && result.dirty {
-                    let toSave = result.cache
-                    self.queue.async { Self.saveCache(toSave) }
+                guard let self, self.timer != nil else { return }
+                guard self.applyScanResult(scan, generation: started, expectedTimeZone: timeZone) else { return }
+                self.queue.async(qos: .utility) {
+                    // 缓存写好了才删进度；有目录没读到时留着，它那部分还没并进缓存。
+                    if (!scan.dirty || Self.saveCache(scan.cache)) && scan.incompleteRoots.isEmpty {
+                        try? FileManager.default.removeItem(at: Self.progressURL)
+                    }
                 }
             }
         }
@@ -278,39 +284,23 @@ final class CostStore: ObservableObject {
                 let previous = Pricing.dynamicSnapshot()
                 Pricing.setDynamicTable(catalog.prices)
                 guard previous != catalog.prices else { return }
-                if self.inFlight { self.pendingRescan = true }
+                if self.scanInFlight { self.pendingRescan = true }
                 else if Self.needsBackfill(self.cache, using: catalog.prices) { self.rescan() }
             }
         }
     }
 
-    private func publish(now: Date = Date()) {
-        publishedDay = CostParse.dayKey(now)
-        guard !cache.files.isEmpty || summary != nil || (hasScanned && incompleteRoots.isEmpty) else { return }
-        let publication = Self.publication(cache, period: period, now: now, selection: selection)
-        accounts = Self.breakdown(cache, days: publication.summary.days)
-        alternateSummary = nil
-        summary = publication.summary
-        totals = publication.totals
-    }
-
-    static func publication(_ cache: Cache, period: CostPeriod, now: Date, selection: [String: String] = [:]) -> (summary: CostSummary, totals: CostTotals) {
-        let rows = accountRows(cache, selection: selection)
-        return (CostSummary.build(rows: rows, period: period, now: now), CostTotals.build(rows: rows, now: now))
-    }
-
     // MARK: 扫描（后台队列）
 
-    /// 基准用（scripts/cost-bench.sh）：空缓存全量扫一遍，返回所有汇总行。不读不写缓存文件。
-    /// 基准用：空缓存一次扫完。按文件路径排好再摊开，金额相加的顺序每次一样。
+    /// 基准用（scripts/cost-bench.sh）：空缓存一次扫完，返回所有汇总行，不读不写缓存文件。按文件路径排好再摊开，金额相加的顺序每次一样。
     static func fullScanRows(home: String, readBirthDate: (URL) throws -> Date? = AntigravityReader.birthDate(of:)) -> [CostRow] {
-        rows(of: scan(from: Cache(), home: home, readBirthDate: readBirthDate).cache)
+        rows(of: scan(from: Cache(), home: home, readBirthDate: readBirthDate, onDiagnostic: { _ in }).cache)
     }
     /// 基准用：先扫一次，`between` 里把记录补全，再在第一次的缓存上增量扫一次。返回两次的结果：第二次应与一次扫完相同、且和第一次不同。
     static func twoStepScanRows(home: String, between: () -> Void) -> (first: [CostRow], final: [CostRow]) {
-        let first = scan(from: Cache(), home: home).cache
+        let first = scan(from: Cache(), home: home, onDiagnostic: { _ in }).cache
         between()
-        return (rows(of: first), rows(of: scan(from: first, home: home).cache))
+        return (rows(of: first), rows(of: scan(from: first, home: home, onDiagnostic: { _ in }).cache))
     }
     private static func rows(of cache: Cache) -> [CostRow] { accountRows(cache, selection: [:]) }
 
@@ -319,6 +309,36 @@ final class CostStore: ObservableObject {
         var unpriced: Set<String> = []
         var dirty: Bool
         var incompleteRoots: Set<String> = []
+        /// 没读全的是哪几家。
+        var unread: Set<CostProvider> = []
+        /// 按哪一天（当前时区 yyyymmdd）开始数的。
+        var day = 0
+        /// 中途叫停的不算数完，里面的金额只是一部分。
+        var finished = true
+    }
+
+    /// 已经读完、整轮还没数完的文件。退出再开时接着数，不从头来；接着数仍要重新列目录、核对每个文件没变。
+    /// 里面只有一部分金额，只交还给 `scan`，不给界面。
+    struct ScanProgress: Codable {
+        struct Entry: Codable, Equatable {
+            let state: FileState
+            let mappingAvailable: Bool
+        }
+
+        var version = Cache().version
+        var pricing = Pricing.version
+        var timeZone = CostParse.zone.identifier
+        var files: [String: Entry] = [:]
+
+        static func load(at url: URL) -> Self {
+            guard let data = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+            return saved
+        }
+
+        func save(at url: URL) throws {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(self).write(to: url, options: .atomic)
+        }
     }
 
     private struct PendingRootScan {
@@ -375,12 +395,31 @@ final class CostStore: ObservableObject {
                      folders: [SpendFolder] = [], dynamicPrices: [String: Price] = Pricing.dynamicSnapshot(),
                      readBirthDate: (URL) throws -> Date? = AntigravityReader.birthDate(of:),
                      beforeJSONLCommit: (URL) -> Void = { _ in },
+                     progress: ScanProgress = ScanProgress(), progressInterval: TimeInterval = 15,
+                     saveProgress: ((ScanProgress) -> Void)? = nil, shouldStop: () -> Bool = { false },
                      onDiagnostic: (String) -> Void = CostStore.log) -> ScanResult {
-        let currentTZ = CostParse.timeZone.identifier
+        // 整轮只用这一个时区；跟随系统的那个会中途变，换成此刻的固定值。
+        let zone = CostParse.timeZone == .autoupdatingCurrent ? TimeZone.current : CostParse.timeZone
+        return CostParse.$fixedZone.withValue(zone) {
+            scanInZone(from: old, home: home, now: now, folders: folders, dynamicPrices: dynamicPrices, readBirthDate: readBirthDate,
+                       beforeJSONLCommit: beforeJSONLCommit, saved: progress, progressInterval: progressInterval,
+                       saveProgress: saveProgress, shouldStop: shouldStop, onDiagnostic: onDiagnostic)
+        }
+    }
+
+    private static func scanInZone(from old: Cache, home: String, now: Date, folders: [SpendFolder], dynamicPrices: [String: Price],
+                                   readBirthDate: (URL) throws -> Date?, beforeJSONLCommit: (URL) -> Void,
+                                   saved: ScanProgress, progressInterval: TimeInterval, saveProgress: ((ScanProgress) -> Void)?,
+                                   shouldStop: () -> Bool, onDiagnostic: (String) -> Void) -> ScanResult {
+        let currentTZ = CostParse.zone.identifier
         let reset = !cacheCompatible(old, currentTimeZone: currentTZ)
         var initialCache = reset ? Cache() : old
         initialCache.timeZone = currentTZ
-        var result = ScanResult(cache: initialCache, dirty: reset)
+        var result = ScanResult(cache: initialCache, dirty: reset, day: CostParse.dayKey(now))
+        var progress = ScanProgress()
+        let resumable = saved.version == progress.version && saved.pricing == progress.pricing && saved.timeZone == currentTZ
+        if resumable { progress.files = saved.files }
+        var savedAt = ProcessInfo.processInfo.systemUptime
         let original = result.cache.files
         let pricing = ScanPricing(current: dynamicPrices, previous: result.cache.dynamicPrices)
         let cutoff = now.addingTimeInterval(-Double(lookbackDays) * 86_400).timeIntervalSince1970
@@ -429,6 +468,7 @@ final class CostStore: ObservableObject {
             var more = true
             while more {
                 autoreleasepool {
+                    if shouldStop() { result.finished = false; more = false; return }
                     guard let url = entries.nextObject() as? URL else { more = false; return }
                     guard url.pathExtension == (sqlite ? "db" : "jsonl") else { return }
                     if root.folderID != nil || orca.owns(root.logical) {
@@ -436,7 +476,9 @@ final class CostStore: ObservableObject {
                         guard lstat(url.path, &entry) == 0 else { complete = false; return }
                         if entry.st_mode & S_IFMT == S_IFLNK { return }
                     }
-                    let path = url.path
+                    // 系统给的路径要先转成 Swift 自己的存法，不然上万个路径每排一次序要一秒。
+                    var path = url.path
+                    path.makeContiguousUTF8()
                     let jsonStamp = sqlite ? nil : FileStamp(url)
                     let stamp = sqlite
                         ? AntigravityReader.stamp(of: url).map { (size: $0.size, modified: $0.mtime.timeIntervalSince1970, inode: $0.inode) }
@@ -453,8 +495,15 @@ final class CostStore: ObservableObject {
                     let reprice = needsCounts || (previous.map(pricing.needsBackfill) ?? false)
                     let info = SpendMapping(index: accounts, root: root, path: path)
                     let remap = info.available && previous?.spend.signature != info.signature
+                    let upToDate = previous.map { $0.size == stamp.size && $0.mtime == stamp.modified && $0.inode == stamp.inode } ?? false
                     let next: FileState?
-                    if let jsonStamp {
+                    if !upToDate || reprice || remap, let entry = progress.files[path],
+                       entry.state.size == stamp.size, entry.state.mtime == stamp.modified, entry.state.inode == stamp.inode,
+                       entry.state.sourceRoot == root.logical, entry.state.spend.signature == info.signature,
+                       entry.mappingAvailable == info.available, info.available || previous?.spend.signature == nil,
+                       !pricing.needsBackfill(entry.state) {
+                        next = entry.state      // 上次退出前已经读完这一版，不重读
+                    } else if let jsonStamp {
                         // 已按轮次拆过的日志在索引离线时不能用空映射重放，保留至下轮。
                         if !info.available, let prior = previous, prior.spend.signature != nil,
                            reprice || prior.size != stamp.size || prior.mtime != stamp.modified || prior.inode != stamp.inode {
@@ -478,8 +527,20 @@ final class CostStore: ObservableObject {
                     else if next.parsed != previous?.parsed { next.spend.signature = nil }
                     next.sourceRoot = root.logical
                     _ = next.trimSeen(before: coldBefore)
-                    if next != previous { changes[path] = next }
+                    guard next != previous else { return }
+                    changes[path] = next
+                    guard let saveProgress else { return }
+                    progress.files[path] = .init(state: next, mappingAvailable: info.available)
+                    let uptime = ProcessInfo.processInfo.systemUptime
+                    if uptime - savedAt >= progressInterval {
+                        saveProgress(progress)
+                        savedAt = ProcessInfo.processInfo.systemUptime
+                    }
                 }
+            }
+            if !result.finished {
+                saveProgress?(progress)
+                return result
             }
             // 外盘在遍历中被拔掉或链接切换了目标时，不提交该轮读到的部分内容。
             guard Directory.check(logical) == initial else {
@@ -529,6 +590,9 @@ final class CostStore: ObservableObject {
         reconcileSpend(&result, previousPrices: pricing.previous)
         reconcileCopies(&result, original: original, roots: roots, index: accounts)
         var usedPrices: [String: Price] = [:]
+        result.unread = Set(result.incompleteRoots.compactMap { path in
+            path == orca.parent.path ? .antigravity : roots.first { $0.logical == path }?.provider
+        })
         for file in result.cache.files.values {
             result.unpriced.formUnion(file.unpriced)
             let used = file.pricedWith ?? pricing.previous
@@ -740,14 +804,62 @@ final class CostStore: ObservableObject {
         return cacheCompatible(c) ? c : Cache()
     }
 
-    private static func saveCache(_ c: Cache) {
-        let dir = (cachePath as NSString).deletingLastPathComponent
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(c) { try? data.write(to: URL(fileURLWithPath: cachePath), options: .atomic) }
+    private static func saveCache(_ c: Cache) -> Bool {
+        do {
+            let url = URL(fileURLWithPath: cachePath)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(c).write(to: url, options: .atomic)
+            return true
+        } catch {
+            log("could not save cost cache")
+            return false
+        }
     }
 
     private static func log(_ e: String) {
         try? ReverieLog.append(e, to: ReverieLog.file("cost"))
+    }
+}
+
+/// 一轮数完后的全部消费数字：两种周期、各家、各模型、每天、各账号都出自同一份缓存，做好后不再改。
+/// 只有本文件能造，造它的只有 `CostStore.publish()`；没数完的金额没有别的出口。
+struct SpendResult: Equatable {
+    struct Period: Equatable {
+        let summary: CostSummary
+        /// 全部账号的明细，不受当前所选账号影响。
+        let accounts: [CostProvider: [SpendAccount]]
+        /// 所选账号里有用量、但模型没有价格而没算进金额的请求：哪一天（yyyymmdd）有几条。
+        let unpriced: [CostProvider: [Int: Int]]
+    }
+    private let week: Period
+    private let month: Period
+    let totals: CostTotals
+    /// 本周比上周；有记录没读到时不比。
+    let weekChange: Double?
+    /// 全部账号、全部记录里一条能统计的也没有时为假。
+    let hasRecords: Bool
+    /// 有记录没读到的来源，它们的金额偏低。
+    let unread: Set<CostProvider>
+    let timeZone: String
+    let finishedAt: Date
+
+    func period(_ p: CostPeriod) -> Period { p == .week ? week : month }
+
+    fileprivate init(cache: CostStore.Cache, unread: Set<CostProvider>, selection: [String: String], at now: Date) {
+        let rows = CostStore.accountRows(cache, selection: selection)
+        func build(_ period: CostPeriod) -> Period {
+            let summary = CostSummary.build(rows: rows, period: period, now: now)
+            return Period(summary: summary, accounts: CostStore.breakdown(cache, days: summary.days),
+                          unpriced: CostStore.unpriced(cache, days: summary.days, selection: selection))
+        }
+        week = build(.week)
+        month = build(.month)
+        totals = CostTotals.build(rows: rows, now: now)
+        hasRecords = cache.files.values.contains { !$0.rows.isEmpty || !$0.spend.missing.isEmpty }
+        weekChange = unread.isEmpty ? totals.weekChange : nil
+        self.unread = unread
+        timeZone = cache.timeZone ?? ""
+        finishedAt = now
     }
 }
 

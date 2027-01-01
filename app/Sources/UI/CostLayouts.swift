@@ -60,10 +60,10 @@ struct CostRingHero: View {
         ZStack {
             CostTotalRing(providers: vm.providers, radius: 160 * scale, line: 44 * scale)
             VStack(spacing: 2 * scale) {
-                let figure = Figure(Money.bare(vm.total), T.Size.costTotal * scale, weight: .heavy, ink: costLeadInk(vm))
+                let figure = Figure(vm.knownTotal.map { Money.bare($0) } ?? "—", T.Size.costTotal * scale, weight: .heavy, ink: costLeadInk(vm))
                 RollFigure(figure: figure, align: .center) { $0.lineLimit(1).minimumScaleFactor(0.6).frame(width: 250 * scale) }
                     .flowSpot(.total, .figure(figure, .center))
-                RollLine(line: vm.periodName) { tx($0, T.Size.railLabel * scale, bold: false).foregroundStyle(T.text2) }.pagePop()
+                RollLine(line: vm.ringName) { tx($0, T.Size.railLabel * scale, bold: false).foregroundStyle(T.text2) }.pagePop()
             }
         }
     }
@@ -145,12 +145,12 @@ private struct CostColumn: View {
                 let name = num(p.name, T.Size.provider, weight: .heavy).foregroundStyle(p.isZero ? T.text2 : T.text)
                 name.lineLimit(1).flowSpot(.name(p.name), .text(name))
                 Spacer(minLength: 12)
-                RollFigure(figure: Figure(money: p.total, T.Size.bigNumber, ink: costProviderInk(p)), align: .trailing) { $0.fixedSize() }.pageText()
+                RollFigure(figure: Figure(spend: p.known, T.Size.bigNumber, ink: costProviderInk(p)), align: .trailing) { $0.fixedSize() }.pageText()
             }
             .frame(height: 68)
             VStack(spacing: 0) {
                 if p.isZero {
-                    tx(L("这段时间没用", "No use in this period"), T.Size.costRow, bold: false).foregroundStyle(T.text3).frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                    tx(p.zeroNote, T.Size.costRow, bold: false).foregroundStyle(T.text3).frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 } else {
                     ForEach(Array(p.models.prefix(4).enumerated()), id: \.offset) { i, m in
                         HStack(spacing: 0) {

@@ -15,6 +15,8 @@ struct CostVM {
         let name: String
         let models: [Model]          // 按金额从大到小，最多 4 项，其余并成「其他」
         let daily: [Double]          // 周期内每天，从早到今天
+        var unread = false           // 有记录没读到，金额偏低
+        var unpriced: [Int: Int] = [:]   // 第几天有几条缺价的请求没算进金额
         var total: Double { models.reduce(0) { $0 + $1.usd } }
     }
     var providers: [Provider] = []
@@ -22,7 +24,8 @@ struct CostVM {
     var dayLabels: [String] = []     // 与 daily 一一对应；空字符串不写字
     var updatedMinutes: Int? = nil
     var weekChange: Double? = nil    // 左栏：最近 7 天比前 7 天
-    var scanning = false
+    var scanning = false             // 还没有数完的结果：只写「正在统计」
+    var unread = false               // 有记录没读到
     var now = Date()
 
     /// 积木只看选中的几家；nil 是全部。
@@ -30,15 +33,22 @@ struct CostVM {
         guard let sources else { return self }
         var vm = self
         vm.providers = providers.filter { provider in sources.contains { $0.displayName == provider.name } }
+        if !providers.isEmpty { vm.unread = vm.providers.contains(where: \.unread) }
         return vm
     }
 
-    /// 由统计结果生成界面数据：模型按金额取前 4，多的并成「其他」；颜色按名次分配。
-    static func from(_ s: CostSummary, updatedAt: Date?, now: Date) -> CostVM {
+    /// 界面和手机的消费数据只从这里来：没有数完的结果就是「正在统计」，一个金额也不带；
+    /// 一条记录也没有时 `providers` 留空，由页面写明。模型按金额取前 4，多的并成「其他」；颜色按名次分配。
+    static func make(_ result: SpendResult?, period: CostPeriod, now: Date) -> CostVM {
         var vm = CostVM()
         vm.now = now
-        vm.period = s.period
-        vm.updatedMinutes = updatedAt.map { max(0, Int(now.timeIntervalSince($0) / 60)) }
+        vm.period = period
+        guard let result else { vm.scanning = true; return vm }
+        vm.updatedMinutes = max(0, Int(now.timeIntervalSince(result.finishedAt) / 60))
+        vm.unread = !result.unread.isEmpty
+        guard result.hasRecords else { return vm }
+        vm.weekChange = result.weekChange
+        let data = result.period(period), s = data.summary
         vm.dayLabels = labels(for: s.days, period: s.period)
         for p in s.providers {
             let palette = p.provider == .claude ? warm : p.provider == .antigravity ? violet : cool
@@ -52,7 +62,9 @@ struct CostVM {
                 models.append(Model(id: "other", name: L("其他 \(rest.count) 个", "\(rest.count) others"), usd: rest.reduce(0) { $0 + $1.usd },
                                     tokens: rest.reduce(0) { $0 + $1.tokens }, colors: palette[3]))
             }
-            vm.providers.append(Provider(name: p.provider.displayName, models: models, daily: p.daily))
+            let unpriced = (data.unpriced[p.provider] ?? [:]).compactMap { day, count in s.days.firstIndex(of: day).map { ($0, count) } }
+            vm.providers.append(Provider(name: p.provider.displayName, models: models, daily: p.daily,
+                                         unread: result.unread.contains(p.provider), unpriced: Dictionary(uniqueKeysWithValues: unpriced)))
         }
         return vm
     }
@@ -114,8 +126,26 @@ extension CostVM {
     var dayTotals: [Double] {
         (0..<dayLabels.count).map { i in providers.reduce(0) { $0 + ($1.daily.indices.contains(i) ? $1.daily[i] : 0) } }
     }
-    var today: Double { dayTotals.last ?? 0 }
-    var periodName: String { period == .week ? L("近 7 天", "Last 7 days") : L("本月", "This month") }
+    /// 合计。是 0 但有记录没读到或缺价时不知道是多少，返回 nil，写「—」。
+    var knownTotal: Double? { total > 0 || !providers.contains { $0.gap != nil } ? total : nil }
+    /// 第几天的合计，规矩同 `knownTotal`。
+    func knownDay(_ i: Int) -> Double? {
+        let v = dayTotals.indices.contains(i) ? dayTotals[i] : 0
+        return v > 0 || !providers.contains { $0.unread || $0.unpriced[i] != nil } ? v : nil
+    }
+    /// 左栏和额度页的「今天」：没数完、没有记录、有记录没读到，都没有这个数。
+    var today: Double? { providers.isEmpty || unread ? nil : knownDay(dayLabels.count - 1) }
+    /// 圆环里放不下两段字，没读全时只写标记，时段看旁边的切换。
+    var ringName: String { unread ? L("部分未读取", "Some unread") : periodName }
+    /// 总额旁边的周期名；有记录没读到时在这里注明。
+    var periodName: String {
+        if unread { return period == .week ? L("近 7 天 · 部分未读取", "7 days · some unread") : L("本月 · 部分未读取", "Month · some unread") }
+        return period == .week ? L("近 7 天", "Last 7 days") : L("本月", "This month")
+    }
+    /// 没有金额可写时，积木里的那句话。
+    var emptyNote: String {
+        scanning ? L("正在统计", "Calculating") : unread ? L("部分记录未读取", "Some records unavailable") : L("暂无消费明细", "No spend data")
+    }
     /// 本月 25 根柱子算「多」：柱子变细、只在今天那根上写金额。
     var many: Bool { dayLabels.count > 10 }
 }
@@ -124,6 +154,25 @@ extension CostVM.Provider {
     /// 来源主色，和额度页一致：Claude 橙、Codex 蓝、Antigravity 紫。
     var colors: (Color, Color) { QuotaColors.provider(name) }
     var isZero: Bool { total <= 0 }
+    /// 金额里少算了什么；没少算为 nil。
+    var gap: String? {
+        if unread { return L("部分记录未读取", "Some records unavailable") }
+        let count = unpriced.values.reduce(0, +)
+        return count > 0 ? L("\(count) 条缺价未计", "\(count) unpriced") : nil
+    }
+    /// 合计；是 0 又少算了东西时不知道是多少，为 nil，写「—」。
+    var known: Double? { isZero && gap != nil ? nil : total }
+    /// 合计为 0 时代替模型明细的那句话。
+    var zeroNote: String { gap ?? L("这段时间没用", "No use in this period") }
+}
+
+extension Figure {
+    /// 花费的写法同 `init(money:)`；不知道是多少（nil）时写「—」，不写 0。给 `dollarColor` 时同 `init(amount:)`。
+    init(spend v: Double?, _ size: CGFloat, dollar: CGFloat = 0.6, dollarColor: Color? = nil, ink: Ink) {
+        guard let v else { self.init("—", size, weight: .heavy, ink: ink); return }
+        if let dollarColor { self.init(amount: v, size, dollar: dollar, dollarColor: dollarColor, ink: ink) }
+        else { self.init(money: v, size, dollar: dollar, ink: ink) }
+    }
 }
 
 /// 同一家里各模型的深浅：第一名满色，往后越来越淡。
@@ -166,8 +215,8 @@ struct CostPage: View {
         tx("Spend", T.Size.pageTitle).foregroundStyle(T.text).pageText()
         PeriodSwitch(active: vm.period, onSelect: onPeriod).pagePop().padding(.top, 10)
         RailDivider()
-        if !vm.providers.isEmpty {
-            SpendToday(value: vm.today)
+        if let today = vm.today {
+            SpendToday(value: today)
         }
         if let change = vm.weekChange {
             tx(L("本周比上周", "vs last week"), T.Size.railLabel, bold: false).foregroundStyle(T.text2).pageText().padding(.top, 18)
@@ -181,7 +230,7 @@ struct CostPage: View {
         if vm.providers.isEmpty {
             VStack(spacing: 18) {
                 Image(systemName: vm.scanning ? "hourglass" : "doc.text.magnifyingglass").font(.system(size: 44, weight: .semibold)).foregroundStyle(T.text2)
-                tx(vm.scanning ? L("正在统计本机的使用记录，第一次要几十秒…", "Counting local usage records — the first run takes a few seconds…") : L("本机没有找到 Claude Code、Codex 或 Antigravity 的使用记录", "No Claude Code, Codex or Antigravity usage records found on this Mac"),
+                tx(vm.scanning ? L("正在统计本机的使用记录，第一次要几十秒…", "Counting local usage records — the first run takes a few seconds…") : vm.unread ? vm.emptyNote : L("本机没有找到 Claude Code、Codex 或 Antigravity 的使用记录", "No Claude Code, Codex or Antigravity usage records found on this Mac"),
                    T.Size.railLabel, bold: false).foregroundStyle(T.text.opacity(0.85)).multilineTextAlignment(.center).lineSpacing(10)
             }
             .frame(width: Stage.cardsRight - Stage.cardsX, height: Stage.canvas.height)
@@ -207,6 +256,15 @@ struct SpendToday: View {
         let label = tx(L("今天", "Today"), T.Size.railLabel, bold: false).foregroundStyle(T.text2), figure = Figure(money: value, T.Size.railValue, ink: .flat(T.text))
         label.flowSpot(.todayLabel, .text(label))
         RollFigure(figure: figure) { $0.lineLimit(1).minimumScaleFactor(0.7) }.flowSpot(.today, .figure(figure, .leading))
+    }
+}
+
+/// 额度页、速览里「今天」的位置，还没数完时写「正在统计」，不写金额。
+struct SpendCounting: View {
+    var scale: CGFloat = 1
+    var body: some View {
+        tx(L("今天  正在统计", "Today  Calculating"), T.Size.railLabel * scale, bold: false)
+            .foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.7).pageText()
     }
 }
 

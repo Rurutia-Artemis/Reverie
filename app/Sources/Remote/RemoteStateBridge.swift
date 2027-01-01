@@ -141,8 +141,7 @@ final class RemoteStateBridge {
                                                                  showUsed: settings.quotaShowUsed, now: now)
         var status = "ok", reason: String?
         if case .unavailable(let text) = q.status { status = "unavailable"; reason = text }
-        // 安卓客户端（协议没变）只认 Claude / Codex，收到别的来源会按协议错误断开；Antigravity 只在 Mac 上显示。
-        let remoteProviders: Set<String> = ["Claude", "Codex"]
+        let remoteProviders = Self.remoteProviders
         // 安卓端最多收 6 张卡（旧总上限），多了会拒收整条消息；Mac 上每家 4 项可能超过，这里截到 6。
         let cards = q.cards.filter { remoteProviders.contains($0.provider) }.prefix(Self.remoteQuotaLimit).map { card -> RemoteQuota.Card in
             var c = RemoteQuota.Card(id: card.id, provider: card.provider, title: card.title, kind: "missing", colors: [])
@@ -164,23 +163,31 @@ final class RemoteStateBridge {
             updatedAt: qUpdated, providerUpdatedAt: providerUpdated, staleAfter: quota.staleAfter,
             stale: q.stale.filter { remoteProviders.contains($0.key) },
             problems: q.problems.filter { remoteProviders.contains($0.key) }, plans: q.plans.filter { remoteProviders.contains($0.key) }, showUsed: q.showUsed, now: now.timeIntervalSince1970)
-        var c = fixture ? Fixtures.cost() : CostVM()
-        if !fixture {
-            if let summary = cost.summary { c = CostVM.from(summary, updatedAt: cost.updatedAt, now: now) }
-            c.period = settings.costPeriod; c.scanning = cost.scanning; c.now = now
-        }
-        var days = fixture ? [20260919,20260920,20260921,20260922,20260923,20260924,20260925] : cost.summary?.days ?? []
-        if days.count != c.dayLabels.count { days = [] }
-        let costMessage = RemoteCost(providers: c.providers.filter { remoteProviders.contains($0.name) }.map { provider in
-            RemoteCost.Provider(name: provider.name, models: provider.models.map { model in
-                RemoteCost.Model(id: model.id, name: model.name, usd: model.usd, tokens: model.tokens,
-                                 colors: [Self.hex(model.colors.0), Self.hex(model.colors.1)])
-            }, daily: provider.daily, total: provider.total)
-        }, period: c.period.rawValue, days: days, dayLabels: c.dayLabels, updatedMinutes: c.updatedMinutes,
-            updatedAt: fixture ? now.addingTimeInterval(-120).timeIntervalSince1970 : cost.updatedAt?.timeIntervalSince1970,
-            scanning: c.scanning, now: now.timeIntervalSince1970)
+        let costMessage = fixture
+            ? Self.costMessage(Fixtures.cost(), days: Array(20260919...20260925), updatedAt: now.addingTimeInterval(-120))
+            : Self.costMessage(cost.result(at: now), period: settings.costPeriod, now: now)
         return [.appearance(appearance), .music(musicMessage), .lyrics(lyrics), .artwork(artwork), .quota(quotaMessage), .cost(costMessage)]
     }
+    /// 手机的消费消息：和副屏同一份数完的结果，没有就发「正在统计」。
+    static func costMessage(_ result: SpendResult?, period: CostPeriod, now: Date) -> RemoteCost {
+        costMessage(CostVM.make(result, period: period, now: now), days: result?.period(period).summary.days ?? [], updatedAt: result?.finishedAt)
+    }
+    private static func costMessage(_ c: CostVM, days: [Int], updatedAt: Date?) -> RemoteCost {
+        let sent = c.providers.filter { remoteProviders.contains($0.name) }, known = sent.filter { $0.known != nil }
+        // 协议没有「没读到」「缺价」的写法：有记录没读到，或两家都不知道是多少时，按「正在统计」发，不发偏低的金额和假的 0。
+        let unread = sent.isEmpty ? c.unread : sent.contains(where: \.unread)
+        let counting = c.scanning || unread || (known.isEmpty && !sent.isEmpty)
+        return RemoteCost(providers: counting ? [] : known.map { provider in
+            RemoteCost.Provider(name: provider.name, models: provider.models.map { model in
+                RemoteCost.Model(id: model.id, name: model.name, usd: model.usd, tokens: model.tokens,
+                                 colors: [hex(model.colors.0), hex(model.colors.1)])
+            }, daily: provider.daily, total: provider.total)
+        }, period: c.period.rawValue, days: counting || sent.isEmpty ? [] : days, dayLabels: counting || sent.isEmpty ? [] : c.dayLabels,
+            updatedMinutes: counting ? nil : c.updatedMinutes, updatedAt: counting ? nil : updatedAt?.timeIntervalSince1970,
+            scanning: counting, now: c.now.timeIntervalSince1970)
+    }
+    /// 安卓客户端（协议没变）只认 Claude / Codex，收到别的来源会按协议错误断开；Antigravity 只在 Mac 上显示。
+    private static let remoteProviders: Set<String> = ["Claude", "Codex"]
     static let remoteQuotaLimit = 6
 
     private static func hex(_ color: Color) -> String {

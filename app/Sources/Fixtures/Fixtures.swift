@@ -152,8 +152,15 @@ enum Fixtures {
     static let codexResets = QuotaCard(id: "codex.resets", provider: "Codex", title: L("重置", "Resets"), value: .balance(amount: 1, unit: L("可用次数", "Available")))
 
     /// 消费页设计稿用的示意数字（不是真实花费）。
+    /// REVERIE_COST_STATE=counting|unread|empty 看没有金额时的样子：还没数完、Codex 没读到、一条记录也没有。
+    private static let costState = ProcessInfo.processInfo.environment["REVERIE_COST_STATE"]
+    static var todayCost: Double? { costState == nil ? 54.2 : nil }
+    static var costCounting: Bool { costState == "counting" }
+
     static func cost(month: Bool = false) -> CostVM {
+        if costCounting { return .make(nil, period: month ? .month : .week, now: now) }
         var vm = CostVM()
+        if costState == "empty" { vm.period = month ? .month : .week; vm.now = now; return vm }
         vm.now = now
         vm.updatedMinutes = 2
         vm.period = month ? .month : .week
@@ -190,6 +197,10 @@ enum Fixtures {
                 return .init(name: p.name, models: p.models.map { .init(id: $0.id, name: $0.name, usd: $0.usd * f, tokens: Int(Double($0.tokens) * f), colors: $0.colors) },
                              daily: wave.enumerated().map { i, w in i == wave.count - 1 ? p.daily.last ?? 0 : w * top * k })
             }
+        }
+        if costState == "unread" {
+            vm.unread = true; vm.weekChange = nil
+            vm.providers = vm.providers.map { $0.name == "Codex" ? .init(name: $0.name, models: [], daily: $0.daily.map { _ in 0 }, unread: true) : $0 }
         }
         return vm
     }
@@ -449,7 +460,7 @@ enum FixtureRenderer {
             }
             view = AnyView(CostPage(vm: vm, style: Fixtures.costStyle, onSelectPage: { _ in }))
         default:
-            view = AnyView(QuotaPage(vm: Fixtures.quota(scene), onSelectPage: { _ in }, todayCost: 54.2))
+            view = AnyView(QuotaPage(vm: Fixtures.quota(scene), onSelectPage: { _ in }, todayCost: Fixtures.todayCost, costCounting: Fixtures.costCounting))
         }
         return view
     }
@@ -472,7 +483,7 @@ enum FixtureRenderer {
                 vm.providers = vm.providers.map { $0.name == "Antigravity" ? .init(name: $0.name, models: [], daily: $0.daily.map { _ in 0 }) : $0 }
             }
             return vm
-        }, costStyle: Fixtures.costStyle, todayCost: 54.2)
+        }, costStyle: Fixtures.costStyle, todayCost: Fixtures.todayCost)
         let names = scene == .quotaCN ? ["Usage"] : layout.pages.enumerated().map { $0.element.title(at: $0.offset) }
         return AnyView(ZStack {
             GridBoardView(page: page, engine: MagneticGridEngine(grid: grid, canvas: canvas), data: data)

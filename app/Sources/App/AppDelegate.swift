@@ -76,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         quota.start()
         cost.setSpendAccounts(settings.spendAccounts)
         cost.setSpendFolders(settings.spendFolders)
-        cost.start(period: settings.costPeriod)
+        cost.start()
 
         app.repin = { [weak self] in self?.send(.repin) }
         app.displaysChanged = { [weak self] in self?.refreshTarget() }
@@ -133,7 +133,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.$coverTint.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.music.rebuildBackdrop() } }.store(in: &bag)
         settings.$spendAccounts.dropFirst().sink { [weak self] in self?.cost.setSpendAccounts($0) }.store(in: &bag)
         settings.$spendFolders.dropFirst().sink { [weak self] in self?.cost.setSpendFolders($0) }.store(in: &bag)
-        settings.$costPeriod.dropFirst().sink { [weak self] p in self?.cost.setPeriod(p) }.store(in: &bag)
         quota.planOverrides = [.claude: settings.claudePlanLabel, .codex: settings.codexPlanLabel, .antigravity: settings.antigravityPlanLabel]
         settings.$antigravityPlanLabel.dropFirst().sink { [weak self] v in self?.quota.planOverrides[.antigravity] = v }.store(in: &bag)
         settings.$claudePlanLabel.dropFirst().sink { [weak self] v in self?.quota.planOverrides[.claude] = v }.store(in: &bag)
@@ -576,11 +575,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         quota.start()
         cost.setSpendAccounts(settings.spendAccounts)
         cost.setSpendFolders(settings.spendFolders)
-        cost.start(period: settings.costPeriod)
+        cost.start()
         // 消费页（和额度页左栏的「今天 $xx」）第一次要扫完本机记录才有数；额度页要等三个命令行都回来。最多等 15 分钟。
         let deadline = Date().addingTimeInterval(900)
         @MainActor func render() {
-            let waitCost = settings.page != .music && cost.summary == nil
+            let waitCost = settings.page != .music && cost.result(at: Date()) == nil
             let waitQuota = settings.page == .quota && quota.snapshot == nil
             if waitCost || waitQuota, Date() < deadline {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { render() }

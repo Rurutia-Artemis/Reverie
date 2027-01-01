@@ -63,6 +63,7 @@ struct BoardRenderData {
     var cost: (CostPeriod?) -> CostVM
     var costStyle: CostStyle = .ring
     var coverStyle: CoverStyle = .fullBleed
+    /// 工作台示例单给一个「今天」；真上屏时不给，都从 `cost` 取。
     var todayCost: Double?
     var showCost: () -> Void = {}
     var setPeriod: (CostPeriod) -> Void = { _ in }
@@ -263,7 +264,7 @@ private struct BoardStatusWidget: View {
         let cost = data.cost(nil)
         let spend = role == .cost
         // 消费页原版左栏写消费数据自己的「今天」；其他页和原版额度页一样用传进来的今天花费。
-        let today = spend ? (cost.providers.isEmpty ? nil : cost.today) : data.todayCost ?? (cost.providers.isEmpty ? nil : cost.today)
+        let today = spend ? cost.today : data.todayCost ?? cost.today
         let title = config.customTitle.flatMap { $0.isEmpty ? nil : $0 }
             ?? (role == .quota ? "Usage" : spend ? "Spend" : L("今日速览", "Today"))
         let stale = status.stale.values.max()
@@ -305,6 +306,8 @@ private struct BoardStatusWidget: View {
                     }
                     .buttonStyle(PressStyle())
                 }
+            } else if config.showTodayCost, cost.scanning {
+                SpendCounting().frame(maxWidth: 204, alignment: .leading).frame(height: 48)
             }
             if config.showCostPeriodAndDelta, let change = cost.weekChange {
                 tx(L("本周比上周", "vs last week"), T.Size.railLabel, bold: false).foregroundStyle(T.text2).pageText().padding(.top, 18)
@@ -322,7 +325,7 @@ private struct BoardStatusWidget: View {
     @ViewBuilder private var stackBody: some View {
         let status = data.quota(nil)
         let cost = data.cost(nil)
-        let today = data.todayCost ?? (cost.providers.isEmpty ? nil : cost.today)
+        let today = data.todayCost ?? cost.today
         let title = config.customTitle.flatMap { $0.isEmpty ? nil : $0 }
             ?? (role == .quota ? "Usage" : role == .cost ? "Spend" : L("今日速览", "Today"))
         let container = horizontal
@@ -375,6 +378,8 @@ private struct BoardStatusWidget: View {
                     .lineLimit(1)
                 }
                 .buttonStyle(PressStyle())
+            } else if config.showTodayCost, cost.scanning {
+                SpendCounting(scale: horizontal ? 1 : min(1, max(0.62, size.width / 235)))
             }
         }
         .padding(.horizontal, T.Board.compactInset)

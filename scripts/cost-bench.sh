@@ -4,6 +4,7 @@
 #   bash scripts/cost-bench.sh --freeze <快照目录> [MB]          把本机记录冻结成一份快照（同盘 APFS 克隆，不占空间），前后版本对照都扫它；
 #                                                              给了 MB 就只挑扫描范围内最近改过的记录，凑到这么多为止（让占内存的旧版也能跑完）
 #   bash scripts/cost-bench.sh --snapshot <快照目录> <out.tsv>   扫冻结快照
+#   bash scripts/cost-bench.sh --app <快照目录> <out.tsv> [秒]    照 App 第一次统计的档位和存进度的办法扫；给了秒数就在那时中断，再从存下的进度接着扫完
 #   bash scripts/cost-bench.sh --two-step <快照目录> <out.tsv>   在快照的一次性副本里把最近改过的 40 个记录文件截掉后半（含半行），
 #                                                              扫一次；补全后在旧缓存上增量扫第二次。快照本身不动，副本用完删掉
 set -euo pipefail
@@ -40,6 +41,9 @@ case "${1:-}" in
     date > "$snap/$MARK"; echo "快照：$snap"; du -sh "$snap" ;;
   --snapshot)
     snapshot "$2"; build; "$B/bench" "$2" "$3" ;;
+  --app)
+    snapshot "$2"; build; progress=$(mktemp -d "${TMPDIR:-/tmp}/cost-bench.XXXXXX"); trap 'rm -rf "$progress"' EXIT
+    "$B/bench" --app "$2" "$3" "$progress/cost-progress.json" ${4:+"$4"} ;;
   --two-step)
     snapshot "$2"; out=$3; build
     real=$(cd "$2" && pwd -P); work="$real.work-$$"; [ -e "$work" ] && { echo "已存在：$work" >&2; exit 1; }

@@ -327,9 +327,12 @@ enum CostParse {
     static let tokyo = TimeZone(identifier: "Asia/Tokyo") ?? .current
     /// 默认跟随系统当前时区；单元测试与离屏固定数据出图可临时覆盖。
     nonisolated(unsafe) static var timeZone: TimeZone = .autoupdatingCurrent
+    /// 一轮统计从头到尾只用开始时的时区：扫到一半系统换了时区，也不会把两种日期混在一份结果里。
+    @TaskLocal static var fixedZone: TimeZone?
+    static var zone: TimeZone { fixedZone ?? timeZone }
 
     static func dayKey(_ d: Date) -> Int {
-        var c = Calendar(identifier: .gregorian); c.timeZone = timeZone
+        var c = Calendar(identifier: .gregorian); c.timeZone = zone
         let p = c.dateComponents([.year, .month, .day], from: d)
         return (p.year ?? 0) * 10000 + (p.month ?? 0) * 100 + (p.day ?? 0)
     }
@@ -554,7 +557,7 @@ struct CostSummary: Equatable {
 
     /// 从所有文件的行里算出一个周期的汇总。
     static func build(rows: [CostRow], period: CostPeriod, now: Date) -> CostSummary {
-        var c = Calendar(identifier: .gregorian); c.timeZone = CostParse.timeZone
+        var c = Calendar(identifier: .gregorian); c.timeZone = CostParse.zone
         let today = c.startOfDay(for: now)
         let first: Date
         switch period {
@@ -593,7 +596,7 @@ struct CostSummary: Equatable {
     }
 }
 
-/// 左栏要的几个合计：今天（额度页）、本周比上周（消费页）。三家加在一起。
+/// 左栏要的几个合计：今天（额度页）、本周比上周（消费页）。三家加在一起。只用来拼 `SpendResult`，界面不直接读。
 struct CostTotals: Equatable {
     var today = 0.0
     var last7 = 0.0       // 含今天的最近 7 天
@@ -605,7 +608,7 @@ struct CostTotals: Equatable {
     var weekChange: Double? { prev7 > 0 ? last7 / prev7 - 1 : nil }
 
     static func build(rows: [CostRow], now: Date) -> CostTotals {
-        var c = Calendar(identifier: .gregorian); c.timeZone = CostParse.timeZone
+        var c = Calendar(identifier: .gregorian); c.timeZone = CostParse.zone
         let today = c.startOfDay(for: now)
         func key(_ offset: Int) -> Int { CostParse.dayKey(c.date(byAdding: .day, value: offset, to: today) ?? today) }
         let todayKey = key(0), last7From = key(-6), prev7From = key(-13)
