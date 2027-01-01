@@ -132,6 +132,7 @@
 
 ## 界面证据
 
-- 适配拼图（电脑窗口）：docs/evidence/new-user-guide/guide.jpg
+- 适配拼图（电脑窗口）：docs/evidence/time-card/states-16x9.jpg
+- 四步引导：docs/evidence/new-user-guide/guide.jpg
 - 时间卡四个主题：docs/evidence/time-card/themes.jpg
 - 每种没有金额的状态：docs/evidence/time-card/states-2304x528.jpg
