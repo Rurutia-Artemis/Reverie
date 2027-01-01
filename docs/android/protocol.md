@@ -197,11 +197,22 @@ cards 每项：`id:String`（稳定项 ID）、`provider:String`（Claude/Codex�
 
 ### cost
 
-数据按 `CostVM.from` 的分组与排名生成，金额是本机会话按 API 价格的美元折算，不是订阅账单。
+数据来自 `CostStore.result(at:)`，和 Mac 副屏、设置页是同一份整轮数完的结果，经 `CostVM.make` 分组排名；金额是本机会话按 API 价格的美元折算，不是订阅账单。
+
+只有三种状态，不发数到一半的金额：
+
+| 状态 | scanning | providers | days / dayLabels | updatedMinutes / updatedAt |
+|---|---|---|---|---|
+| 正在统计 | true | [] | [] | 不带 |
+| 数完，有金额 | false | 有内容 | 对齐 | 有 |
+| 数完，没有记录 | false | [] | [] | 有 |
+
+- 正在统计：启动后还没数完、换了记录文件夹、换了系统时区、过了零点还没重新数完。平时后台重新数时照发上一份结果，`scanning` 仍是 false。
+- 协议没有「没读到」的写法：Claude 或 Codex 有记录没读到时也发「正在统计」，不发偏低的金额；这两家都没有记录、Antigravity 又没读到时也一样。要发的任何一天或合计，只有查不到价格的用量、算不出一分钱时，整条也发「正在统计」，不发成 0，也不单独去掉那一家。和 Mac 写「—」用的是同一个判断（`Spend.known`）；Mac 写得出数的，手机收到同一个数。
 
 | 字段 | 类型 | 含义 |
 |---|---|---|
-| providers | Array | 来源卡片，保留显示顺序；无数据 [] |
+| providers | Array | 来源卡片，保留显示顺序；正在统计或没有记录时 [] |
 | providers[].name | String | Claude / Codex |
 | providers[].models | Array | 按金额降序，最多 4 项，多余合为「其他」 |
 | models[].id / name | String | 模型稳定 ID / 显示名 |
@@ -211,15 +222,16 @@ cards 每项：`id:String`（稳定项 ID）、`provider:String`（Claude/Codex�
 | providers[].daily | Array<Double> | 从周期开始到今天每天的美元折算金额，含零日；与 days/dayLabels 对齐 |
 | providers[].total | Double | models[].usd 总和，美元 |
 | period | String | `week`（近7天） / `month`（本月到今天），跟随 Mac 当前选项 |
-| days | Array<Int> | 东京时区的 YYYYMMDD 日期键，完整数组；无数据 [] |
+| days | Array<Int> | Mac 系统时区的 YYYYMMDD 日期键，完整数组；无数据 [] |
 | dayLabels | Array<String> | 与 daily/days 一一对应，空字符串表示该日不标字；末项「今天」 |
-| updatedMinutes? | Int | 最近更新距 now 分钟，未知为空 |
-| updatedAt? | Double | 最近扫描完成时刻 Unix 秒，未知为空 |
-| scanning | Bool | 首次扫描且无结果时 true |
+| updatedMinutes? | Int | 这份结果数完距 now 的分钟数；正在统计时不带 |
+| updatedAt? | Double | 这份结果数完的时刻，Unix 秒；正在统计时不带 |
+| scanning | Bool | 还没有能显示的结果时 true，此时不带任何金额 |
 | now | Double | VM 计算时刻 Unix 秒 |
 
 ```json
 {"type":"cost","v":1,"providers":[{"name":"Claude","models":[{"id":"opus55","name":"Opus 5.5","usd":1.25,"tokens":123000,"colors":["#FF5A36FF","#FF9A6EFF"]}],"daily":[0,0,0,0,0,0,1.25],"total":1.25}],"period":"week","days":[20260919,20260920,20260921,20260922,20260923,20260924,20260925],"dayLabels":["周六","周日","周一","周二","周三","周四","今天"],"updatedMinutes":2,"updatedAt":1790297880,"scanning":false,"now":1790298000}
+{"type":"cost","v":1,"providers":[],"period":"week","days":[],"dayLabels":[],"scanning":true,"now":1790298000}
 ```
 
 ## 调试

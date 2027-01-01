@@ -10,8 +10,7 @@ enum SpendIdentity {
 
 struct SpendAccount: Identifiable, Equatable {
     let id: String
-    let usd: Double
-    let unpriced: Int
+    let spend: Spend
     let label: String
 }
 
@@ -77,30 +76,47 @@ extension CostStore {
         }
     }
 
-    static func breakdown(_ cache: Cache, days: [Int]) -> [CostProvider: [SpendAccount]] {
-        struct Amount { var usd = 0.0; var missing = 0 }
-        var amounts = [CostProvider: [String: Amount]]()
+    static func breakdown(_ cache: Cache, days: [Int], unread: Set<CostProvider>) -> [CostProvider: [SpendAccount]] {
+        var amounts = [CostProvider: [String: Spend]]()
         let range = Set(days)
-        for (path, file) in cache.files {
+        // 按路径排好再加：同一份缓存每次加出来的金额一分不差。
+        for path in cache.files.keys.sorted() {
+            guard let file = cache.files[path] else { continue }
             for row in file.spend.credited ?? file.rows where range.contains(row.day) {
-                amounts[row.provider, default: [:]][row.accountID ?? "unknown", default: Amount()].usd += row.usd
+                amounts[row.provider, default: [:]][row.accountID ?? "unknown", default: Spend()].usd += row.usd
             }
-            let missing = file.spend.creditedMissing ?? file.spend.missing
-            guard !missing.isEmpty else { continue }
-            let provider: CostProvider = path.hasSuffix(".db") ? .antigravity :
-                (file.sourceRoot?.hasSuffix("/projects") == true ? .claude : .codex)
+            let (provider, missing) = unpriced(file, at: path)
             for (id, dates) in missing {
                 for (day, count) in dates where range.contains(day) {
-                    amounts[provider, default: [:]][id, default: Amount()].missing += count
+                    amounts[provider, default: [:]][id, default: Spend()].unpriced += count
                 }
             }
         }
-        return amounts.mapValues { group in
-            group.keys.sorted().map { id in
-                let amount = group[id]!
-                return SpendAccount(id: id, usd: amount.usd, unpriced: amount.missing, label: id.prefix(6).uppercased())
+        var out = [CostProvider: [SpendAccount]]()
+        for (provider, group) in amounts {
+            out[provider] = group.keys.sorted().map { id in
+                SpendAccount(id: id, spend: group[id]! + Spend(unread: unread.contains(provider)), label: id.prefix(6).uppercased())
             }
         }
+        return out
+    }
+
+    /// 一份文件里没有价格的请求：账号 → 哪一天 → 几条。
+    private static func unpriced(_ file: FileState, at path: String) -> (CostProvider, [String: [Int: Int]]) {
+        (path.hasSuffix(".db") ? .antigravity : file.sourceRoot?.hasSuffix("/projects") == true ? .claude : .codex,
+         file.spend.creditedMissing ?? file.spend.missing)
+    }
+
+    /// 所选账号没有价格的请求：哪一天有几条。
+    static func unpriced(_ cache: Cache, selection: [String: String]) -> [CostProvider: [Int: Int]] {
+        var out = [CostProvider: [Int: Int]]()
+        for (path, file) in cache.files {
+            let (provider, missing) = unpriced(file, at: path), chosen = selection[provider.rawValue]
+            for (id, dates) in missing where chosen == nil || chosen == id {
+                for (day, count) in dates { out[provider, default: [:]][day, default: 0] += count }
+            }
+        }
+        return out
     }
 
     /// 先认领独立账号目录和 Orca 记录，再认领默认目录。不同配置根之间按请求 ID

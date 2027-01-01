@@ -292,19 +292,22 @@ struct BoardSpendTotal: View {
 
     @ViewBuilder private var compactBody: some View {
         let diameter = min(300, size.width * 0.68, size.height * 0.70)
-        ZStack {
-            if showRing && diameter >= 116 && !vm.providers.isEmpty {
+        if vm.providers.isEmpty {
+            tx(vm.emptyNote, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(2).minimumScaleFactor(0.75)
+                .multilineTextAlignment(.center).pageText().padding(.horizontal, T.Board.compactInset)
+        } else { ZStack {
+            if showRing && diameter >= 116 {
                 CostTotalRing(providers: vm.providers, radius: diameter / 2, line: min(36, diameter * 0.13))
             }
             VStack(spacing: 5) {
-                let figure = Figure(money: vm.total, min(T.Size.costTotal, max(T.Size.railValue, diameter * 0.30)), ink: costLeadInk(vm))
+                let figure = Figure(spend: vm.knownTotal, min(T.Size.costTotal, max(T.Size.railValue, diameter * 0.30)), ink: costLeadInk(vm))
                 RollFigure(figure: figure, align: .center) { $0.lineLimit(1).minimumScaleFactor(0.55) }
                     .flowSpot(.total, .figure(figure, .center))
-                RollLine(line: vm.periodName) { tx($0, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.75) }.pagePop()
+                RollLine(line: showRing && diameter >= 116 ? vm.ringName : vm.periodName) { tx($0, T.Size.meta, bold: false).foregroundStyle(T.text2).lineLimit(1).minimumScaleFactor(0.75) }.pagePop()
             }
             .padding(.horizontal, T.Board.compactInset)
             .frame(width: showRing && diameter >= 116 ? diameter * 0.89 : size.width)
-        }
+        } }
     }
 }
 
@@ -340,7 +343,7 @@ struct BoardSpendDetail: View {
         let fit = DeskFit(size: size)
         return VStack(alignment: .leading, spacing: T.Board.spacing) {
             if vm.providers.isEmpty {
-                tx(vm.scanning ? L("正在统计", "Calculating") : L("暂无消费明细", "No spend data"), T.Size.meta, bold: false)
+                tx(vm.emptyNote, T.Size.meta, bold: false)
                     .foregroundStyle(T.text2).pageText().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if !compact, size.height < 290, style != .trend {
                 lanes
@@ -387,7 +390,7 @@ struct BoardSpendDetail: View {
                     HStack(alignment: .firstTextBaseline) {
                         tx(p.name, T.Size.meta).foregroundStyle(p.isZero ? T.text2 : T.text).lineLimit(1).minimumScaleFactor(0.7)
                         Spacer(minLength: 8)
-                        RollFigure(figure: Figure(money: p.total, T.Size.name, ink: costProviderInk(p)), align: .trailing) { $0.fixedSize() }
+                        RollFigure(figure: Figure(spend: p.known, T.Size.name, ink: costProviderInk(p)), align: .trailing) { $0.fixedSize() }
                     }
                     .frame(height: 32).pageText()
                     RollingValue(value: p.total / top) { GlowBar(fraction: $0, colors: p.colors, height: 7) }
@@ -405,7 +408,7 @@ struct BoardSpendDetail: View {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 name.lineLimit(1).minimumScaleFactor(0.6).flowSpot(.name(provider.name), .text(name))
                 Spacer(minLength: 10)
-                RollFigure(figure: Figure(money: provider.total, stacked ? T.Size.bigNumber : T.Size.railValue2, ink: costProviderInk(provider)), align: .trailing) { $0.lineLimit(1).fixedSize() }.pageText()
+                RollFigure(figure: Figure(spend: provider.known, stacked ? T.Size.bigNumber : T.Size.railValue2, ink: costProviderInk(provider)), align: .trailing) { $0.lineLimit(1).fixedSize() }.pageText()
             }
             if showModels {
                 ForEach(provider.models.prefix(4)) { model in

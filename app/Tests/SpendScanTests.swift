@@ -53,15 +53,15 @@ private func testGrowingSpendCopies() throws {
                            folders: includeProfile ? [folder] : [], dynamicPrices: [:])
         }
         func check(_ result: CostStore.ScanResult, batches: Int, stage: String) {
-            let report = CostStore.publication(result.cache, period: .week, now: now)
-            let accounts = CostStore.breakdown(result.cache, days: report.summary.days)[provider] ?? []
-            let models = report.summary.providers.first { $0.provider == provider }!.models
+            let report = publishedSpend(result.cache, now: now)
+            let accounts = report.period(.week).accounts[provider] ?? []
+            let models = report.period(.week).summary.providers.first { $0.provider == provider }!.models
             let expected = batches == 1 ? 1.0 : 3.0
             let label = "\(provider) \(stage)"
-            expectEqual(report.totals.today, expected, label + ": shared history charged once")
+            expectEqual(report.totals.today.known, expected, label + ": shared history charged once")
             expectEqual(models.reduce(0) { $0 + $1.requests }, batches, label + ": priced requests")
-            expectEqual(accounts.reduce(0) { $0 + $1.usd }, expected, label + ": account sum")
-            expectEqual(accounts.reduce(0) { $0 + $1.unpriced }, batches, label + ": unpriced requests, not model count")
+            expectEqual(accounts.reduce(0) { $0 + $1.spend.usd }, expected, label + ": account sum")
+            expectEqual(accounts.reduce(0) { $0 + $1.spend.unpriced }, batches, label + ": unpriced requests, not model count")
         }
         let initial = scan(.init())
         expectEqual(initial.cache.files.count, 2, "both JSONL copies are cached")
@@ -78,16 +78,16 @@ private func testGrowingSpendCopies() throws {
         expectTrue(incremental.incompleteRoots.isEmpty && cold.incompleteRoots.isEmpty, "both roots still readable")
         check(incremental, batches: 2, stage: "incremental")
         check(cold, batches: 2, stage: "cold")
-        expectEqual(CostStore.publication(incremental.cache, period: .week, now: now).summary,
-                    CostStore.publication(cold.cache, period: .week, now: now).summary,
+        expectEqual(publishedSpend(incremental.cache, now: now).period(.week).summary,
+                    publishedSpend(cold.cache, now: now).period(.week).summary,
                     "shared JSONL prefix reconciles identically after a cold scan")
         let saved = try JSONDecoder().decode(CostStore.Cache.self, from: JSONEncoder().encode(incremental.cache))
         let peer = provider == .claude ? original : copy
         try (batch(1) + batch(3)).write(to: peer)
         let fork = scan(saved)
-        let combined = CostStore.publication(fork.cache, period: .week, now: now)
-        expectEqual(combined.totals.today, 6, "both copies can grow without charging shared history twice")
-        expectEqual(CostStore.breakdown(fork.cache, days: combined.summary.days)[provider]?.reduce(0) { $0 + $1.unpriced }, 3,
+        let combined = publishedSpend(fork.cache, now: now)
+        expectEqual(combined.totals.today.known, 6, "both copies can grow without charging shared history twice")
+        expectEqual(combined.period(.week).accounts[provider]?.reduce(0) { $0 + $1.spend.unpriced }, 3,
                     "forked history preserves each new unpriced request")
         try batch(1).write(to: peer)
         try fm.moveItem(at: mounted, to: home.appendingPathComponent("offline"))
@@ -133,9 +133,9 @@ private func testOrcaSpendRoots() throws {
             return CostStore.scan(from: cache, home: home.path, now: now, dynamicPrices: prices)
         }
         func check(_ cache: CostStore.Cache, usd: Double, requests: Int) {
-            let report = CostStore.publication(cache, period: .week, now: now)
-            expectEqual(report.totals.today, usd, "AGY totals count shared requests once")
-            let agy = report.summary.providers.first { $0.provider == .antigravity }!
+            let report = publishedSpend(cache, now: now)
+            expectEqual(report.totals.today.known, usd, "AGY totals count shared requests once")
+            let agy = report.period(.week).summary.providers.first { $0.provider == .antigravity }!
             expectEqual(agy.total, usd, "AGY models agree with totals")
             expectEqual(agy.models.reduce(0) { $0 + $1.requests }, requests, "AGY priced request count")
         }
@@ -162,8 +162,8 @@ private func testOrcaSpendRoots() throws {
         let repriced = scan(added.cache, rate: 7)
         check(repriced.cache, usd: 19, requests: 5)
         let full = scan(.init(), rate: 7)
-        expectEqual(CostStore.publication(repriced.cache, period: .week, now: now).summary,
-                    CostStore.publication(full.cache, period: .week, now: now).summary,
+        expectEqual(publishedSpend(repriced.cache, now: now).period(.week).summary,
+                    publishedSpend(full.cache, now: now).period(.week).summary,
                     "incremental pricing and deduplication agree with a cold scan")
         // Remove each copy in turn so the test is independent of which source wins the tie.
         let parked = home.appendingPathComponent("parked.db")
@@ -208,14 +208,14 @@ private func testSeparateSpendFolders() throws {
     let result = CostStore.scan(from: .init(), home: home.path, now: now, folders: [a, b], dynamicPrices: [:])
     expectTrue(result.incompleteRoots.isEmpty, "explicit folders and both Codex subdirectories are readable")
     func total(_ selection: [String: String]) -> Double {
-        CostStore.publication(result.cache, period: .week, now: now, selection: selection).totals.today
+        publishedSpend(result.cache, now: now, selection: selection).totals.today.usd
     }
     expectEqual(total([:]), 9, "all folders combined")
     expectEqual(total(["claude": a.id]), 8, "Claude selection does not affect Codex")
     expectEqual(total(["claude": a.id, "codex": b.id]), 7, "both explicit folders including archived sessions")
     expectEqual(total(["claude": "unknown", "codex": "unknown"]), 2, "unattributed usage stays separate")
     let removed = CostStore.scan(from: result.cache, home: home.path, now: now, folders: [], dynamicPrices: [:])
-    expectEqual(CostStore.publication(removed.cache, period: .week, now: now).totals.today, 2,
+    expectEqual(publishedSpend(removed.cache, now: now).totals.today.known, 2,
                 "removing folders also retires their cached charges")
 }
 
@@ -243,7 +243,7 @@ private func testDisconnectedFork() throws {
         CostStore.scan(from: cache, home: home.path, now: now, folders: folders, dynamicPrices: [:])
     }
     func amount(_ scan: CostStore.ScanResult) -> Double {
-        CostStore.publication(scan.cache, period: .week, now: now).totals.today
+        publishedSpend(scan.cache, now: now).totals.today.usd
     }
     let initial = scan(.init())
     expectEqual(amount(initial), 3, "shared fork before disconnect")
@@ -280,8 +280,8 @@ private func testDetachedThirdCopy() throws {
         CostStore.scan(from: cache, home: home.path, now: now, folders: folders, dynamicPrices: [:])
     }
     func check(_ scan: CostStore.ScanResult, _ label: String) {
-        let publication = CostStore.publication(scan.cache, period: .week, now: now)
-        expectEqual(publication.totals.today, 3, label)
+        let publication = publishedSpend(scan.cache, now: now)
+        expectEqual(publication.totals.today.known, 3, label)
     }
     let initial = scan(.init())
     check(initial, "three copies share line 1")
@@ -322,7 +322,7 @@ private func testLegacyCopyStateRebuilds() throws {
     func scan(_ cache: CostStore.Cache, _ names: [String]) -> CostStore.ScanResult {
         CostStore.scan(from: cache, home: home.path, now: now, folders: folders(names), dynamicPrices: [:])
     }
-    func today(_ r: CostStore.ScanResult) -> Double { CostStore.publication(r.cache, period: .week, now: now).totals.today }
+    func today(_ r: CostStore.ScanResult) -> Double { publishedSpend(r.cache, now: now).totals.today.usd }
     func legacyCache() -> CostStore.Cache {
         var legacy = scan(.init(), ["a", "b"]).cache
         for key in legacy.files.keys {
@@ -360,7 +360,7 @@ private func testComparisonRaceNotCached() throws {
     func scan(_ cache: CostStore.Cache, hook: @escaping (URL) -> Void = { _ in }) -> CostStore.ScanResult {
         CostStore.scan(from: cache, home: home.path, now: now, folders: folders, dynamicPrices: [:], beforeJSONLCommit: hook)
     }
-    func today(_ r: CostStore.ScanResult) -> Double { CostStore.publication(r.cache, period: .week, now: now).totals.today }
+    func today(_ r: CostStore.ScanResult) -> Double { publishedSpend(r.cache, now: now).totals.today.usd }
     var hit = false
     let raced = scan(.init()) { url in
         guard url.path.hasSuffix("/b/projects/copy.jsonl"), !hit else { return }
@@ -389,7 +389,7 @@ private func testComparisonRestoreNotCached() throws {
     func scan(_ cache: CostStore.Cache, hook: @escaping (URL) -> Void = { _ in }) -> CostStore.ScanResult {
         CostStore.scan(from: cache, home: home.path, now: now, folders: folders, dynamicPrices: [:], beforeJSONLCommit: hook)
     }
-    func today(_ r: CostStore.ScanResult) -> Double { CostStore.publication(r.cache, period: .week, now: now).totals.today }
+    func today(_ r: CostStore.ScanResult) -> Double { publishedSpend(r.cache, now: now).totals.today.usd }
     var rewritten = false, restored = false
     let raced = scan(.init()) { url in
         guard url.path.hasSuffix("/b/projects/copy.jsonl"), !rewritten else { return }

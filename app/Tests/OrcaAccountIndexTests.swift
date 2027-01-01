@@ -90,34 +90,35 @@ func runOrcaAccountIndexTests() {
         executeTestSQLite(db, agyInsert(10, model: "gemini-9.9-neon", step: "9"))
     }
     let result = CostStore.scan(from: .init(), home: home.path, now: date, dynamicPrices: [:])
-    let store = CostStore()
+    let store = testCostStore()
     expectTrue(store.applyScanResult(result, generation: 0, expectedTimeZone: CostParse.timeZone.identifier, now: date), "mixed account scan applied")
-    expectEqual(store.totals?.today, 9, "all accounts include unassigned")
-    expectEqual(store.accounts[.antigravity]?.count, 3, "two accounts plus unassigned")
-    expectEqual(store.accounts[.antigravity]?.first { $0.id == b }?.unpriced, 1, "unknown rate attached to the right account")
-    store.setSpendAccounts(["antigravity": b], now: date)
-    expectEqual(store.totals?.today, 3, "switch without rescanning")
-    expectEqual(store.accounts[.antigravity]?.count, 3, "other accounts remain selectable")
+    func week() -> SpendResult.Period? { store.result(at: date)?.period(.week) }
+    expectEqual(store.result(at: date)?.totals.today.known, 9, "all accounts include unassigned")
+    expectEqual(week()?.accounts[.antigravity]?.count, 3, "two accounts plus unassigned")
+    expectEqual(week()?.accounts[.antigravity]?.first { $0.id == b }?.spend.unpriced, 1, "unknown rate attached to the right account")
+    store.setSpendAccounts(["antigravity": b])
+    expectEqual(store.result(at: date)?.totals.today.known, 3, "switch without rescanning")
+    expectEqual(week()?.accounts[.antigravity]?.count, 3, "other accounts remain selectable")
     withTestSQLite(at: database) { db in
         executeTestSQLite(db, """
             UPDATE journal_items SET launch_account_json='{"fence":3,"route":"managed","accountId":"\(first)"}' WHERE owner_fence=3;
             """)
     }
     let mapped = CostStore.scan(from: result.cache, home: home.path, now: date, dynamicPrices: [:])
-    expectEqual(CostStore.publication(mapped.cache, period: .week, now: date, selection: ["antigravity": a]).totals.today,
+    expectEqual(publishedSpend(mapped.cache, now: date, selection: ["antigravity": a]).totals.today.known,
                 6, "backfill account metadata even with unchanged session stamps")
-    expectEqual(CostStore.publication(mapped.cache, period: .week, now: date).totals.today, 9, "remap does not change merged cost")
+    expectEqual(publishedSpend(mapped.cache, now: date).totals.today.known, 9, "remap does not change merged cost")
     withTestSQLite(at: database) { executeTestSQLite($0, "DROP INDEX journal_items_raw_turn_marker") }
     expectFalse(OrcaAccountIndex(home: home.path).available, "无轮次索引不扫描消息大表")
     let offline = CostStore.scan(from: mapped.cache, home: home.path, now: date, dynamicPrices: [:])
     expectEqual(offline.cache.files, mapped.cache.files, "keep known accounts while metadata is unavailable")
     let rate = Price(input: 4, output: 0, cacheRead: 0, cacheWrite: 0)
     let priced = CostStore.scan(from: offline.cache, home: home.path, now: date, dynamicPrices: ["gemini-9.9-neon": rate])
-    expectEqual(CostStore.publication(priced.cache, period: .week, now: date, selection: ["antigravity": b]).totals.today,
+    expectEqual(publishedSpend(priced.cache, now: date, selection: ["antigravity": b]).totals.today.known,
                 7, "offline repricing keeps account for known and newly priced requests")
     withTestSQLite(at: database) { executeTestSQLite($0, "CREATE INDEX journal_items_raw_turn_marker ON journal_items(session_id,owner_fence) WHERE turn_marker=1;") }
     withTestSQLite(at: file) { executeTestSQLite($0, agyInsert(11, step: "11")) }
     let fallback = CostStore.scan(from: priced.cache, home: home.path, now: date, dynamicPrices: ["gemini-9.9-neon": rate])
-    expectEqual(CostStore.publication(fallback.cache, period: .week, now: date, selection: ["antigravity": "unknown"]).totals.today,
+    expectEqual(publishedSpend(fallback.cache, now: date, selection: ["antigravity": "unknown"]).totals.today.known,
                 3, "prior valid step supplies day but cannot assign a subsequent request to an earlier turn")
 }

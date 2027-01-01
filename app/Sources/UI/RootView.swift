@@ -135,9 +135,10 @@ private struct QuotaHost: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { ctx in
+            let now = fixedNow ?? ctx.date, spend = spendVM(cost, period: settings.costPeriod, now: now)
             QuotaPage(vm: quota.vm(selected: settings.quotaSelected, titles: settings.quotaTitles,
-                                   showUsed: settings.quotaShowUsed, now: fixedNow ?? ctx.date),
-                      onSelectPage: onSelect, todayCost: cost.totals?.current(at: fixedNow ?? ctx.date)?.today,
+                                   showUsed: settings.quotaShowUsed, now: now),
+                      onSelectPage: onSelect, todayCost: spend.today,
                       onLogin: { name in
                           if let p = QuotaProvider.allCases.first(where: { QuotaStore.providerName($0) == name }), LoginLauncher.open(p) { quota.refreshSoon() }
                       })
@@ -190,7 +191,7 @@ private struct BoardGridHost: View {
                     return limits
                 }, cost: { period in
                     spendVM(cost, period: period ?? settings.costPeriod, now: now)
-                }, costStyle: settings.costStyle, coverStyle: settings.coverStyle, todayCost: cost.totals?.current(at: now)?.today,
+                }, costStyle: settings.costStyle, coverStyle: settings.coverStyle,
                 showCost: { withAnimation(.easeOut(duration: 0.25)) { settings.selectBoardPage(role: .cost) } }, setPeriod: { settings.costPeriod = $0 },
                 live: fixedNow == nil
             ))
@@ -204,13 +205,5 @@ private func musicActions(music: NowPlayingStore, settings: SettingsStore) -> Mu
 }
 
 private func spendVM(_ cost: CostStore, period: CostPeriod, now: Date) -> CostVM {
-    let summary = cost.summary(for: period)
-    // 跨东京零点后、按新的一天重算前，不把昨天的数字标成今天。
-    let fresh = summary.flatMap { $0.days.last == CostParse.dayKey(now) ? $0 : nil }
-    var vm = fresh.map { CostVM.from($0, updatedAt: cost.updatedAt, now: now) } ?? CostVM()
-    vm.scanning = cost.scanning || (summary != nil && fresh == nil)
-    vm.period = period
-    vm.weekChange = cost.totals?.current(at: now)?.weekChange
-    vm.now = now
-    return vm
+    CostVM.make(cost.result(at: now), period: period, now: now)
 }

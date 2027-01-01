@@ -338,7 +338,7 @@ struct SettingsUsage: View {
                     Label(L("重新扫描本机记录", "Rescan local records"), systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(SettingsButtonStyle())
-                .disabled(cost.scanning || cost.scanInFlight)
+                .disabled(cost.scanInFlight)
             }) {
                 SettingsGroup {
                     HStack(spacing: 0) {
@@ -352,17 +352,17 @@ struct SettingsUsage: View {
                     }
                 }
             }
-            CostAccountSettings(settings: settings, accounts: cost.accounts, snapshot: snapshot)
+            CostAccountSettings(settings: settings, result: cost.result(at: Date()), snapshot: snapshot)
         }
     }
 
     private var scanText: String {
         if snapshot { return L("3 家 · 2 分钟前扫描", "3 apps · scanned 2 min ago") }
-        if cost.scanning || cost.scanInFlight { return L("正在扫描…", "Scanning…") }
+        if cost.scanInFlight { return L("正在扫描…", "Scanning…") }
         if !cost.incompleteRoots.isEmpty { return L("部分记录未读取", "Some records unavailable") }
-        let count = cost.accounts.values.filter { !$0.isEmpty }.count
-        guard let at = cost.updatedAt else { return L("还没扫描", "Not scanned yet") }
-        let minutes = max(0, Int(Date().timeIntervalSince(at) / 60))
+        guard let result = cost.result(at: Date()) else { return L("还没扫描", "Not scanned yet") }
+        let count = result.period(settings.costPeriod).accounts.values.filter { !$0.isEmpty }.count
+        let minutes = max(0, Int(Date().timeIntervalSince(result.finishedAt) / 60))
         let when = minutes < 1 ? L("刚刚", "just now") : L("\(minutes) 分钟前", "\(minutes) min ago")
         return L("\(count) 家 · \(when)扫描", "\(count) apps · scanned \(when)")
     }

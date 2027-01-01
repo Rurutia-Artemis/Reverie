@@ -78,9 +78,9 @@ private func testColdClaudeScan() throws {
     let removed = CostStore.scan(from: resumed.cache, home: home.path, now: now)
     expectTrue(removed.dirty, "removing a file marks the scan dirty")
     expectTrue(removed.cache.files.isEmpty, "missing file no longer contributes to the cache")
-    let published = CostStore.publication(removed.cache, period: .week, now: now)
-    expectEqual(published.totals.today, 0, "clearing files publishes zero today")
-    expectTrue(published.summary.providers.flatMap(\.models).isEmpty, "clearing files publishes no charged models")
+    let published = publishedSpend(removed.cache, now: now)
+    expectEqual(published.totals.today.known, 0, "clearing files publishes zero today")
+    expectTrue(published.period(.week).summary.providers.flatMap(\.models).isEmpty, "clearing files publishes no charged models")
 }
 
 private func testPricingNormalizeAndNames() {
@@ -460,17 +460,17 @@ private func testTotals() {
         CostRow(day: 20260831, provider: .claude, model: "a", usd: 1000),   // 上个月，都不算
         CostRow(day: 20260927, provider: .claude, model: "a", usd: 7),      // 明天（时钟偏差），都不算
     ]
-    let t = CostTotals.build(rows: rows, now: now)
-    expectEqual(t.today, 5, "today sums both providers")
+    let t = CostTotals.build(rows: rows, unpriced: [:], unread: false, now: now)
+    expectEqual(t.today.known, 5, "today sums both providers")
     // 本月视图的周期总额（9 月 1 日到今天，不含上月和明天）。
     let month = CostSummary.build(rows: rows, period: .month, now: now)
     expectEqual(month.providers.reduce(0) { $0 + $1.total }, 120, "month view total = Sep 1 … today")
     expectEqual(month.providers.reduce(0) { $0 + $1.daily.reduce(0, +) }, 120, "month view daily bars add up to the same total")
-    expectEqual(t.last7, 10, "last 7 days include today")
-    expectEqual(t.prev7, 10, "previous 7 days")
+    expectEqual(t.last7.known, 10, "last 7 days include today")
+    expectEqual(t.prev7.known, 10, "previous 7 days")
     expectEqual(t.weekChange, 0, "same spend = 0% change")
-    expectEqual(CostTotals(today: 0, last7: 5, prev7: 0).weekChange, nil, "no previous spend = no change shown")
-    expectEqual(t.current(at: now)?.today, 5, "same Tokyo day: shown")
+    expectEqual(CostTotals(last7: Spend(usd: 5)).weekChange, nil, "no previous spend = no change shown")
+    expectEqual(t.current(at: now)?.today.known, 5, "same Tokyo day: shown")
     expectEqual(t.current(at: now.addingTimeInterval(9 * 3600 + 40 * 60 + 1)), nil, "after Tokyo midnight, before recompute: hidden (not yesterday as today)")
 }
 
